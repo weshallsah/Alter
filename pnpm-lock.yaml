@@ -168,6 +168,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@alter/chain':
+        specifier: workspace:*
+        version: link:../../packages/chain
       '@alter/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -177,6 +180,12 @@ importers:
       '@anthropic-ai/sdk':
         specifier: ^1.17.0
         version: 1.17.0(zod@4.6.7)
+      '@hashgraph/sdk':
+        specifier: ^2.81.0
+        version: 2.81.0(bn.js@5.2.3)(react-native@0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(@types/react@19.3.3)(react@19.3.1)(supports-color@8.1.1))(supports-color@8.1.1)
+      drizzle-orm:
+        specifier: ^0.45.4
+        version: 0.45.4(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(pg@8.23.1)
       fastify:
         specifier: ^5.12.8
         version: 5.12.8

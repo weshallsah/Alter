@@ -1,16 +1,17 @@
+import type { Db } from "@alter/db";
 import Fastify, { type FastifyInstance } from "fastify";
 import { z } from "zod";
+import type { Extraction } from "./compile.js";
+import { HttpError, type AppDeps } from "./deps.js";
 import { approvalRoutes } from "./routes/approvals.js";
 import { cardRoutes } from "./routes/cards.js";
 import { charterRoutes } from "./routes/charter.js";
 import { decisionRoutes } from "./routes/decisions.js";
 import { healthRoutes } from "./routes/health.js";
+import { statusRoutes } from "./routes/status.js";
+import { walletRoutes } from "./routes/wallet.js";
 
-export interface AppDeps {
-  /** Resolves true when the database answers. Must not throw. */
-  checkDb: () => Promise<boolean>;
-  logger?: boolean;
-}
+export type { AppDeps, Db, Extraction };
 
 export function buildApp(deps: AppDeps): FastifyInstance {
   const app = Fastify({ logger: deps.logger ?? false });
@@ -20,14 +21,21 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     if (err instanceof z.ZodError) {
       return reply.status(400).send({ error: "validation_error", issues: err.issues });
     }
-    return reply.send(err);
+    if (err instanceof HttpError) {
+      return reply.status(err.statusCode).send({ error: err.message });
+    }
+    app.log.error(err);
+    // Internals stay in the log; the owner gets a plain message.
+    return reply.status(500).send({ error: "Something went wrong on the server. See the API log." });
   });
 
   app.register(healthRoutes, { checkDb: deps.checkDb });
-  app.register(charterRoutes);
-  app.register(cardRoutes);
-  app.register(decisionRoutes);
-  app.register(approvalRoutes);
+  app.register(statusRoutes, deps);
+  app.register(charterRoutes, deps);
+  app.register(cardRoutes, deps);
+  app.register(decisionRoutes, deps);
+  app.register(approvalRoutes, deps);
+  app.register(walletRoutes, deps);
 
   return app;
 }

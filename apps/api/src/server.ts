@@ -1,13 +1,24 @@
+import { loadRootEnv as loadChainEnv } from "@alter/chain";
 import { createDb, loadRootEnv, requireDatabaseUrl } from "@alter/db";
 import { buildApp } from "./app.js";
+import { ExtractionSchema, compilePrompt } from "./compile.js";
+import { completeJson } from "./llm/index.js";
+import { createOwnerOps } from "./owner.js";
 
 loadRootEnv();
+loadChainEnv();
 
 const port = Number(process.env.API_PORT ?? 3001);
 const host = process.env.API_HOST ?? "127.0.0.1";
 
 const db = createDb(requireDatabaseUrl());
-const app = buildApp({ checkDb: db.ping, logger: true });
+const app = buildApp({
+  checkDb: db.ping,
+  db: db.db,
+  owner: createOwnerOps(),
+  extract: process.env.LLM_API_KEY ? (text) => completeJson(ExtractionSchema, compilePrompt(text)) : undefined,
+  logger: true,
+});
 
 async function shutdown(signal: string) {
   app.log.info({ signal }, "shutting down");
