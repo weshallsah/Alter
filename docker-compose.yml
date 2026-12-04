@@ -1,6 +1,7 @@
 # `docker compose up` starts postgres, runs migrations once, then api, worker and web.
 # It works from a clean clone with no .env: every value below has a local default.
-# If a .env exists, api and worker also receive its variables.
+# If a .env exists, api and worker receive the variables listed for them below:
+# the owner key goes only to api, the agent key only to worker.
 
 x-app: &app
   image: alter-app:dev
@@ -11,10 +12,18 @@ x-app: &app
 x-database-url: &database-url
   DATABASE_URL: postgres://${POSTGRES_USER:-alter}:${POSTGRES_PASSWORD:-alter}@postgres:5432/${POSTGRES_DB:-alter}
 
-x-env-file: &env-file
-  env_file:
-    - path: .env
-      required: false
+# Public Hedera settings shared by api and worker. Values come from .env when it
+# exists (Compose reads it for ${...}); every one is empty or a testnet default otherwise.
+x-hedera: &hedera
+  HEDERA_NETWORK: testnet
+  HEDERA_MIRROR_NODE_URL: ${HEDERA_MIRROR_NODE_URL:-https://testnet.mirrornode.hedera.com}
+  SAUCERSWAP_ROUTER: ${SAUCERSWAP_ROUTER:-}
+  WHBAR_TOKEN_ID: ${WHBAR_TOKEN_ID:-}
+  SAUCE_TOKEN_ID: ${SAUCE_TOKEN_ID:-}
+  SMART_WALLET_ADDRESS: ${SMART_WALLET_ADDRESS:-}
+  HCS_TOPIC_ID: ${HCS_TOPIC_ID:-}
+  OWNER_ACCOUNT_ID: ${OWNER_ACCOUNT_ID:-}
+  AGENT_ACCOUNT_ID: ${AGENT_ACCOUNT_ID:-}
 
 services:
   postgres:
@@ -46,12 +55,17 @@ services:
         condition: service_healthy
 
   api:
-    <<: [*app, *env-file]
+    <<: *app
     command: ["node", "apps/api/dist/server.js"]
     environment:
-      <<: *database-url
+      <<: [*database-url, *hedera]
       API_HOST: 0.0.0.0
       API_PORT: 3001
+      # Demo-only shortcut: the api signs owner actions. It never gets the agent's key.
+      OWNER_KEY: ${OWNER_KEY:-}
+      LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
     ports:
       - "127.0.0.1:${API_PORT:-3001}:3001"
     depends_on:
@@ -64,10 +78,13 @@ services:
       retries: 12
 
   worker:
-    <<: [*app, *env-file]
+    <<: *app
     command: ["node", "apps/worker/dist/index.js"]
     environment:
-      <<: *database-url
+      <<: [*database-url, *hedera]
+      # The worker is the only service that gets the agent's key. It never gets the owner's key.
+      AGENT_KEY: ${AGENT_KEY:-}
+      WORKER_INTERVAL_MS: ${WORKER_INTERVAL_MS:-5000}
     depends_on:
       migrate:
         condition: service_completed_successfully
