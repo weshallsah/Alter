@@ -10,6 +10,7 @@ WORKDIR /repo
 COPY --chown=node:node package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY --chown=node:node packages/core/package.json packages/core/
 COPY --chown=node:node packages/db/package.json packages/db/
+COPY --chown=node:node packages/chain/package.json packages/chain/
 COPY --chown=node:node apps/api/package.json apps/api/
 COPY --chown=node:node apps/worker/package.json apps/worker/
 COPY --chown=node:node apps/web/package.json apps/web/
