@@ -14,7 +14,7 @@ export function renderCard(card: { conditions: CardConditions; action: CardActio
   ];
   const limits: string[] = [];
   if (c.minMinutesSinceLastTrade > 0) {
-    limits.push(`at most once every ${c.minMinutesSinceLastTrade} minute${c.minMinutesSinceLastTrade === 1 ? "" : "s"}`);
+    limits.push(c.minMinutesSinceLastTrade === 1 ? "at most once a minute" : `at most once every ${c.minMinutesSinceLastTrade} minutes`);
   }
   if (c.maxExposurePct < 100) limits.push(`only while ${token} is under ${formatAmount(c.maxExposurePct)}% of the wallet`);
   return `${parts[0]}${limits.length ? `, ${limits.join(" and ")}` : ""}.`;

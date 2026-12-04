@@ -1,0 +1,106 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+
+export const POLL_MS = 3000;
+
+/** Turn an API error body into one line the owner can read. */
+export function errorMessage(status: number, body: unknown): string {
+  const b = body as { error?: string; issues?: { path?: (string | number)[]; message?: string }[] } | null;
+  if (b?.error === "validation_error" && b.issues?.length) {
+    return b.issues.map((i) => `${(i.path ?? []).join(".") || "input"}: ${i.message}`).join("; ");
+  }
+  if (typeof b?.error === "string") return b.error;
+  return `The request failed (HTTP ${status}).`;
+}
+
+/** Call the API through the dashboard's own /api proxy. Throws an Error with a readable message. */
+export async function api<T>(path: string, method: "GET" | "POST" | "PATCH" = "GET", body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, {
+      method,
+      cache: "no-store",
+      ...(method === "GET" ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) }),
+    });
+  } catch {
+    throw new Error("The dashboard server is not reachable.");
+  }
+  const data = (await res.json().catch(() => null)) as unknown;
+  if (!res.ok) throw new Error(errorMessage(res.status, data));
+  return data as T;
+}
+
+export interface Poll<T> {
+  data: T | null;
+  /** Why the latest poll failed, or null. The last good data is kept. */
+  error: string | null;
+  refresh: () => void;
+}
+
+/** Fetch `path` now and then every 3 seconds. */
+export function usePoll<T>(path: string, intervalMs: number = POLL_MS): Poll<T> {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const alive = useRef(true);
+
+  const load = useCallback(async () => {
+    try {
+      const next = await api<T>(path);
+      if (!alive.current) return;
+      setData(next);
+      setError(null);
+    } catch (err) {
+      if (alive.current) setError(err instanceof Error ? err.message : "Could not load.");
+    }
+  }, [path]);
+
+  useEffect(() => {
+    alive.current = true;
+    void load();
+    const timer = setInterval(() => void load(), intervalMs);
+    return () => {
+      alive.current = false;
+      clearInterval(timer);
+    };
+  }, [load, intervalMs]);
+
+  return { data, error, refresh: () => void load() };
+}
+
+/** Run one owner action: tracks "busy", the error and a success note. */
+export function useAction() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+
+  const run = useCallback(async (fn: () => Promise<string | void>) => {
+    setBusy(true);
+    setError(null);
+    setNote(null);
+    try {
+      const message = await fn();
+      if (message) setNote(message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "That did not work.");
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  return { busy, error, note, run };
+}
+
+/** 2 -> "2", 2.5 -> "2.5", 10.940105 -> "10.9401". */
+export function fmt(n: number | null | undefined, digits = 4): string {
+  if (n === null || n === undefined || !Number.isFinite(n)) return "–";
+  return String(Number(n.toFixed(digits)));
+}
+
+export function timeAgo(iso: string, now: number = Date.now()): string {
+  const s = Math.max(0, Math.round((now - Date.parse(iso)) / 1000));
+  if (s < 60) return `${s}s ago`;
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86_400) return `${Math.floor(s / 3600)} h ago`;
+  return new Date(iso).toLocaleDateString();
+}
