@@ -102,9 +102,13 @@ Scaffolding only. The structure, tooling and shared types exist; the product log
 - Turning the owner's text into a card with the LLM
 - Authentication
 
-**Not verified yet**
+**Verified**
 
-- `docker compose up` and `hardhat compile` have not been run: the development machine has no Docker, and its Windows Application Control policy blocks Hardhat's native binary. Both need a first run on a machine that allows them.
+- `docker compose up` starts all services; `/health` returns ok and the home page shows the API as healthy (checked 2026-12-05).
+
+**Known limits**
+
+- Hardhat does not run directly on the development machine: its Windows Application Control policy blocks Hardhat's native binary. `AlterWallet.sol` compiles with Hardhat inside a Linux container, so contract work has to run in Docker.
 - Open items from the setup check are in [STEP0_REPORT.md](STEP0_REPORT.md).
 
 ## AI usage
