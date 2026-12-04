@@ -1,0 +1,19 @@
+{
+  "name": "alter",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Control dashboard for a personal trading agent on Hedera testnet",
+  "packageManager": "pnpm@12.18.0",
+  "engines": {
+    "node": ">=22.10"
+  },
+  "scripts": {
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "db:generate": "pnpm --filter @alter/db generate",
+    "db:migrate": "pnpm --filter @alter/db migrate",
+    "dev:api": "pnpm --filter @alter/api dev",
+    "dev:worker": "pnpm --filter @alter/worker dev",
+    "dev:web": "pnpm --filter @alter/web dev"
+  }
+}
