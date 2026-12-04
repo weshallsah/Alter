@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "check-env": "tsx check-env.ts",
     "create-account": "tsx create-account.ts",
     "market-mover": "tsx market-mover.ts",
     "create-topic": "tsx create-topic.ts"

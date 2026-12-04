@@ -16,6 +16,7 @@ Tool used so far: Claude Code (Anthropic), directed by the repository owner.
 | 2026-12-04 | `contracts/**` | Hardhat config and the `AlterWallet.sol` stub (first written as `AlterVault.sol`) | none |
 | 2026-12-04 | `scripts/**` | Placeholders |  none |
 | 2026-12-05 | `scripts/create-account.ts` | Script that creates a testnet account and saves it to `.env` | none |
+| 2026-12-05 | `scripts/check-env.ts` | Read-only script that checks `.env` against testnet without printing keys | none |
 | 2026-12-04 | `Dockerfile`, `.dockerignore`, `docker-compose.yml` | Container setup | none |
 | 2026-12-04 | `.env.example`, `README.md`, `AI_USAGE.md` | Configuration template and docs | none |
 
