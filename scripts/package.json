@@ -10,12 +10,17 @@
     "market-mover": "tsx market-mover.ts",
     "create-topic": "tsx create-topic.ts",
     "deploy-wallet": "tsx deploy-wallet.ts",
-    "wallet-smoke": "tsx wallet-smoke.ts"
+    "wallet-smoke": "tsx wallet-smoke.ts",
+    "fund": "tsx fund.ts",
+    "demo-seed": "tsx demo-seed.ts"
   },
   "dependencies": {
     "@hashgraph/sdk": "^2.81.0",
     "@alter/chain": "workspace:*",
-    "viem": "^2.21.0"
+    "viem": "^2.21.0",
+    "@alter/core": "workspace:*",
+    "@alter/db": "workspace:*",
+    "drizzle-orm": "^0.45.4"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
