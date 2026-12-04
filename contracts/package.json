@@ -1,0 +1,14 @@
+{
+  "name": "@alter/contracts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "hardhat compile"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "hardhat": "^3.24.0",
+    "typescript": "^7.0.2"
+  }
+}

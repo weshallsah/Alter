@@ -1,0 +1,19 @@
+{
+  "name": "@alter/scripts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "market-mover": "tsx market-mover.ts",
+    "create-topic": "tsx create-topic.ts"
+  },
+  "dependencies": {
+    "@hashgraph/sdk": "^2.81.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}
