@@ -8,10 +8,14 @@
     "check-env": "tsx check-env.ts",
     "create-account": "tsx create-account.ts",
     "market-mover": "tsx market-mover.ts",
-    "create-topic": "tsx create-topic.ts"
+    "create-topic": "tsx create-topic.ts",
+    "deploy-wallet": "tsx deploy-wallet.ts",
+    "wallet-smoke": "tsx wallet-smoke.ts"
   },
   "dependencies": {
-    "@hashgraph/sdk": "^2.81.0"
+    "@hashgraph/sdk": "^2.81.0",
+    "@alter/chain": "workspace:*",
+    "viem": "^2.21.0"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
