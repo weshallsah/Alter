@@ -8,6 +8,7 @@ import { cardRoutes } from "./routes/cards.js";
 import { charterRoutes } from "./routes/charter.js";
 import { decisionRoutes } from "./routes/decisions.js";
 import { healthRoutes } from "./routes/health.js";
+import { proposalRoutes } from "./routes/proposals.js";
 import { statusRoutes } from "./routes/status.js";
 import { walletRoutes } from "./routes/wallet.js";
 
@@ -35,6 +36,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.register(cardRoutes, deps);
   app.register(decisionRoutes, deps);
   app.register(approvalRoutes, deps);
+  app.register(proposalRoutes, deps);
   app.register(walletRoutes, deps);
 
   return app;

@@ -1,4 +1,4 @@
-import type { CardAction, CardConditions, Check } from "@alter/core";
+import type { CardAction, CardChange, CardConditions, Check } from "@alter/core";
 import {
   bigint,
   bigserial,
@@ -21,6 +21,7 @@ const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull(
 export const cardStatus = pgEnum("card_status", ["draft", "armed", "paused"]);
 export const verdict = pgEnum("verdict", ["allow", "ask", "refuse"]);
 export const approvalStatus = pgEnum("approval_status", ["pending", "approved", "rejected"]);
+export const proposalStatus = pgEnum("proposal_status", ["pending", "accepted", "declined"]);
 
 /** One row per charter version. A new version is a new row; old rows are kept. */
 export const charters = pgTable("charters", {
@@ -130,4 +131,24 @@ export const workerStatus = pgTable("worker_status", {
   id: integer("id").primaryKey(),
   lastTickAt: timestamp("last_tick_at", { withTimezone: true }).notNull(),
   detail: jsonb("detail").$type<Record<string, unknown>>().notNull(),
+});
+
+/**
+ * A rule change the agent suggests for a card after the owner rejected its
+ * asks twice. Nothing changes unless the owner accepts it.
+ */
+export const proposals = pgTable("proposals", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  cardId: uuid("card_id")
+    .notNull()
+    .references(() => cards.id),
+  change: jsonb("change").$type<Pick<CardChange, "field" | "from" | "to">>().notNull(),
+  reason: text("reason").notNull(),
+  status: proposalStatus("status").notNull().default("pending"),
+  /** Sequence number of the HCS entry that logged the accepted change. */
+  hcsSequence: bigint("hcs_sequence", { mode: "number" }),
+  /** Set once the worker has written an accepted change to HCS. */
+  loggedAt: timestamp("logged_at", { withTimezone: true }),
+  createdAt: createdAt(),
+  decidedAt: timestamp("decided_at", { withTimezone: true }),
 });

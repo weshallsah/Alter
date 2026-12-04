@@ -15,6 +15,7 @@ import {
   evaluate,
   intentHashInput,
   matchCard,
+  proposeChange,
   type AgentState,
   type Card,
   type Charter,
@@ -24,12 +25,12 @@ import {
   type Intent,
 } from "@alter/core";
 import { schema, type Db } from "@alter/db";
-import { and, asc, desc, eq, gte, isNull, lt, ne } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, isNull, lt, ne } from "drizzle-orm";
 import type { WorkerConfig } from "./config.js";
 import { sha256, submitHcsMessage } from "./hcs.js";
 import { buildIntent, expectedSlippageBps, exposurePct, fromTinybar, minOutFor, spotOut, toTinybar } from "./intent.js";
 
-const { approvals, cards, charters, decisions, intents, pricePoints, workerStatus } = schema;
+const { approvals, cards, charters, decisions, intents, pricePoints, proposals, workerStatus } = schema;
 
 const PRICE_HISTORY_HOURS = 26;
 
@@ -335,6 +336,58 @@ async function logOwnerAnswers(deps: AgentDeps): Promise<void> {
       await tx.update(approvals).set({ loggedAt: now }).where(eq(approvals.id, approval.id));
     });
     deps.log(`owner ${approval.status} ask ${approval.id.slice(0, 8)}; logged to HCS as #${hcsSequence ?? "?"}`);
+    if (!approved) await maybePropose(deps, intent.cardId);
+  }
+}
+
+/**
+ * Feedback: after two rejected asks for the same card (counted since the card
+ * or its last suggestion last changed), suggest one rule change. A fixed rule
+ * in @alter/core decides what to suggest; the owner decides whether it happens.
+ */
+async function maybePropose(deps: AgentDeps, cardId: string): Promise<void> {
+  const { db } = deps;
+  const [card] = await db.select().from(cards).where(eq(cards.id, cardId));
+  const [charterRow] = await db.select().from(charters).orderBy(desc(charters.version)).limit(1);
+  if (!card || !charterRow) return;
+
+  const [lastProposal] = await db.select().from(proposals).where(eq(proposals.cardId, cardId)).orderBy(desc(proposals.createdAt)).limit(1);
+  if (lastProposal?.status === "pending") return;
+  const since = new Date(Math.max(card.updatedAt.getTime(), lastProposal?.decidedAt?.getTime() ?? 0));
+
+  const rejected = await db
+    .select({ id: approvals.id })
+    .from(approvals)
+    .innerJoin(intents, eq(approvals.intentId, intents.id))
+    .where(and(eq(intents.cardId, cardId), eq(approvals.status, "rejected"), gt(approvals.decidedAt, since)));
+  const change = proposeChange(card, charterRow, rejected.length);
+  if (!change) return;
+
+  await db.insert(proposals).values({ cardId, change: { field: change.field, from: change.from, to: change.to }, reason: change.reason });
+  deps.log(`suggested a change to card ${cardId.slice(0, 8)}: ${change.field} ${change.from} -> ${change.to}`);
+}
+
+/** Write each change the owner confirmed to HCS as a diff. */
+async function logCardUpdates(deps: AgentDeps): Promise<void> {
+  const { db } = deps;
+  const accepted = await db
+    .select()
+    .from(proposals)
+    .where(and(eq(proposals.status, "accepted"), isNull(proposals.loggedAt)))
+    .orderBy(asc(proposals.createdAt));
+  for (const p of accepted) {
+    const now = new Date();
+    const seq = await logToHcs(deps, {
+      v: 1,
+      type: "card_update",
+      agent: deps.config.agentId,
+      cardId: p.cardId,
+      diff: { [p.change.field]: [p.change.from, p.change.to] },
+      ts: now.toISOString(),
+    });
+    if (seq === null) return; // retry next tick
+    await db.update(proposals).set({ hcsSequence: seq, loggedAt: now }).where(eq(proposals.id, p.id));
+    deps.log(`card ${p.cardId.slice(0, 8)} update written to HCS as #${seq}`);
   }
 }
 
@@ -345,6 +398,7 @@ export async function tick(deps: AgentDeps): Promise<void> {
 
   await announceCharters(deps);
   await logOwnerAnswers(deps);
+  await logCardUpdates(deps);
 
   const armed = await db.select().from(cards).where(eq(cards.status, "armed")).orderBy(asc(cards.createdAt));
   const pools = await recordPrices(deps, armed, now);
