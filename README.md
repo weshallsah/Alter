@@ -1,61 +1,115 @@
 # Alter
 
-**Your trading alter ego.** Alter is an agent dashboard where every user owns a personal AI agent. The agent has a *character*: a trading personality and a set of techniques it inherits from its owner. It trades on open trading platforms the way its owner would, and it reports back on what is and isn't working.
+**Your trading alter ego, under your rules.** Alter is a control dashboard for a personal trading agent on Hedera testnet, built for the ETHGlobal Agentic Markets hackathon.
 
-> Status: early concept. This README describes the intended design. Nothing is implemented yet.
+The owner writes a **Charter** (spending limits, allowed and banned tokens) and teaches the agent **pattern cards** ("if SAUCE drops 5% in an hour, buy $10 of it"). The agent has its own Hedera account and trades on SaucerSwap through a **vault contract** that enforces the Charter on-chain. Every decision the agent makes, including the ones it refuses, is logged to the Hedera Consensus Service (HCS).
 
-## Core idea
+> Testnet only. This is a hackathon project, not financial advice, and it must not be pointed at mainnet.
 
-1. **One user, one agent.** Each user gets their own agent, managed from a dashboard.
-2. **Agents have a character.** A character is the agent's trading identity: the patterns, techniques and risk habits it follows.
-3. **Characters are inherited.** The owner passes their own trading patterns and techniques to the agent, so it acts like them and not like a generic bot.
-4. **Agents trade for their owner.** The agent goes to an open trading platform and places trades according to the owner's patterns.
-5. **Agents keep logs and metrics.** Every decision and trade is recorded.
-6. **Agents explain themselves.** The agent tells its owner which patterns work and which don't, with the numbers to back it up.
-
-## How it works
+## Architecture
 
 ```
-Owner ──teaches patterns──▶ Character ──drives──▶ Agent ──places trades──▶ Open trading platform
-  ▲                                                 │
-  └──── "this pattern works / this one doesn't" ◀── Logs & metrics
+            ┌────────────┐   HTTP    ┌────────────┐
+  Owner ──▶ │  apps/web  │ ────────▶ │  apps/api  │ ──┐
+            │  Next.js   │           │  Fastify   │   │
+            └────────────┘           └────────────┘   ▼
+                                                 ┌──────────┐
+                                     ┌─────────▶ │ Postgres │
+                                     │           └──────────┘
+            ┌─────────────┐          │
+            │ apps/worker │ ─────────┘
+            │ agent loop  │ ──▶ AlterVault ──▶ SaucerSwap     (Hedera testnet)
+            └─────────────┘ ──▶ HCS topic (decision log)
 ```
 
-| Concept | What it is |
+- **`packages/core`**: shared zod schemas and types (Charter, Card, Intent, Decision) and the pure `evaluate(intent, charter, state)` function. No network or database imports.
+- **`packages/db`**: Drizzle schema, migrations and the Postgres client, shared by the API and the worker.
+- **`apps/api`**: Fastify server. Owns the Charter, cards and approvals, and wraps the LLM that turns the owner's words into cards.
+- **`apps/worker`**: the agent loop. Watches prices, turns armed cards into intents, evaluates them and acts.
+- **`apps/web`**: Next.js dashboard with three areas: Wallet, Teach, Activity.
+- **`contracts`**: Hardhat project for `AlterVault.sol`, the contract that holds funds and enforces the Charter.
+- **`scripts`**: one-off Hedera scripts (create the HCS topic, move the demo market).
+
+A decision has one of three verdicts: **allow** (trade goes ahead), **ask** (waits for the owner's approval) or **refuse**.
+
+## Run it
+
+### With Docker
+
+```sh
+docker compose up --build
+```
+
+This starts Postgres, applies the migrations, then starts the API, the worker and the web app. No `.env` is needed for this.
+
+- Web: http://localhost:3000 (the home page shows whether the API is healthy)
+- API health: http://localhost:3001/health
+
+### Without Docker
+
+Needs Node 22.10 or newer, pnpm 12 and a Postgres you can reach.
+
+```sh
+cp .env.example .env        # then fill in what you have
+pnpm install
+pnpm -r build
+pnpm -r test
+pnpm db:migrate             # applies packages/db/drizzle to DATABASE_URL
+pnpm dev:api                # http://localhost:3001
+pnpm dev:worker
+pnpm dev:web                # http://localhost:3000
+```
+
+To start only Postgres from Compose: `docker compose up postgres`.
+
+### Other commands
+
+| Command | What it does |
 |---|---|
-| **Owner** | The user. Supplies trading patterns, techniques and preferences. |
-| **Character** | The agent's trading personality, inherited from the owner. |
-| **Agent** | The autonomous trader. Acts on the owner's behalf using its character. |
-| **Pattern** | A repeatable setup or technique the agent can trade. |
-| **Log** | A record of what the agent saw, decided and did. |
-| **Metric** | A measured result per pattern (win rate, P&L, drawdown and similar). |
-| **Report** | The agent's feedback to its owner on which patterns are working. |
+| `pnpm db:generate` | Generate a new migration after editing `packages/db/src/schema.ts` |
+| `pnpm --filter @alter/contracts build` | Compile the contracts with Hardhat |
+| `pnpm --filter "!@alter/contracts" -r build` | Build everything except the contracts |
 
-## Dashboard (planned)
+## Configuration
 
-- Create and configure your agent and its character
-- Add, edit and retire trading patterns and techniques
-- Watch live and past trades the agent has placed
-- Browse the agent's decision logs
-- See per-pattern metrics and the agent's own verdicts, such as "Pattern A is working, Pattern B is not"
+Every variable is listed with a one-line comment in [.env.example](.env.example). `.env` is git-ignored and must never be committed.
 
-## Roadmap
+`OWNER_KEY` in the backend is a **demo-only shortcut**. In a real product the owner signs in their own wallet and the backend never holds that key.
 
-- [ ] Define the character and pattern schema
-- [ ] Agent runtime: decide, place trade, log
-- [ ] Connector for one open trading platform (paper trading first)
-- [ ] Logging and metrics pipeline
-- [ ] Pattern performance reports from the agent
-- [ ] Dashboard UI
-- [ ] Multi-user accounts, with one agent per user
+## Status
 
-## Safety note
+Scaffolding only. The structure, tooling and shared types exist; the product logic does not.
 
-An agent that trades real money can lose real money. Start with paper trading, set hard limits on position size and loss, and keep the owner in control. Alter is not financial advice.
+**Built**
 
-## Getting started
+- pnpm workspace, TypeScript build and vitest wired up in every package
+- `packages/core`: zod schemas and types for Charter, Card, Intent, Decision
+- Database schema and first migration: `charters`, `cards`, `intents`, `decisions`, `approvals`. `decisions` is append-only, enforced by database triggers
+- API: `GET /health` (checks the database), and route files for charter, cards, decisions and approvals that validate their input and then answer `501 Not Implemented`
+- API: `completeJson(schema, prompt)` LLM wrapper with one provider (Anthropic)
+- Worker: connects to the database, logs `worker tick` every `WORKER_INTERVAL_MS`, shuts down on SIGINT/SIGTERM
+- Web: home page with live API health, shared navigation, empty `/wallet`, `/teach`, `/activity` pages
+- Contracts: Hardhat configured for Hedera testnet; `AlterVault.sol` compiles as an empty stub with the intended interface in comments
+- Docker Compose for postgres, api, worker and web
 
-Setup instructions will be added once there is code to run.
+**Not built yet**
+
+- `evaluate()` (throws "not implemented")
+- The vault contract's logic, its tests and its deployment
+- Any trading: price watching, intents, SaucerSwap swaps
+- HCS logging and the two scripts in `scripts/` (placeholders)
+- All API route handlers and all real UI screens
+- Turning the owner's text into a card with the LLM
+- Authentication
+
+**Not verified yet**
+
+- `docker compose up` and `hardhat compile` have not been run: the development machine has no Docker, and its Windows Application Control policy blocks Hardhat's native binary. Both need a first run on a machine that allows them.
+- Open items from the setup check are in [STEP0_REPORT.md](STEP0_REPORT.md).
+
+## AI usage
+
+See [AI_USAGE.md](AI_USAGE.md).
 
 ## License
 
