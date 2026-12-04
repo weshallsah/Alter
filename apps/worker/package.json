@@ -11,7 +11,10 @@
   },
   "dependencies": {
     "@alter/core": "workspace:*",
-    "@alter/db": "workspace:*"
+    "@alter/db": "workspace:*",
+    "@alter/chain": "workspace:*",
+    "@hashgraph/sdk": "^2.81.0",
+    "drizzle-orm": "^0.45.4"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
