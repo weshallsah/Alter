@@ -1,15 +1,89 @@
+# `docker compose up` starts postgres, runs migrations once, then api, worker and web.
+# It works from a clean clone with no .env: every value below has a local default.
+# If a .env exists, api and worker also receive its variables.
+
+x-app: &app
+  image: alter-app:dev
+  build: .
+  init: true
+  restart: unless-stopped
+
+x-database-url: &database-url
+  DATABASE_URL: postgres://${POSTGRES_USER:-alter}:${POSTGRES_PASSWORD:-alter}@postgres:5432/${POSTGRES_DB:-alter}
+
+x-env-file: &env-file
+  env_file:
+    - path: .env
+      required: false
+
 services:
   postgres:
     image: postgres:16
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-alter}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      # Local development default only. The port is bound to localhost.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-alter}
       POSTGRES_DB: ${POSTGRES_DB:-alter}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-alter} -d ${POSTGRES_DB:-alter}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    <<: *app
+    restart: "no"
+    command: ["node", "packages/db/dist/migrate.js"]
+    environment:
+      <<: *database-url
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: [*app, *env-file]
+    command: ["node", "apps/api/dist/server.js"]
+    environment:
+      <<: *database-url
+      API_HOST: 0.0.0.0
+      API_PORT: 3001
+    ports:
+      - "127.0.0.1:${API_PORT:-3001}:3001"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  worker:
+    <<: [*app, *env-file]
+    command: ["node", "apps/worker/dist/index.js"]
+    environment:
+      <<: *database-url
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    <<: *app
+    working_dir: /repo/apps/web
+    command: ["./node_modules/.bin/next", "start", "--port", "3000"]
+    environment:
+      # The web server calls the api over the compose network. It gets no keys.
+      API_URL: http://api:3001
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
+    depends_on:
+      api:
+        condition: service_healthy
 
 volumes:
   pgdata:
