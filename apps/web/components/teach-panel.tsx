@@ -89,7 +89,7 @@ function CharterSection({ status }: { status: Poll<Status> }) {
 
       <div className="space-y-1.5">
         <Label htmlFor="allowed">Allowed tokens</Label>
-        <Input id="allowed" placeholder="0.0.1183558" value={form.allowed} onChange={set("allowed")} />
+        <Input id="allowed" placeholder="for example 0.0.1183558" value={form.allowed} onChange={set("allowed")} />
         <p className="text-muted-foreground text-xs">Hedera token IDs, separated by commas. SAUCE on testnet is 0.0.1183558.</p>
       </div>
       <div className="space-y-1.5">
