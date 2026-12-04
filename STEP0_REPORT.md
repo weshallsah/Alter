@@ -92,3 +92,22 @@ Sources: https://docs.hedera.com/evm/tutorials/intermediate/json-rpc-connections
 ## 7. Go / no-go for Step 1 (vault contract)
 
 **Conditional NO-GO.** The technical path is clear (V1 router 0.0.19264 with a live HBAR/SAUCE pool, scheduling is possible, RPC and chain ID are known), but the accounts are missing and the Hedera track requirements are unverified, so a vault could be built to the wrong spec. Unblock with the accounts and the pasted prize and rules text.
+
+## 8. Update, 2026-12-05: what the build has since verified on testnet
+
+Sections 1 and 2 (deadline, rules, track requirements) are **still UNCONFIRMED**. The items below were open above and are now settled by a test on testnet, not by documentation.
+
+| Item | Result | Evidence |
+|---|---|---|
+| Accounts | Owner 0.0.11722872, agent 0.0.11733148, market mover 0.0.11733146, all ECDSA with an EVM alias | `scripts/check-env.ts` |
+| V1 router EVM address | `0x0000000000000000000000000000000000004b40` for 0.0.19264 | mirror node `/api/v1/contracts/0.0.19264` |
+| HBAR/SAUCE V1 pair | 0.0.2656382 = `0xfe7cc3ceb7b1128bfc3889184e2d5561bf74bfb3`; token0 is WHBAR. It does not answer calls at its long-zero address; the EVM address must be used. Found at runtime with `factory.getPair`. | mirror node contract call |
+| Price source | `getReserves()` on the pair and `getAmountsOut()` on the router, called through the mirror node's `/api/v1/contracts/call` (no key, no fee) | `packages/chain/src/market.ts` |
+| HTS system contract address | `0x167`. A contract can associate itself by calling `associateToken(address(this), token)`; response code 22 is success | `setTokenAllowed` during `deploy-wallet` |
+| Contract auto-association | Not relied on. The wallet associates explicitly when a token is allowed | – |
+| HBAR swap through a contract | `swapExactETHForTokens{value: tinybars}` from the wallet works; `msg.value` and `address.balance` are in tinybars | https://hashscan.io/testnet/transaction/0.0.11733148@1796414675.430767526 |
+| Scheduled contract call (4a) | Works. An agent-created `ScheduleCreate` wrapping `ownerSwap()` with the owner as payer runs only after the owner's `ScheduleSign`, with the owner as `msg.sender` | `scripts/schedule-check.ts`, schedule 0.0.11734206 |
+| Deploying the contract | `ContractCreateFlow` in the SDK failed with `INSUFFICIENT_TX_FEE` on its file append. Deploying through the JSON-RPC relay (Hashio, chain 296) with viem works | `packages/chain/src/wallet.ts` |
+| SDK gotchas | `Client.setDefaultMaxTransactionFee` rejects values above about 21 HBAR (32-bit overflow); `ScheduleCreateTransaction.setPayerAccountId` needs an `AccountId`, not a string | found while building |
+| Hardhat config | Hardhat 3 with built-in Solidity tests; runs in Docker on this machine | `contracts/docker.sh` |
+| Docker | Installed and working (27.1.1) | `docker compose up --build` |
