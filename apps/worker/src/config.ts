@@ -6,6 +6,8 @@ export interface WorkerConfig {
   agentKey: string;
   wallet: Address;
   topicId: string;
+  /** The owner's account ID (public). Asks are scheduled with the owner as the required signer. */
+  ownerId: string | null;
 }
 
 const NEEDED = ["AGENT_ACCOUNT_ID", "AGENT_KEY", "SMART_WALLET_ADDRESS", "HCS_TOPIC_ID", "SAUCERSWAP_ROUTER", "WHBAR_TOKEN_ID"] as const;
@@ -19,5 +21,6 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig |
     agentKey: env.AGENT_KEY!,
     wallet: env.SMART_WALLET_ADDRESS! as Address,
     topicId: env.HCS_TOPIC_ID!,
+    ownerId: env.OWNER_ACCOUNT_ID || null,
   };
 }

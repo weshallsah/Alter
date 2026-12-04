@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { Client } from "@hashgraph/sdk";
 import {
+  createOwnerSwapSchedule,
+  deleteSchedule,
   getPool,
   quoteHbarToToken,
   readWallet,
@@ -22,7 +24,7 @@ import {
   type Intent,
 } from "@alter/core";
 import { schema, type Db } from "@alter/db";
-import { and, asc, desc, eq, gte, isNull, lt } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNull, lt, ne } from "drizzle-orm";
 import type { WorkerConfig } from "./config.js";
 import { sha256, submitHcsMessage } from "./hcs.js";
 import { buildIntent, expectedSlippageBps, exposurePct, fromTinybar, minOutFor, spotOut, toTinybar } from "./intent.js";
@@ -107,8 +109,31 @@ interface Acted {
   scheduleId?: string | null;
 }
 
-/** allow: trade through the wallet contract. ask: leave it for the owner. refuse: do nothing. */
+/**
+ * allow: trade through the wallet contract.
+ * ask: propose the trade as a scheduled ownerSwap that only the owner's signature can release.
+ * refuse: do nothing.
+ */
 async function act(deps: AgentDeps, decision: Decision, intent: Intent, pool: PoolState, minOut: bigint): Promise<Acted> {
+  if (decision.verdict === "ask") {
+    if (!deps.config.ownerId) return { scheduleId: null };
+    try {
+      const { scheduleId } = await createOwnerSwapSchedule(deps.client, {
+        wallet: deps.config.wallet,
+        ownerId: deps.config.ownerId,
+        tokenOut: pool.token.address,
+        amountInTinybar: toTinybar(intent.amountIn),
+        minAmountOut: minOut,
+        memo: `alter ask ${intent.id}`,
+      });
+      deps.log(`asked the owner: schedule ${scheduleId}`);
+      return { scheduleId };
+    } catch (err) {
+      // Without a schedule the owner can still approve; the API then sends ownerSwap directly.
+      deps.log(`could not create the schedule: ${err instanceof Error ? err.message : String(err)}`);
+      return { scheduleId: null };
+    }
+  }
   if (decision.verdict !== "allow") return {};
   const tx = await sendWalletTx(deps.client, deps.config.wallet, "swap", [
     pool.token.address,
@@ -241,12 +266,85 @@ async function runCard(
   });
 }
 
+/**
+ * Write the owner's answers to asks into the log: one HCS entry and one new
+ * `decisions` row each. The verdict stays "ask"; `event` says what the owner did.
+ */
+async function logOwnerAnswers(deps: AgentDeps): Promise<void> {
+  const { db } = deps;
+  const rows = await db
+    .select({ approval: approvals, intent: intents })
+    .from(approvals)
+    .innerJoin(intents, eq(approvals.intentId, intents.id))
+    .where(and(isNull(approvals.loggedAt), ne(approvals.status, "pending")))
+    .orderBy(asc(approvals.createdAt));
+
+  for (const { approval, intent } of rows) {
+    // An approval is logged only once its signing has finished and has a result.
+    if (approval.status === "approved" && approval.txStatus === null) continue;
+    const [asked] = await db
+      .select()
+      .from(decisions)
+      .where(and(eq(decisions.intentId, intent.id), eq(decisions.event, "evaluated")))
+      .limit(1);
+    if (!asked) continue;
+
+    const approved = approval.status === "approved";
+    if (!approved && approval.scheduleId) {
+      // Withdraw the proposal so it can never be signed later.
+      await deleteSchedule(deps.client, approval.scheduleId).catch((err) =>
+        deps.log(`could not delete schedule ${approval.scheduleId}: ${err instanceof Error ? err.message : String(err)}`),
+      );
+    }
+
+    const now = new Date();
+    const hcsSequence = await logToHcs(deps, {
+      v: 1,
+      type: "decision",
+      agent: deps.config.agentId,
+      intentHash: intent.hash,
+      cardId: intent.cardId,
+      verdict: "ask",
+      failedCheck: "per_trade_limit",
+      charterHash: asked.charterHash,
+      txId: approval.txId,
+      event: approved ? "approved" : "rejected",
+      ts: now.toISOString(),
+    });
+    const how = approval.scheduleId
+      ? "by signing the transaction the agent had scheduled"
+      : "and the backend sent the trade with the owner's key (demo shortcut)";
+    const explanation = approved
+      ? `The owner approved this above-limit trade ${how}. Result: ${approval.txStatus}.`
+      : `The owner rejected this above-limit trade. Nothing was traded.${approval.note ? ` Note: ${approval.note}` : ""}`;
+
+    await db.transaction(async (tx) => {
+      await tx.insert(decisions).values({
+        intentId: intent.id,
+        event: approved ? "approved" : "rejected",
+        verdict: "ask",
+        checks: asked.checks,
+        failedCheck: asked.failedCheck,
+        charterHash: asked.charterHash,
+        explanation,
+        txId: approval.txId,
+        txStatus: approval.txStatus,
+        hcsSequence,
+        createdAt: now,
+      });
+      await tx.update(approvals).set({ loggedAt: now }).where(eq(approvals.id, approval.id));
+    });
+    deps.log(`owner ${approval.status} ask ${approval.id.slice(0, 8)}; logged to HCS as #${hcsSequence ?? "?"}`);
+  }
+}
+
 /** One pass of the agent loop. */
 export async function tick(deps: AgentDeps): Promise<void> {
   const { db } = deps;
   const now = new Date();
 
   await announceCharters(deps);
+  await logOwnerAnswers(deps);
 
   const armed = await db.select().from(cards).where(eq(cards.status, "armed")).orderBy(asc(cards.createdAt));
   const pools = await recordPrices(deps, armed, now);
