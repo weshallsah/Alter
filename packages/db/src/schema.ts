@@ -2,6 +2,8 @@ import type { CardAction, CardConditions, Check } from "@alter/core";
 import {
   bigint,
   bigserial,
+  doublePrecision,
+  index,
   integer,
   jsonb,
   numeric,
@@ -12,7 +14,8 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 
-const usd = (name: string) => numeric(name, { precision: 18, scale: 6, mode: "number" });
+/** An amount of HBAR (the wallet's base token), to tinybar precision. */
+const amount = (name: string) => numeric(name, { precision: 20, scale: 8, mode: "number" });
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 
 export const cardStatus = pgEnum("card_status", ["draft", "armed", "paused"]);
@@ -23,13 +26,15 @@ export const approvalStatus = pgEnum("approval_status", ["pending", "approved", 
 export const charters = pgTable("charters", {
   id: uuid("id").primaryKey().defaultRandom(),
   version: integer("version").notNull().unique(),
-  hash: text("hash").notNull().unique(),
+  hash: text("hash").notNull(),
   statement: text("statement").notNull(),
   allowedTokens: text("allowed_tokens").array().notNull(),
   bannedTokens: text("banned_tokens").array().notNull(),
-  maxTradeUsd: usd("max_trade_usd").notNull(),
-  dailyCapUsd: usd("daily_cap_usd").notNull(),
+  maxTradeAmount: amount("max_trade_amount").notNull(),
+  dailyCapAmount: amount("daily_cap_amount").notNull(),
   maxSlippageBps: integer("max_slippage_bps").notNull(),
+  /** Sequence number of the HCS message announcing this version. Null until the worker has written it. */
+  hcsSequence: bigint("hcs_sequence", { mode: "number" }),
   createdAt: createdAt(),
 });
 
@@ -50,27 +55,37 @@ export const intents = pgTable("intents", {
     .references(() => cards.id),
   tokenIn: text("token_in").notNull(),
   tokenOut: text("token_out").notNull(),
-  amountInUsd: usd("amount_in_usd").notNull(),
-  maxSlippageBps: integer("max_slippage_bps").notNull(),
+  tokenOutSymbol: text("token_out_symbol"),
+  amountIn: amount("amount_in").notNull(),
+  expectedSlippageBps: integer("expected_slippage_bps").notNull(),
+  /** sha256 of the canonical intent, as logged to HCS. */
+  hash: text("hash").notNull(),
   reason: text("reason").notNull(),
   createdAt: createdAt(),
 });
 
 /**
  * Append-only. The first migration installs triggers that reject UPDATE, DELETE
- * and TRUNCATE on this table. A later event for the same intent is a new row.
+ * and TRUNCATE on this table. A later event for the same intent (the owner
+ * approving or rejecting an "ask") is a new row.
  */
 export const decisions = pgTable("decisions", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
   intentId: uuid("intent_id")
     .notNull()
     .references(() => intents.id),
+  /** "evaluated" for the agent's own decision; "approved" / "rejected" for the owner's answer to an ask. */
+  event: text("event").$type<"evaluated" | "approved" | "rejected">().notNull().default("evaluated"),
   verdict: verdict("verdict").notNull(),
   checks: jsonb("checks").$type<Check[]>().notNull(),
   failedCheck: text("failed_check"),
   charterHash: text("charter_hash").notNull(),
   explanation: text("explanation").notNull(),
+  /** Hedera transaction ID of the trade, if one was sent. */
   txId: text("tx_id"),
+  /** Receipt status of that transaction, e.g. SUCCESS or CONTRACT_REVERT_EXECUTED. */
+  txStatus: text("tx_status"),
+  /** Sequence number of the HCS message that logged this row. Null if the write failed. */
   hcsSequence: bigint("hcs_sequence", { mode: "number" }),
   createdAt: createdAt(),
 });
@@ -83,6 +98,36 @@ export const approvals = pgTable("approvals", {
     .references(() => intents.id),
   status: approvalStatus("status").notNull().default("pending"),
   note: text("note"),
+  /** Hedera schedule ID when the agent created a scheduled ownerSwap for the owner to sign. */
+  scheduleId: text("schedule_id"),
+  /** Smallest acceptable output of the swap, in the token's smallest unit, fixed when the ask was made. */
+  minAmountOut: text("min_amount_out").notNull().default("1"),
+  txId: text("tx_id"),
+  txStatus: text("tx_status"),
+  /** Set once the worker has written the owner's answer to HCS and to `decisions`. */
+  loggedAt: timestamp("logged_at", { withTimezone: true }),
   createdAt: createdAt(),
   decidedAt: timestamp("decided_at", { withTimezone: true }),
+});
+
+/** Short price history read from the SaucerSwap pool, one row per worker tick and token. */
+export const pricePoints = pgTable(
+  "price_points",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    tokenId: text("token_id").notNull(),
+    /** HBAR per one whole token, from the pool's reserves. */
+    price: doublePrecision("price").notNull(),
+    reserveHbar: text("reserve_hbar").notNull(),
+    reserveToken: text("reserve_token").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("price_points_token_at").on(t.tokenId, t.at)],
+);
+
+/** The worker's last heartbeat and what it saw, for the dashboard. One row, id = 1. */
+export const workerStatus = pgTable("worker_status", {
+  id: integer("id").primaryKey(),
+  lastTickAt: timestamp("last_tick_at", { withTimezone: true }).notNull(),
+  detail: jsonb("detail").$type<Record<string, unknown>>().notNull(),
 });
