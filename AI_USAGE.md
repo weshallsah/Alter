@@ -13,9 +13,9 @@ Tool used so far: Claude Code (Anthropic), directed by the repository owner.
 | 2026-12-04 | `apps/api/**` | Fastify app, health route, validating route stubs, LLM wrapper, tests | none |
 | 2026-12-04 | `apps/worker/**` | Tick loop, entry point, tests | none |
 | 2026-12-04 | `apps/web/**` | Next.js app, navigation, health card, empty routes. `components/ui/*` follow the shadcn/ui component source | none |
-| 2026-12-04 | `contracts/**` | Hardhat config and the `AlterVault.sol` stub | none |
+| 2026-12-04 | `contracts/**` | Hardhat config and the `AlterWallet.sol` stub (first written as `AlterVault.sol`) | none |
 | 2026-12-04 | `scripts/**` | Placeholders | none |
 | 2026-12-04 | `Dockerfile`, `.dockerignore`, `docker-compose.yml` | Container setup | none |
 | 2026-12-04 | `.env.example`, `README.md`, `AI_USAGE.md` | Configuration template and docs | none |
 
-Not AI-written: the project idea, the product design (Charter, pattern cards, vault, HCS log) and the task specifications given to the AI.
+Not AI-written: the project idea, the product design (Charter, pattern cards, smart wallet, HCS log) and the task specifications given to the AI.

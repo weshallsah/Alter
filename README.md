@@ -2,7 +2,7 @@
 
 **Your trading alter ego, under your rules.** Alter is a control dashboard for a personal trading agent on Hedera testnet, built for the ETHGlobal Agentic Markets hackathon.
 
-The owner writes a **Charter** (spending limits, allowed and banned tokens) and teaches the agent **pattern cards** ("if SAUCE drops 5% in an hour, buy $10 of it"). The agent has its own Hedera account and trades on SaucerSwap through a **vault contract** that enforces the Charter on-chain. Every decision the agent makes, including the ones it refuses, is logged to the Hedera Consensus Service (HCS).
+The owner writes a **Charter** (spending limits, allowed and banned tokens) and teaches the agent **pattern cards** ("if SAUCE drops 5% in an hour, buy $10 of it"). The agent has its own Hedera account and trades on SaucerSwap through the owner's **smart wallet**: a contract that holds the funds, gives the owner full control, and lets the agent act only as a revocable session key inside the Charter's limits. Every decision the agent makes, including the ones it refuses, is logged to the Hedera Consensus Service (HCS).
 
 > Testnet only. This is a hackathon project, not financial advice, and it must not be pointed at mainnet.
 
@@ -18,7 +18,7 @@ The owner writes a **Charter** (spending limits, allowed and banned tokens) and 
                                      │           └──────────┘
             ┌─────────────┐          │
             │ apps/worker │ ─────────┘
-            │ agent loop  │ ──▶ AlterVault ──▶ SaucerSwap     (Hedera testnet)
+            │ agent loop  │ ──▶ AlterWallet ──▶ SaucerSwap    (Hedera testnet)
             └─────────────┘ ──▶ HCS topic (decision log)
 ```
 
@@ -27,7 +27,7 @@ The owner writes a **Charter** (spending limits, allowed and banned tokens) and 
 - **`apps/api`**: Fastify server. Owns the Charter, cards and approvals, and wraps the LLM that turns the owner's words into cards.
 - **`apps/worker`**: the agent loop. Watches prices, turns armed cards into intents, evaluates them and acts.
 - **`apps/web`**: Next.js dashboard with three areas: Wallet, Teach, Activity.
-- **`contracts`**: Hardhat project for `AlterVault.sol`, the contract that holds funds and enforces the Charter.
+- **`contracts`**: Hardhat project for `AlterWallet.sol`, the owner's smart wallet. It holds the funds and enforces the Charter on the agent's session key.
 - **`scripts`**: one-off Hedera scripts (create the HCS topic, move the demo market).
 
 A decision has one of three verdicts: **allow** (trade goes ahead), **ask** (waits for the owner's approval) or **refuse**.
@@ -89,13 +89,13 @@ Scaffolding only. The structure, tooling and shared types exist; the product log
 - API: `completeJson(schema, prompt)` LLM wrapper with one provider (Anthropic)
 - Worker: connects to the database, logs `worker tick` every `WORKER_INTERVAL_MS`, shuts down on SIGINT/SIGTERM
 - Web: home page with live API health, shared navigation, empty `/wallet`, `/teach`, `/activity` pages
-- Contracts: Hardhat configured for Hedera testnet; `AlterVault.sol` compiles as an empty stub with the intended interface in comments
+- Contracts: Hardhat configured for Hedera testnet; `AlterWallet.sol` is an empty stub with the intended interface in comments
 - Docker Compose for postgres, api, worker and web
 
 **Not built yet**
 
 - `evaluate()` (throws "not implemented")
-- The vault contract's logic, its tests and its deployment
+- The smart wallet contract's logic, its tests and its deployment
 - Any trading: price watching, intents, SaucerSwap swaps
 - HCS logging and the two scripts in `scripts/` (placeholders)
 - All API route handlers and all real UI screens

@@ -25,7 +25,7 @@ export default defineConfig({
       // configVariable is resolved only when this network is used, so
       // `hardhat compile` works without any keys set.
       url: configVariable("HEDERA_RPC_URL"),
-      // Demo-only shortcut: the owner key deploys the vault. Must be an ECDSA
+      // Demo-only shortcut: the owner key deploys the smart wallet. Must be an ECDSA
       // key in 0x-prefixed hex for the JSON-RPC relay.
       accounts: [configVariable("OWNER_KEY")],
     },

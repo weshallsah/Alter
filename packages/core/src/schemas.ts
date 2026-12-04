@@ -19,7 +19,7 @@ export const CharterSchema = z.object({
   maxSlippageBps: BpsSchema,
   /** The owner's own words describing what the agent may do. */
   statement: z.string().min(1),
-  /** Hash of the charter contents. The hashing scheme is decided with the vault contract. */
+  /** Hash of the charter contents. The hashing scheme is decided with the smart wallet contract. */
   hash: z.string().min(1),
   version: z.number().int().positive(),
 });
