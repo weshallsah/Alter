@@ -1,15 +1,23 @@
 "use client";
 
+import { PencilSimple } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Avatar } from "@/components/avatar";
+import { TokenMark } from "@/components/dashboard/rows";
+import { Chip, Money, Tile, TileHead } from "@/components/dashboard/tile";
+import { Illustration } from "@/components/illustration";
 import { NumberField } from "@/components/number-field";
 import { PlaceState } from "@/components/place";
 import { SignTray } from "@/components/sign-tray";
-import { Skeleton, SkeletonRow } from "@/components/skeleton";
+import { RollingNumber } from "@/components/rolling-number";
+import { Loading, Skeleton } from "@/components/ui/skeleton";
 import { TrayTrigger, useTray } from "@/components/tray";
 import { VaultGate } from "@/components/vault-gate";
 import { api } from "@/lib/client";
 import { useAdvanced } from "@/lib/advanced";
+import { usdOf } from "@/lib/money";
+import { useUsdRate } from "@/lib/usd";
 import { cx } from "@/lib/cx";
 import { exitFast, spring } from "@/lib/motion";
 import type { Call, Charter, VaultView } from "@/lib/types";
@@ -57,83 +65,82 @@ function CharterLoader({ view }: { view: VaultView }) {
   }, [load]);
 
   if (charter === undefined) {
-    return error ? <PlaceState art="pool" artWidth={260} title="Your charter could not be read just now." hint={error} /> : <CharterSkeleton />;
+    return error ? <PlaceState illustration="error" title="Your charter could not be read just now." hint={error} /> : <CharterSkeleton />;
   }
-  if (charter === null) return <PlaceState art="pool" artWidth={260} title="No charter saved for this vault yet." hint="It is written when you arm your first habit." />;
+  if (charter === null) return <PlaceState illustration="charter" title="No charter saved for this vault yet." hint="It is written when you arm your first habit." />;
   return <CharterBody view={view} charter={charter} reload={load} />;
 }
 
 function CharterBody({ view, charter, reload }: { view: VaultView; charter: Charter; reload: () => Promise<void> }) {
   const advanced = useAdvanced();
+  const rate = useUsdRate();
   const symbols = new Map(view.allowlist.map((t) => [t.tokenId, t.symbol]));
   const drift = view.perTradeLimit !== charter.maxTradeAmount || view.dailyCap !== charter.dailyCapAmount;
+  const tile = { charter, reload };
 
   return (
-    <div>
-      <PauseRow view={view} />
-
-      <ul className="mt-8">
-        <EditRow
-          label="Per-trade limit"
-          value={`${hbarText(charter.maxTradeAmount)} HBAR`}
-          charter={charter}
-          reload={reload}
-          editor={(draft) => <AmountEditor draft={draft} field="maxTradeAmount" label="Per-trade limit" />}
-        />
-        <EditRow
-          label="Daily cap"
-          value={`${hbarText(charter.dailyCapAmount)} HBAR`}
-          charter={charter}
-          reload={reload}
-          editor={(draft) => <AmountEditor draft={draft} field="dailyCapAmount" label="Daily cap" />}
-        />
-        <EditRow
-          label="Allowed tokens"
-          value={tokenList(charter.allowedTokens, symbols)}
-          charter={charter}
-          reload={reload}
-          editor={(draft) => <TokenEditor draft={draft} field="allowedTokens" other="bannedTokens" symbols={symbols} />}
-        />
-        {advanced ? (
-          <>
-            <EditRow
-              label="Max slippage"
-              value={`${charter.maxSlippageBps / 100}%`}
-              charter={charter}
-              reload={reload}
-              editor={(draft) => <SlippageEditor draft={draft} />}
-            />
-            <EditRow
-              label="Banned tokens"
-              value={tokenList(charter.bannedTokens, symbols)}
-              charter={charter}
-              reload={reload}
-              editor={(draft) => <TokenEditor draft={draft} field="bannedTokens" other="allowedTokens" symbols={symbols} />}
-            />
-            <EditRow
-              label="Statement"
-              value={<span className="line-clamp-2 text-left">{charter.statement}</span>}
-              stack
-              charter={charter}
-              reload={reload}
-              editor={(draft) => <StatementEditor draft={draft} />}
-            />
-          </>
-        ) : null}
-        <li className="flex min-h-[64px] flex-col justify-center gap-1 border-b border-hair py-3 last:border-b-0">
-          <span className="text-[15px] leading-5 tracking-[-0.01em] text-ink">In your words</span>
-          <span className="text-[15px] leading-[1.4] tracking-[-0.01em] text-pretty text-sub">{charterWords(charter, symbols)}</span>
-        </li>
-      </ul>
-
-      {advanced || drift ? (
-        <p className="mt-6 text-[13px] leading-[1.4] text-sub">
-          {advanced ? `Version ${charter.version}` : null}
-          {advanced && drift ? " · " : null}
-          {drift ? `Your vault enforces ${hbarText(view.perTradeLimit)} HBAR per trade and ${hbarText(view.dailyCap)} HBAR a day` : null}
+    <div data-wide className="flex flex-col gap-4 md:grid md:grid-cols-2 lg:grid-cols-3">
+      <EditTile {...tile} index={0} label="Per-trade limit" editor={(draft) => <AmountEditor draft={draft} field="maxTradeAmount" label="Per-trade limit" />}>
+        <Money usd={usdOf(charter.maxTradeAmount, rate)} hbar={`${hbarText(charter.maxTradeAmount)} HBAR a trade`} />
+        <p className="mt-4 text-[13px] leading-[18px] text-sub">Anything bigger waits for your signature.</p>
+      </EditTile>
+      <EditTile {...tile} index={1} label="Daily cap" editor={(draft) => <AmountEditor draft={draft} field="dailyCapAmount" label="Daily cap" />}>
+        <Money usd={usdOf(charter.dailyCapAmount, rate)} hbar={`${hbarText(charter.dailyCapAmount)} HBAR a day`} />
+        <p className="mt-4 text-[13px] leading-[18px] text-sub">Resets at midnight UTC.</p>
+      </EditTile>
+      <PauseTile view={view} index={2} />
+      <EditTile {...tile} index={3} label="Allowed tokens" editor={(draft) => <TokenEditor draft={draft} field="allowedTokens" other="bannedTokens" symbols={symbols} />}>
+        <TokenLogos ids={charter.allowedTokens} symbols={symbols} none="No token yet, so Alter buys nothing." />
+      </EditTile>
+      <EditTile {...tile} index={4} label="Banned tokens" editor={(draft) => <TokenEditor draft={draft} field="bannedTokens" other="allowedTokens" symbols={symbols} />}>
+        <TokenLogos ids={charter.bannedTokens} symbols={symbols} none="None. Only the allowed list counts." />
+      </EditTile>
+      <EditTile {...tile} index={5} label="Max slippage" editor={(draft) => <SlippageEditor draft={draft} />}>
+        <p className="money text-[44px] leading-[50px] text-ink">
+          <RollingNumber value={`${charter.maxSlippageBps / 100}%`} />
         </p>
-      ) : null}
+        <p className="mt-1 text-[15px] leading-5 text-sub">Most a price may move</p>
+        <p className="mt-4 text-[13px] leading-[18px] text-sub">Alter skips a trade whose price moves more.</p>
+      </EditTile>
+
+      <Tile index={6} label="In your words" className="md:col-span-2">
+        <Illustration name="charter" size={96} className="absolute top-4 right-4 md:top-5 md:right-6" />
+        <TileHead title="In your words" serif className="pr-28">
+          {advanced ? <Chip>Version {charter.version}</Chip> : null}
+        </TileHead>
+        <p className="mt-4 max-w-[720px] pr-20 md:pr-28 text-[22px] leading-[1.4] tracking-[-0.015em] text-pretty text-ink">{charterWords(charter, symbols)}</p>
+        {drift ? (
+          <p className="mt-4 text-[13px] leading-[1.4] text-sub">
+            Your vault enforces {hbarText(view.perTradeLimit)} HBAR per trade and {hbarText(view.dailyCap)} HBAR a day.
+          </p>
+        ) : null}
+      </Tile>
+      <EditTile {...tile} index={7} label="Statement" title="Your note" editor={(draft) => <StatementEditor draft={draft} />}>
+        <p className="line-clamp-5 text-[15px] leading-[1.45] text-pretty text-ink">{charter.statement}</p>
+        <p className="mt-4 text-[13px] leading-[18px] text-sub">Written for people. Code never reads it.</p>
+      </EditTile>
     </div>
+  );
+}
+
+/** Token logos with their symbols, or one plain line when the list is empty. */
+function TokenLogos({ ids, symbols, none }: { ids: string[]; symbols: Map<string, string>; none: string }) {
+  if (!ids.length) return <p className="text-[15px] leading-[1.4] text-sub">{none}</p>;
+  return (
+    <ul className="flex flex-wrap gap-x-5 gap-y-4">
+      {ids.map((id) => {
+        const symbol = symbols.get(id);
+        return (
+          <li key={id} className="flex items-center gap-3">
+            <TokenMark symbol={symbol ?? ""} />
+            <span className="flex flex-col">
+              <span className="text-[16px] leading-5 font-medium text-ink">{symbol ?? "Token"}</span>
+              <span className="text-[13px] leading-[18px] text-sub tabular-nums">{id}</span>
+            </span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -147,11 +154,6 @@ function charterWords(c: Pick<Charter, "maxTradeAmount" | "dailyCapAmount" | "al
   return `Alter buys up to ${per} HBAR a trade and ${hbarText(c.dailyCapAmount)} HBAR a day${tokens}. Anything over ${per} HBAR waits for you to sign.${banned}`;
 }
 
-function tokenList(ids: string[], symbols: Map<string, string>): ReactNode {
-  if (!ids.length) return <span className="text-sub">None</span>;
-  return ids.map((id) => symbols.get(id) ?? id).join(", ");
-}
-
 /** What each editor reads and writes; `error` is the form step's reserved line. */
 interface Draft {
   value: CharterInput;
@@ -163,21 +165,23 @@ interface Draft {
 
 type Editor = (draft: Draft) => ReactNode;
 
-/** One Charter field as a row; tapping it grows a tray: edit → review the calls → sign → saved. */
-function EditRow({
+/** One Charter field as a tile; its pencil opens a dialog: edit → review the calls → sign → saved. */
+function EditTile({
   label,
-  value: shown,
-  stack,
+  title = label,
+  index,
   charter,
   reload,
   editor,
+  children,
 }: {
   label: string;
-  value: ReactNode;
-  stack?: boolean;
+  title?: string;
+  index: number;
   charter: Charter;
   reload: () => Promise<void>;
   editor: Editor;
+  children: ReactNode;
 }) {
   const tray = useTray();
   const vault = useVaultState();
@@ -230,33 +234,25 @@ function EditRow({
   }
 
   return (
-    <li className="border-b border-hair last:border-b-0">
-      <TrayTrigger
-        tray={tray}
-        radius={14}
-        surfaceClassName="bg-transparent group-hover:bg-field"
-        className="-mx-3 flex w-[calc(100%+24px)] text-left [&>span:last-child]:min-w-0 [&>span:last-child]:flex-1"
-        aria-label={`Edit ${field}`}
-      >
-        <span className={cx("flex min-h-[64px] gap-x-6 gap-y-1 px-3 py-3", stack ? "flex-col justify-center" : "items-center justify-between")}>
-          <span className="min-w-0">
-            <span className="block text-[15px] leading-5 tracking-[-0.01em] text-ink">{label}</span>
-          </span>
-          <span className={cx("flex min-w-0 items-center gap-2 text-[15px] leading-5 text-ink tabular-nums", !stack && "justify-end text-right")}>
-            <span className="min-w-0">{shown}</span>
-            {stack ? null : (
-              <svg viewBox="0 0 16 16" aria-hidden="true" className="size-3.5 flex-none text-grey" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M6 3.5L10.5 8L6 12.5" />
-              </svg>
-            )}
-          </span>
-        </span>
-      </TrayTrigger>
+    <Tile index={index} label={title} className="flex flex-col">
+      <TileHead title={title}>
+        <TrayTrigger
+          tray={tray}
+          radius={22}
+          surfaceClassName="bg-bg group-hover:bg-tile-hi"
+          className="flex size-11 items-center justify-center text-ink"
+          aria-label={`Edit ${field}`}
+        >
+          <PencilSimple size={20} aria-hidden="true" />
+        </TrayTrigger>
+      </TileHead>
+      <div className="mt-5 flex-1">{children}</div>
       <SignTray
         tray={tray}
         form={{ title: label, content: editor(draft), next }}
         formError={error}
         reviewTitle="Review change"
+        illustration="charter"
         emptyNote="Nothing for your wallet to sign: this lives in your Charter only."
         plan={async () => (await api<{ calls: Call[] }>("/charter/prepare", "POST", draftRef.current)).calls}
         commit={async (txIds) => {
@@ -266,7 +262,7 @@ function EditRow({
         }}
         done={{ title: "Charter saved", text: `Your ${field} is updated.`, toast: `Charter saved: ${field} updated.` }}
       />
-    </li>
+    </Tile>
   );
 }
 
@@ -315,7 +311,16 @@ function AmountEditor({ draft, label }: { draft: Draft; field: "maxTradeAmount" 
 }
 
 function SlippageEditor({ draft }: { draft: Draft }) {
-  return <NumberField label="Max slippage" unit="%" value={draft.text} onChange={draft.setText} invalid={draft.invalid} hint="Alter skips a trade whose expected price moves more than this." />;
+  return (
+    <NumberField
+      label="Max slippage"
+      unit="%"
+      value={draft.text}
+      onChange={draft.setText}
+      invalid={draft.invalid}
+      hint="Alter skips a trade whose expected price moves more than this."
+    />
+  );
 }
 
 function StatementEditor({ draft }: { draft: Draft }) {
@@ -371,7 +376,12 @@ function TokenEditor({
               className="flex h-9 items-center gap-1.5 rounded-full bg-chip pr-1 pl-3.5"
             >
               <span className="text-[14px] text-ink">{symbols.get(id) ?? <span className="font-mono text-[13px]">{id}</span>}</span>
-              <button type="button" className="icon-btn !size-7 !bg-transparent hover:!bg-chip-hi" aria-label={`Remove ${symbols.get(id) ?? id}`} onClick={() => draft.set({ [field]: list.filter((t) => t !== id) })}>
+              <button
+                type="button"
+                className="icon-btn !size-7 !bg-transparent hover:!bg-chip-hi"
+                aria-label={`Remove ${symbols.get(id) ?? id}`}
+                onClick={() => draft.set({ [field]: list.filter((t) => t !== id) })}
+              >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true" className="!size-3 text-sub">
                   <path d="M6 6l12 12M18 6L6 18" />
                 </svg>
@@ -415,7 +425,7 @@ function TokenEditor({
   );
 }
 
-function PauseRow({ view }: { view: VaultView }) {
+function PauseTile({ view, index }: { view: VaultView; index: number }) {
   const tray = useTray();
   const vault = useVaultState();
   const paused = view.paused;
@@ -428,18 +438,32 @@ function PauseRow({ view }: { view: VaultView }) {
   }
 
   return (
-    <section aria-label="Trading" className="flex min-h-[40px] items-center gap-2.5 text-[17px] leading-6 tracking-[-0.01em]">
-      <span aria-hidden="true" className={cx("size-2 flex-none rounded-full", paused ? "bg-grey" : "bg-allow")} />
-      <p className="text-ink">{paused ? "Alter is paused" : "Alter is trading"}</p>
-      <span aria-hidden="true" className="text-grey">
-        ·
-      </span>
-      <TrayTrigger tray={tray} radius={8} className="more -mx-1 rounded px-1" surfaceClassName="bg-transparent">
+    <Tile index={index} label="Trading" className="flex flex-col">
+      <TileHead title="Trading">
+        <Chip>
+          <span aria-hidden="true" className={cx("size-2 rounded-full", paused ? "bg-sub" : "bg-allow")} />
+          {paused ? "Paused" : "Live"}
+        </Chip>
+      </TileHead>
+      <div className="mt-5 flex flex-1 items-center gap-3">
+        <Avatar agent size={44} />
+        <div>
+          <p className="text-[17px] leading-6 font-medium text-ink">{paused ? "Alter is paused" : "Alter is trading"}</p>
+          <p className="text-[13px] leading-[18px] text-sub">{paused ? "Nothing trades until you resume." : "Inside these limits, on its own."}</p>
+        </div>
+      </div>
+      <TrayTrigger
+        tray={tray}
+        radius={28}
+        className={cx("pill mt-6 w-full", paused ? "text-on-primary" : "text-ink")}
+        surfaceClassName={paused ? "bg-primary group-hover:bg-primary-hi" : "bg-tile-hi group-hover:bg-line"}
+      >
         {paused ? "Resume" : "Pause"}
       </TrayTrigger>
       <SignTray
         tray={tray}
         reviewTitle={target ? "Pause Alter" : "Resume Alter"}
+        illustration="charter"
         reviewNote={target ? "Takes effect on-chain at once. Your funds stay put." : undefined}
         plan={async () => [pauseCall(view.vaultId, target)]}
         commit={async () => {
@@ -452,21 +476,20 @@ function PauseRow({ view }: { view: VaultView }) {
             : { title: "Resumed", text: "The agent can trade inside your limits again.", toast: "Resumed. The agent trades inside your limits." }
         }
       />
-    </section>
+    </Tile>
   );
 }
 
 function CharterSkeleton() {
   return (
-    <div role="status" aria-label="Loading your charter">
-      <div className="flex h-[40px] items-center">
-        <Skeleton className="h-[14px] w-[200px]" radius={5} />
-      </div>
-      <div className="mt-8">
-        {Array.from({ length: 4 }, (_, i) => (
-          <SkeletonRow key={i} />
-        ))}
-      </div>
-    </div>
+    <Loading label="Loading your charter" data-wide className="flex flex-col gap-4 md:grid md:grid-cols-2 lg:grid-cols-3">
+      {Array.from({ length: 6 }, (_, i) => (
+        <div key={i} className="tile">
+          <Skeleton width={140} height={18} radius={6} />
+          <Skeleton className="mt-6" width={150} height={44} radius={10} />
+          <Skeleton className="mt-3" width={110} height={12} radius={4} />
+        </div>
+      ))}
+    </Loading>
   );
 }

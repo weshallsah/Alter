@@ -1,7 +1,22 @@
 import { describe, expect, it } from "vitest";
 import type { FoundHabit } from "../../lib/types";
 import recorded from "./fixtures/sauce-0.0.11722872.json";
-import { buildChart, countsAt, editedDraft, formOf, isEdited, parseHabitForm, priceAt, replayPeriod, runReplay, sameReplay, type PricePoint } from "./model";
+import {
+  axisTicks,
+  buildChart,
+  editedDraft,
+  formOf,
+  habitConfidence,
+  isEdited,
+  missReason,
+  parseHabitForm,
+  priceAt,
+  rangeWords,
+  replayPeriod,
+  runReplay,
+  sameReplay,
+  type PricePoint,
+} from "./model";
 
 const found = recorded.habit as unknown as FoundHabit;
 const prices = recorded.prices as PricePoint[];
@@ -43,12 +58,9 @@ describe("chart", () => {
     expect(chart.path.startsWith("M0 ")).toBe(true);
   });
 
-  it("counts up as it draws and ends on the replay's counts", () => {
-    expect(countsAt(chart.marks, 0)).toEqual({ matched: 0, extra: 0, missed: 0 });
-    const half = countsAt(chart.marks, 0.5);
-    expect(half.matched).toBeGreaterThan(0);
-    expect(half.matched).toBeLessThan(replay.coincided);
-    expect(countsAt(chart.marks, 1)).toEqual({ matched: replay.coincided, extra: replay.extra, missed: replay.missed });
+  it("puts each mark at the step price of its moment", () => {
+    const sorted = [...prices].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+    for (const m of chart.marks) expect(m.price).toBe(priceAt(sorted, Date.parse(m.at)));
   });
 
   it("reads the step price at a moment", () => {
@@ -81,5 +93,40 @@ describe("edit form", () => {
     const d = editedDraft(found.draft, parsed.edit);
     expect(d.conditions).toEqual({ ...found.draft.conditions, priceChangePct: -0.8, minMinutesSinceLastTrade: 3 });
     expect(d.action).toEqual({ ...found.draft.action, sizeAmount: 2 });
+  });
+});
+
+describe("habit confidence", () => {
+  const base = { evidence: [] as FoundHabit["evidence"] };
+  it("reads the replay's match share first", () => {
+    expect(habitConfidence(found)).toBe("High");
+    expect(habitConfidence({ ...base, replay: { ...found.replay!, realTrades: 10, coincided: 5 } })).toBe("Medium");
+    expect(habitConfidence({ ...base, replay: { ...found.replay!, realTrades: 10, coincided: 2 } })).toBe("Low");
+  });
+  it("falls back to the evidence count without a replay", () => {
+    const ev = (n: number) => Array.from({ length: n }, () => found.evidence[0]!);
+    expect(habitConfidence({ replay: null, evidence: ev(12) })).toBe("High");
+    expect(habitConfidence({ replay: null, evidence: ev(6) })).toBe("Medium");
+    expect(habitConfidence({ replay: null, evidence: ev(2) })).toBe("Low");
+  });
+});
+
+describe("replay words", () => {
+  it("spaces the axis ticks evenly from min to max", () => {
+    expect(axisTicks(1, 4, 4)).toEqual([1, 2, 3, 4]);
+  });
+
+  it("writes one date for a same-day range and both across midnight", () => {
+    expect(rangeWords("2026-12-05T10:31:00", "2026-12-05T10:55:00")).toBe("5 Dec · 10:31 to 10:55");
+    expect(rangeWords("2026-12-04T23:50:00", "2026-12-05T00:10:00")).toBe("4 Dec 23:50 to 5 Dec 00:10");
+  });
+
+  it("blames the wait when missed buys came soon after a fire, and the dip otherwise", () => {
+    const at = (min: number) => new Date(Date.UTC(2026, 11, 5, 20, min)).toISOString();
+    const buys = [0, 2, 3, 20].map((m, i) => ({ ts: at(m), txId: `t${i}` }));
+    const replay = { fires: [{ at: at(0), matchedTxId: "t0" }] };
+    expect(missReason(replay, buys, 5)).toEqual({ cause: "wait", wait: 2, dip: 1 });
+    expect(missReason(replay, buys, 1)).toEqual({ cause: "dip", wait: 0, dip: 3 });
+    expect(missReason({ fires: [{ at: at(0), matchedTxId: "t0" }] }, buys.slice(0, 1), 5)).toBeNull();
   });
 });

@@ -11,6 +11,9 @@ export function EditTray({
   tokenSymbol,
   windowMin,
   onSave,
+  label = "Edit",
+  surfaceClassName = "bg-tile-hi group-hover:bg-line",
+  className = "pill flex-1 text-ink",
 }: {
   /** The numbers in use now (draft or the last saved edit). */
   current: CardDraft;
@@ -18,6 +21,9 @@ export function EditTray({
   tokenSymbol: string;
   windowMin: number;
   onSave: (edit: HabitEditValues | null) => void;
+  label?: string;
+  surfaceClassName?: string;
+  className?: string;
 }) {
   const tray = useTray();
   const [form, setForm] = useState<Form>(() => formOf(current));
@@ -53,7 +59,8 @@ export function EditTray({
   const steps: TrayStep[] = [
     {
       key: "edit",
-      title: "Edit card",
+      illustration: "charter",
+      title: "Change numbers",
       content: (
         <form
           onSubmit={(e) => e.preventDefault()}
@@ -83,8 +90,8 @@ export function EditTray({
 
   return (
     <>
-      <TrayTrigger tray={tray} surfaceClassName="bg-chip group-hover:bg-chip-hi" className="btn text-ink" radius={20}>
-        Edit
+      <TrayTrigger tray={tray} surfaceClassName={surfaceClassName} className={className} radius={28}>
+        {label}
       </TrayTrigger>
       <Tray tray={tray} steps={steps} step={0} error={touched && !parsed.ok ? parsed.error : null} />
     </>

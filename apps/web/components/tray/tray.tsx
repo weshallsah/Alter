@@ -2,6 +2,7 @@
 
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from "react";
+import { Illustration, type IllustrationName } from "@/components/illustration";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { useStalled, WALLET_PATIENCE_MS } from "@/components/tx/stall";
@@ -17,6 +18,8 @@ export interface TrayStep {
   key: string;
   title: string;
   content: ReactNode;
+  /** Centred above the title (review steps); state steps draw their own. */
+  illustration?: IllustrationName;
   primary?: {
     label: string;
     onClick?: () => void;
@@ -51,7 +54,7 @@ const STALLED = "Your wallet hasn't answered. Check it, or cancel.";
 export function TrayTrigger({
   tray,
   radius,
-  surfaceClassName = "bg-accent hover:bg-accent-hi",
+  surfaceClassName = "bg-primary hover:bg-primary-hi",
   className,
   style,
   children,
@@ -113,6 +116,16 @@ export function Tray({ tray, steps, step, onBack, error, locked, alert }: TrayPr
 
   const [bodyRef, bodyHeight] = useMeasuredHeight<HTMLDivElement>();
   const p = current.primary;
+  // On open the primary action takes the focus (not "Details"); a step with a field focuses the field.
+  const primaryRef = useRef<HTMLButtonElement>(null);
+  const initialFocus = useRef({
+    get current(): HTMLElement | null {
+      if (bodyRef.current?.querySelector("input, textarea, select")) return null;
+      // Something that can't be undone keeps the default: the focus never starts on the red confirm.
+      if (primaryRef.current?.dataset.danger) return null;
+      return primaryRef.current;
+    },
+  }).current;
 
   return (
     <Dialog
@@ -127,6 +140,8 @@ export function Tray({ tray, steps, step, onBack, error, locked, alert }: TrayPr
       closeOnBackdrop={!isLocked && !alert}
       role={alert ? "alertdialog" : undefined}
       style={origin}
+      initialFocus={initialFocus}
+      media={current.illustration ? <Illustration key={current.illustration} name={current.illustration} size={120} eager /> : undefined}
       footer={
         <>
           <div className="flex min-h-[20px] items-center justify-between gap-3">
@@ -141,6 +156,8 @@ export function Tray({ tray, steps, step, onBack, error, locked, alert }: TrayPr
           </div>
           {p ? (
             <Button
+              ref={primaryRef}
+              data-danger={p.danger ? "" : undefined}
               variant={p.danger ? "destructive" : "primary"}
               size="lg"
               className="w-full"

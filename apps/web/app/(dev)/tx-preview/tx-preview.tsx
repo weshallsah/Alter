@@ -45,6 +45,7 @@ export function TxPreview() {
     review: {
       key: "review",
       title: "Deposit",
+      illustration: "deposit",
       content: <TxReview calls={list} payer="0.0.42" />,
       primary: { label: many ? "Sign 2 calls" : "Sign", onClick: () => setState("waiting") },
     },
@@ -53,7 +54,7 @@ export function TxPreview() {
     success: {
       key: "success",
       title: "Deposited",
-      content: <TxSuccess title="Deposited" text="The HBAR is in your vault." hbar={2} txIds={[TX]} confetti={confetti} />,
+      content: <TxSuccess text="The HBAR is in your vault." hbar={2} txIds={[TX]} confetti={confetti} />,
       primary: { label: "Done", onClick: tray.close },
     },
     error: {

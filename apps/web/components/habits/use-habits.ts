@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { api } from "@/lib/client";
 import type { HabitsResponse, Network, ReplayReport } from "@/lib/types";
 import { priceRange, runReplay, sameReplay, type PricePoint } from "./model";
@@ -35,11 +35,11 @@ export type Reading =
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-GB")} ${n === 1 ? one : many}`;
 
-function initialStages(t: Target): Stage[] {
+function initialStages(): Stage[] {
   return [
-    { key: "history", label: `Reading SaucerSwap swaps of ${t.account} on ${t.network}`, state: "active", detail: null },
-    { key: "prices", label: "Reading pool prices for each token bought", state: "waiting", detail: null },
-    { key: "replay", label: "Replaying each habit against those prices", state: "waiting", detail: null },
+    { key: "history", label: "Finding the swaps", state: "active", detail: null },
+    { key: "prices", label: "Lining them up with token prices", state: "waiting", detail: null },
+    { key: "replay", label: "Looking for a pattern", state: "waiting", detail: null },
   ];
 }
 
@@ -58,7 +58,7 @@ export function useHabitReading() {
 
   const read = useCallback(async (target: Target, fresh = false) => {
     const id = ++run.current;
-    let stages = initialStages(target);
+    let stages = initialStages();
     const alive = () => id === run.current;
     const set = (key: Stage["key"], patch: Partial<Stage>) => {
       stages = stages.map((s) => (s.key === key ? { ...s, ...patch } : s));
@@ -81,13 +81,15 @@ export function useHabitReading() {
     set("history", { state: "done", detail: data.tradeCount === 0 ? "No swaps found" : `${plural(data.tradeCount, "swap")} found` });
 
     if (data.habits.length === 0) {
-      set("prices", { state: "skipped", detail: "No habit to price" });
+      set("prices", { state: "skipped", detail: null });
       set("replay", { state: "skipped", detail: null });
       setReading({ phase: "done", target, stages, data, prices: {} });
       return;
     }
 
-    setReading({ phase: "reading", target, stages: set("prices", { state: "active" }) });
+    const symbols = [...new Set(data.habits.map((h) => h.tokenSymbol))];
+    const label = `Lining them up with ${symbols.length === 1 ? symbols[0] : symbols.length === 2 ? symbols.join(" and ") : "token"} prices`;
+    setReading({ phase: "reading", target, stages: set("prices", { state: "active", label }) });
     const prices: Record<string, PriceState> = {};
     let pointCount = 0;
     await Promise.all(
@@ -123,7 +125,7 @@ export function useHabitReading() {
     }
     set("replay", {
       state: "done",
-      detail: `${plural(buys, "buy")} replayed against the price line`,
+      detail: `${plural(buys, "buy")} replayed on the price`,
     });
     setReading({ phase: "done", target, stages, data, prices });
   }, []);
@@ -132,8 +134,6 @@ export function useHabitReading() {
     run.current++;
     setReading({ phase: "idle" });
   }, []);
-
-  useEffect(() => () => void run.current++, []);
 
   return { reading, read, reset };
 }

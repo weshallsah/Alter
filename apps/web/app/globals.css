@@ -6,6 +6,7 @@
   --bg: #ffffff;
   --tile: #f5f5f5;
   --tile-hi: #ebebeb;
+  --bubble: #f2f2f2;
   --ink: #0a0a0a;
   --sub: #6b6b6b;
   --line: #e7e7e7;
@@ -16,6 +17,7 @@
   --cyan-soft: #cdeffb;
   --pink: #f6b8ea;
   --pink-tile: #f9ccef;
+  --cyan-tile: #c9f0fb;
   --purple: #b58cff;
   --lime: #e5ff3a;
   --refuse: #ff6b6b;
@@ -37,9 +39,6 @@
   --scrim: rgba(10, 10, 10, 0.24);
   --lift: 0 1px 2px rgba(10, 10, 10, 0.05), 0 18px 48px rgba(10, 10, 10, 0.1);
   --asked: var(--ask);
-  --accent: var(--primary);
-  --accent-hi: var(--primary-hi);
-  --on-accent: var(--on-primary);
   color-scheme: light;
 }
 
@@ -47,6 +46,7 @@
   --bg: #0e0e10;
   --tile: #18181b;
   --tile-hi: #232327;
+  --bubble: #1f1f23;
   --ink: #f5f5f5;
   --sub: #a1a1aa;
   --line: #27272a;
@@ -72,6 +72,7 @@
   --color-bg: var(--bg);
   --color-tile: var(--tile);
   --color-tile-hi: var(--tile-hi);
+  --color-bubble: var(--bubble);
   --color-ink: var(--ink);
   --color-sub: var(--sub);
   --color-line: var(--line);
@@ -82,6 +83,7 @@
   --color-cyan-soft: var(--cyan-soft);
   --color-pink: var(--pink);
   --color-pink-tile: var(--pink-tile);
+  --color-cyan-tile: var(--cyan-tile);
   --color-purple: var(--purple);
   --color-lime: var(--lime);
   --color-refuse: var(--refuse);
@@ -98,11 +100,10 @@
   --color-field: var(--field);
   --color-scrim: var(--scrim);
   --color-asked: var(--asked);
-  --color-accent: var(--accent);
-  --color-accent-hi: var(--accent-hi);
-  --color-on-accent: var(--on-accent);
   --font-sans: var(--font-inter), system-ui, sans-serif;
   --font-serif: var(--font-playfair), Georgia, serif;
+  /* Playfair's default figures are old-style ("$o.08"); money wants full-height, even-width digits. */
+  --font-serif--font-feature-settings: "lnum" 1, "tnum" 1;
   --font-mono: var(--font-plex-mono), ui-monospace, monospace;
   --shadow-lift: var(--lift);
   --shadow-menu: var(--menu-lift);
@@ -139,7 +140,11 @@
 }
 .theme-fade,
 .theme-fade * {
-  transition: background-color 0.25s ease, color 0.25s ease, opacity 0.25s ease, border-color 0.25s ease !important;
+  transition:
+    background-color 0.25s ease,
+    color 0.25s ease,
+    opacity 0.25s ease,
+    border-color 0.25s ease !important;
 }
 
 @layer components {
@@ -166,11 +171,18 @@
     line-height: 36px;
     font-weight: 400;
     letter-spacing: -0.01em;
+    font-variant-numeric: lining-nums tabular-nums;
+    font-feature-settings:
+      "lnum" 1,
+      "tnum" 1;
   }
   .money {
     font-family: var(--font-serif);
     font-weight: 400;
-    font-variant-numeric: tabular-nums lining-nums;
+    font-variant-numeric: lining-nums tabular-nums;
+    font-feature-settings:
+      "lnum" 1,
+      "tnum" 1;
     letter-spacing: -0.02em;
   }
   /* "+ 12%" and "77% used": an outlined pill at a tile's top right. */
@@ -200,7 +212,11 @@
     letter-spacing: -0.01em;
     white-space: nowrap;
     cursor: pointer;
-    transition: background-color 0.2s ease, color 0.2s ease, transform 0.15s ease, opacity 0.2s ease;
+    transition:
+      background-color 0.2s ease,
+      color 0.2s ease,
+      transform 0.15s ease,
+      opacity 0.2s ease;
     -webkit-user-select: none;
     user-select: none;
   }
@@ -236,7 +252,9 @@
     background: var(--tile);
     color: var(--ink);
     cursor: pointer;
-    transition: background-color 0.2s ease, transform 0.15s ease;
+    transition:
+      background-color 0.2s ease,
+      transform 0.15s ease;
   }
   .round-btn:active {
     transform: scale(0.96);
@@ -253,7 +271,10 @@
     letter-spacing: -0.01em;
     white-space: nowrap;
     cursor: pointer;
-    transition: background-color 0.2s ease, color 0.2s ease, transform 0.15s ease;
+    transition:
+      background-color 0.2s ease,
+      color 0.2s ease,
+      transform 0.15s ease;
     -webkit-user-select: none;
     user-select: none;
   }
@@ -296,7 +317,9 @@
     background: var(--chip);
     color: var(--ink);
     cursor: pointer;
-    transition: background-color 0.2s ease, transform 0.15s ease;
+    transition:
+      background-color 0.2s ease,
+      transform 0.15s ease;
   }
   .icon-btn:active {
     transform: scale(0.94);
@@ -379,4 +402,9 @@
   .icon-btn:active {
     transform: none;
   }
+}
+
+/* The chat on a phone: a full-height sheet from the Dialog. */
+.chat-sheet .ui-dlg__panel {
+  height: 100%;
 }

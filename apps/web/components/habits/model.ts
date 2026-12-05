@@ -108,6 +108,8 @@ export interface ChartMark {
   t: number;
   x: number;
   y: number;
+  /** HBAR per token at that moment. */
+  price: number;
   at: string;
   /** Buy: matched by a fire. Fire: matched a buy. */
   matched: boolean;
@@ -188,16 +190,18 @@ export function buildChart(
     const t = ms(b.ts);
     if (t < t0 || t > t1) continue;
     const x = xOf(t);
-    const y = yOf(priceAt(sorted, t));
+    const price = priceAt(sorted, t);
+    const y = yOf(price);
     buyPos.set(b.txId, { x, y });
-    marks.push({ kind: "buy", t: (t - t0) / (t1 - t0), x, y, at: b.ts, matched: matchedTx.has(b.txId), txId: b.txId, url: b.url, amountIn: b.amountIn });
+    marks.push({ kind: "buy", t: (t - t0) / (t1 - t0), x, y, price, at: b.ts, matched: matchedTx.has(b.txId), txId: b.txId, url: b.url, amountIn: b.amountIn });
   }
   const links: ChartModel["links"] = [];
   for (const f of replay.fires) {
     const t = ms(f.at);
     const x = xOf(t);
-    const y = yOf(priceAt(sorted, t));
-    marks.push({ kind: "fire", t: (t - t0) / (t1 - t0), x, y, at: f.at, matched: Boolean(f.matchedTxId) });
+    const price = priceAt(sorted, t);
+    const y = yOf(price);
+    marks.push({ kind: "fire", t: (t - t0) / (t1 - t0), x, y, price, at: f.at, matched: Boolean(f.matchedTxId) });
     const buy = f.matchedTxId ? buyPos.get(f.matchedTxId) : undefined;
     if (buy) links.push({ x1: x, y1: y, x2: buy.x, y2: buy.y, t: (Math.max(t, ms(buys.find((b) => b.txId === f.matchedTxId)!.ts)) - t0) / (t1 - t0) });
   }
@@ -205,19 +209,45 @@ export function buildChart(
   return { width, height, path, marks, links, min, max, from: period.from, to: period.to };
 }
 
-/** Matched, extra and missed counted up to a point of the drawing; at 1 they equal the replay's. */
-export function countsAt(marks: ChartMark[], progress: number): { matched: number; extra: number; missed: number } {
-  let matched = 0;
-  let extra = 0;
-  let missed = 0;
-  for (const m of marks) {
-    if (m.t > progress) break;
-    if (m.kind === "fire") {
-      if (m.matched) matched++;
-      else extra++;
-    } else if (!m.matched) missed++;
+/** `count` evenly spaced values from min to max, for the y axis. */
+export function axisTicks(min: number, max: number, count = 4): number[] {
+  if (count < 2) return [min];
+  return Array.from({ length: count }, (_, i) => min + ((max - min) * i) / (count - 1));
+}
+
+/** "5 Dec · 20:31 to 20:55", or both dates when the range crosses midnight. */
+export function rangeWords(from: string, to: string): string {
+  return shortDate(from) === shortDate(to)
+    ? `${shortDate(from)} · ${clockTime(from)} to ${clockTime(to)}`
+    : `${shortDate(from)} ${clockTime(from)} to ${shortDate(to)} ${clockTime(to)}`;
+}
+
+/**
+ * Why the replay skipped your buys: "wait" when most missed buys came while the card was still waiting after a fire,
+ * "dip" when most came without a big enough drop. Null when nothing was missed.
+ */
+export function missReason(
+  replay: Pick<ReplayReport, "fires">,
+  buys: { ts: string; txId: string }[],
+  waitMin: number,
+): { cause: "wait" | "dip"; wait: number; dip: number } | null {
+  const matched = new Set(replay.fires.map((f) => f.matchedTxId).filter(Boolean));
+  const fires = replay.fires.map((f) => ms(f.at)).sort((a, b) => a - b);
+  let wait = 0;
+  let dip = 0;
+  for (const b of buys) {
+    if (matched.has(b.txId)) continue;
+    const t = ms(b.ts);
+    let last = -Infinity;
+    for (const f of fires) {
+      if (f > t) break;
+      last = f;
+    }
+    if (t - last < waitMin * 60_000) wait++;
+    else dip++;
   }
-  return { matched, extra, missed };
+  if (wait + dip === 0) return null;
+  return { cause: wait >= dip ? "wait" : "dip", wait, dip };
 }
 
 /** "0.01755" for small prices, "1.234" for large: enough digits to tell the steps apart. */
@@ -234,4 +264,17 @@ export function clockTime(iso: string): string {
 
 export function shortDate(iso: string): string {
   return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+}
+
+export type Confidence = "High" | "Medium" | "Low";
+
+/** How sure the habit is: share of your buys the replay matched, else how much evidence there is. Never money. */
+export function habitConfidence(found: Pick<FoundHabit, "replay" | "evidence">): Confidence {
+  const r = found.replay;
+  if (r && r.realTrades > 0) {
+    const share = r.coincided / r.realTrades;
+    return share >= 0.7 ? "High" : share >= 0.4 ? "Medium" : "Low";
+  }
+  const n = found.evidence.length;
+  return n >= 10 ? "High" : n >= 5 ? "Medium" : "Low";
 }
