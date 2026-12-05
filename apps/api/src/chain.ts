@@ -4,6 +4,7 @@ import {
   getAccountIdentity,
   getPool,
   getToken,
+  getVaultAllowlist,
   isTokenAllowed,
   readWallet,
   type AccountIdentity,
@@ -26,6 +27,10 @@ export interface ChainOps {
   accountBalance(accountId: string): Promise<number>;
   /** HBAR per whole token from the SaucerSwap pool, or null when there is no pool. */
   priceHbar(tokenId: string): Promise<number | null>;
+  /** Token IDs the vault allows now, rebuilt from its TokenAllowedSet events. */
+  vaultAllowlist(vault: Address): Promise<string[]>;
+  /** An account (0.0.x or EVM address) as the mirror node knows it, or null when it does not. */
+  lookupAccount(idOrAddress: string): Promise<{ accountId: string; evmAddress: Address } | null>;
 }
 
 const DEPLOY_ENV = ["AGENT_ACCOUNT_ID", "AGENT_KEY", "SAUCERSWAP_ROUTER", "WHBAR_TOKEN_ID", "HEDERA_RPC_URL"];
@@ -44,6 +49,11 @@ export const liveChain: ChainOps = {
   priceHbar: (tokenId) =>
     getPool(tokenId)
       .then((p) => p.priceHbar)
+      .catch(() => null),
+  vaultAllowlist: getVaultAllowlist,
+  lookupAccount: (idOrAddress) =>
+    getAccount(idOrAddress)
+      .then((a) => ({ accountId: a.account, evmAddress: a.evm_address.toLowerCase() as Address }))
       .catch(() => null),
 };
 

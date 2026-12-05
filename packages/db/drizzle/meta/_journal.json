@@ -29,6 +29,13 @@
       "when": 1796452918469,
       "tag": "0003_owners",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796471463030,
+      "tag": "0004_card_evidence",
+      "breakpoints": true
     }
   ]
 }

@@ -202,8 +202,34 @@ describe("charter: prepare, sign in the browser, confirm", () => {
     expect((await post("/charter/prepare", { ...rest, maxTradeUsd: 2 })).statusCode).toBe(400);
   });
 
-  it("needs a vault", async () => {
+  it("needs a vault: no on-chain sync, no Charter", async () => {
     expect((await post("/charter/prepare", charterBody)).statusCode).toBe(409);
+    expect((await post("/charter", { ...charterBody, txIds: [] })).statusCode).toBe(409);
+    expect(await h.db.db.select().from(schema.charters)).toEqual([]);
+  });
+
+  it("does not save a Charter when the vault cannot be reached: 503", async () => {
+    const vault = (await makeVault()).json().vault;
+    h.chain.setLimits(vault.address, 300_000_000n, 1_000_000_000n);
+    h.chain.allow(vault.address, TOKEN);
+    h.chain.ops.vaultAllowlist = async () => {
+      throw new Error("mirror node down");
+    };
+    for (const url of ["/charter/prepare", "/charter"]) {
+      const res = await post(url, { ...charterBody, txIds: [] });
+      expect(res.statusCode).toBe(503);
+      expect(res.json().error).toMatch(/not saved: your vault could not be reached \(mirror node down\)/);
+    }
+    expect((await h.app.inject({ method: "GET", url: "/charter", headers: { cookie } })).json().charter.version).toBe(1);
+  });
+
+  it("disallows a token the vault allows on-chain even when no Charter ever listed it", async () => {
+    const vault = (await makeVault()).json().vault;
+    h.chain.setLimits(vault.address, 300_000_000n, 1_000_000_000n);
+    h.chain.allow(vault.address, TOKEN);
+    h.chain.allow(vault.address, OTHER_TOKEN);
+    const calls = (await post("/charter/prepare", charterBody)).json().calls;
+    expect(calls.map((c: { fn: string; args: unknown[] }) => [c.fn, c.args])).toEqual([["setTokenAllowed", [idToAddress(OTHER_TOKEN), false]]]);
     expect((await post("/charter", { ...charterBody, txIds: [] })).statusCode).toBe(409);
   });
 });

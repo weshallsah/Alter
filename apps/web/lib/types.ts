@@ -26,6 +26,30 @@ export interface Charter {
   hcsSequence: number | null;
 }
 
+/** GET /wallet: the agent's smart wallet (AlterVault), read from the contract and the mirror node. */
+export interface Party {
+  address: string;
+  accountId: string | null;
+  url: string | null;
+}
+
+export interface VaultView {
+  vaultId: string;
+  address: string;
+  url: string;
+  owner: Party;
+  /** Null when the owner has revoked the agent. */
+  agent: (Party & { isWorkerAgent: boolean }) | null;
+  balanceHbar: number;
+  tokens: { tokenId: string; symbol: string; amount: number }[];
+  perTradeLimit: number;
+  dailyCap: number;
+  spentToday: number;
+  remainingToday: number;
+  allowlist: { tokenId: string; symbol: string }[];
+  paused: boolean;
+}
+
 export interface Status {
   network: string;
   enforcement: string;
@@ -72,6 +96,11 @@ export interface CardDraft {
   action: { tokenOut: string; sizeAmount: number };
 }
 
+/** POST /cards/compile. `assumptions`: values code filled in that the owner did not write. */
+export type CompileResult =
+  | { status: "ok"; card: CardDraft; sentence: string; tokenSymbol: string; assumptions: string[] }
+  | { status: "questions"; questions: string[] };
+
 export type CardStatus = "draft" | "armed" | "paused" | "rejected";
 
 export interface CardRow extends CardDraft {
@@ -79,8 +108,32 @@ export interface CardRow extends CardDraft {
   status: CardStatus;
   sentence: string;
   tokenSymbol: string;
-  /** The habit the card was drafted from; null for cards made before habits existed. */
+  /** The habit the card was drafted from; null for chat-taught cards. */
   habit?: Habit | null;
+  metrics: CardMetrics;
+  /** For a history-learned card: the trades it rests on and its backtest. Null for chat-taught cards. */
+  evidence: CardEvidence | null;
+  /** "recorded": stored when the card was armed. "habit": rebuilt from the stored habit (no backtest). */
+  evidenceSource: "recorded" | "habit" | null;
+}
+
+/** Operational counts from the decisions table. Never a price, profit or loss. */
+export interface CardMetrics {
+  fires: number;
+  allowed: number;
+  asked: number;
+  approved: number;
+  rejected: number;
+  refused: number;
+  lastFiredAt: string | null;
+}
+
+export interface CardEvidence {
+  supportingTrades: number;
+  from: string;
+  to: string;
+  lastObserved: string;
+  backtest: { fired: number; matched: number; extra: number; missed: number; realTrades: number } | null;
 }
 
 export type Verdict = "allow" | "ask" | "refuse";
@@ -230,3 +283,4 @@ export interface Me {
   evmAddress: `0x${string}`;
   vault: Vault | null;
 }
+

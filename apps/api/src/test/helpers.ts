@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { identityFromMirror, idToAddress, MirrorError, signMessageAsWallet, type Address, type WalletState } from "@alter/chain";
+import { addressToId, identityFromMirror, idToAddress, MirrorError, signMessageAsWallet, type Address, type WalletState } from "@alter/chain";
 import type { PricePoint, Trade } from "@alter/core";
 import { createTestDatabase, schema, type TestDatabase } from "@alter/db";
 import { PrivateKey } from "@hashgraph/sdk";
@@ -44,7 +44,10 @@ interface FakeVault {
   perTradeLimit: bigint;
   dailyCap: bigint;
   allowed: Set<string>;
+  agent: Address;
 }
+
+export const FAKE_AGENT = "0x00000000000000000000000000000000000000aa" as Address;
 
 /** An in-memory Hedera: accounts from mirror-shaped fixtures, vaults the tests can change as if the browser had signed. */
 export function fakeChain(accounts: TestAccount[]) {
@@ -66,7 +69,7 @@ export function fakeChain(accounts: TestAccount[]) {
       deploys.push(input);
       const contractId = `0.0.${next++}`;
       const address = idToAddress(contractId);
-      vaults.set(address, { contractId, address, owner: input.owner, perTradeLimit: input.perTradeLimit, dailyCap: input.dailyCap, allowed: new Set() });
+      vaults.set(address, { contractId, address, owner: input.owner, perTradeLimit: input.perTradeLimit, dailyCap: input.dailyCap, allowed: new Set(), agent: FAKE_AGENT });
       return { contractId, address, txHash: `0x${"ab".repeat(32)}` };
     },
     async readWallet(address): Promise<WalletState> {
@@ -75,7 +78,7 @@ export function fakeChain(accounts: TestAccount[]) {
         address: v.address,
         contractId: v.contractId,
         owner: v.owner,
-        agent: "0x00000000000000000000000000000000000000aa",
+        agent: v.agent,
         paused: false,
         perTradeLimit: v.perTradeLimit,
         dailyCap: v.dailyCap,
@@ -92,6 +95,14 @@ export function fakeChain(accounts: TestAccount[]) {
     },
     accountBalance: async () => 1e9,
     priceHbar: async () => null,
+    async vaultAllowlist(address) {
+      return [...vault(address).allowed].map((a) => addressToId(a) ?? a);
+    },
+    async lookupAccount(idOrAddress) {
+      const key = idOrAddress.toLowerCase();
+      const a = accounts.find((x) => x.accountId === key || String(x.mirror.evm_address).toLowerCase() === key);
+      return a ? { accountId: a.accountId, evmAddress: String(a.mirror.evm_address).toLowerCase() as Address } : null;
+    },
   };
   return {
     ops,
@@ -102,6 +113,10 @@ export function fakeChain(accounts: TestAccount[]) {
       const v = vault(address);
       if (allowed) v.allowed.add(idToAddress(tokenId));
       else v.allowed.delete(idToAddress(tokenId));
+    },
+    /** What a browser-signed setAgent would do. */
+    setAgent(address: string, agent: Address) {
+      vault(address).agent = agent;
     },
     setLimits(address: string, perTrade: bigint, daily: bigint) {
       Object.assign(vault(address), { perTradeLimit: perTrade, dailyCap: daily });

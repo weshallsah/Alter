@@ -2,6 +2,7 @@ import type { Db } from "@alter/db";
 import type { Habit, Network, PricePoint, Trade } from "@alter/core";
 import type { FastifyRequest } from "fastify";
 import type { ChainOps } from "./chain.js";
+import type { Extraction } from "./compile.js";
 
 export interface AppDeps {
   /** Resolves true when the database answers. Must not throw. */
@@ -21,6 +22,8 @@ export interface AppDeps {
   tokenSymbol?: (tokenId: string, network: Network) => Promise<string>;
   /** Ask the LLM to re-word a habit sentence. Absent when no LLM key is set. The result is checked by code. */
   word?: (habit: Habit, tokenSymbol: string, sentence: string) => Promise<string>;
+  /** Ask the LLM to read the owner's card text into CardInput fields. Absent when no LLM key is set. */
+  extract?: (ownerText: string) => Promise<Extraction>;
   logger?: boolean;
 }
 

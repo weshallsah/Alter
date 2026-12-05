@@ -261,9 +261,17 @@ export function habitSentence(habit: Habit, symbol?: string): string {
 }
 
 /**
+ * Default exposure stop of a habit card: it stops buying once the token is half of the
+ * wallet's value, so a habit can never turn the whole wallet into one token on its own.
+ * The owner can change it before arming.
+ */
+export const DEFAULT_HABIT_MAX_EXPOSURE_PCT = 50;
+
+/**
  * A draft card for a habit; the owner can edit every number before arming.
  * The trigger is 0.8 x the median dip, so a typical trade of the owner clears
- * it; the wait is half the median gap, in whole minutes, at least 1.
+ * it; the wait is half the median gap, in whole minutes, at least 1; the card
+ * stops at DEFAULT_HABIT_MAX_EXPOSURE_PCT of the wallet.
  */
 export function habitToCard(habit: Habit): CardInput {
   return CardInputSchema.parse({
@@ -272,7 +280,7 @@ export function habitToCard(habit: Habit): CardInput {
       priceChangePct: Math.min(round(0.8 * habit.medianDipPct, 2), -0.01),
       windowMin: habit.windowMin,
       minMinutesSinceLastTrade: Math.max(1, Math.floor(habit.medianGapMin / 2)),
-      maxExposurePct: 100,
+      maxExposurePct: DEFAULT_HABIT_MAX_EXPOSURE_PCT,
     },
     action: { tokenOut: habit.token, sizeAmount: habit.medianSize },
   });

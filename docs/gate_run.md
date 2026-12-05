@@ -63,3 +63,18 @@ Written by `scripts/gate-run.ts`. Real Hedera testnet transactions; the price dr
 - PASS  6. it has not run before the owner signs: executed: no
 - PASS  6. it runs when the owner signs: path scheduled, SUCCESS, executed at 1796424919.382162063
 - PASS  7. a banned-token intent is refused: verdict refuse, failed check token_banned, no transaction sent
+
+## 2026-12-05T09:28:40.333Z: PASS
+
+Vault: AlterVault 0.0.11740560 (0xfbff1593c17a33320c6e6e39de545fc5e38f265a)
+
+- PASS  1. read history: 20 owner swaps from the mirror node (live), 20 of them seeded demo data
+- PASS  2. extract habits: 1 habit(s). "You bought SAUCE 16 times in 28 minutes, each after a drop of about 0.5% within 1 minute, usually with 1 HBAR and about 1.5 minutes apart."
+- PASS  3. replay: would have fired 16 times: 16 matched real trades, 0 extra, 4 of 20 real trades missed
+- PASS  4. arm a card: card f9e583c3 is armed: When SAUCE falls 0.4% or more within 1 minute, buy SAUCE with 1 HBAR, at most once a minute.
+- PASS  5. a price drop triggers a real swap: verdict allow, SUCCESS, https://hashscan.io/testnet/transaction/0.0.11733148@1796462651.932624410
+- PASS  5. the HCS entry carries the habit's evidence hash: HCS #48 evidenceHash 045e84583409e3ed..., habit 045e84583409e3ed...
+- PASS  6. a larger move creates a scheduled transaction: verdict ask, schedule 0.0.11743117, https://hashscan.io/testnet/schedule/0.0.11743117
+- PASS  6. it has not run before the owner signs: executed: no
+- PASS  6. it runs when the owner signs: path scheduled, SUCCESS, executed at 1796462786.308948009
+- PASS  7. a banned-token intent is refused: verdict refuse, failed check token_banned, no transaction sent

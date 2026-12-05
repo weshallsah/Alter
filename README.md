@@ -6,15 +6,19 @@ Every trading agent asks you to write rules. Alter reads your real SaucerSwap hi
 
 > **Testnet only.** This is a hackathon project. It is not financial advice, it holds no real funds, and nothing in it signs on mainnet. Mainnet is read-only: you can look at any account's history there, nothing more.
 
+Alter is **self-hosted and single-user**: one owner runs the whole stack on their own machine. The owner's and the agent's keys live only in that owner's environment (`.env`), never on a shared server.
+
 ## How it works
 
 | Step | What happens | Where |
 |---|---|---|
-| **Learn** | Alter reads an account's SaucerSwap swaps and the pool's price history from the Hedera mirror node (free, no key). Code, not a model, pulls out habits: which token you buy after a drop, how deep the drop usually is, your usual size, how often, and how far above your buy you usually sell. | `packages/chain/src/history.ts`, `prices.ts`, `packages/core/src/habits.ts` |
+| **Learn** | Alter reads an account's SaucerSwap swaps (SaucerSwap V1 is a Uniswap V2 fork on Hedera) and the pool's price history from the Hedera mirror node (free, no key). Code, not a model, pulls out habits: which token you buy after a drop, how deep the drop usually is, your usual size, how often, and how far above your buy you usually sell. | `packages/chain/src/history.ts`, `prices.ts`, `packages/core/src/habits.ts` |
 | **Propose** | Each habit becomes a draft card with its evidence trades linked to HashScan: "In 16 trades over 28 minutes you bought SAUCE after it fell about 0.5% within 1 minute, usually with 1 HBAR, about every 1.5 minutes.". You arm it, edit its numbers, or reject it. | `apps/api/src/routes/habits.ts`, the Habits panel |
 | **Prove** | Before you arm, the card is replayed over the same period with the same matching code the live agent uses. You see when it would have fired, side by side with your real trades: matched, extra, missed. Counts only, no profit or loss figures. | `packages/core/src/replay.ts` |
-| **Act** | The agent watches the pool every 5 seconds. When an armed card matches, it swaps through your wallet contract, which enforces your limits on-chain. | `apps/worker`, `contracts/AlterVault.sol` |
+| **Act** | The agent watches the pool every 5 seconds. When an armed card matches, it swaps through its smart wallet, which enforces your limits on-chain. | `apps/worker`, `contracts/AlterVault.sol` |
 | **Ask** | A trade above your per-trade limit becomes a Hedera scheduled transaction that runs only when you sign it, in the dashboard or in any Hedera wallet. | `packages/chain/src/schedule.ts` |
+
+A second way to make a card: describe the rule in plain text in the Teach panel. A model fills in the card's fields and asks a question when a required one is missing; you read the card and every assumption, and only your confirmation arms it (see below).
 
 Every decision, including every refusal, is written to a Hedera Consensus Service (HCS) topic together with the hash of the evidence the card was built from.
 
@@ -33,7 +37,17 @@ The card is fitted to the same history it is replayed on, so a high match says t
 
 ### Where the LLM is, and is not
 
-Habits, cards, the replay and every trading decision are plain code. An LLM is used in one optional place: choosing which of three code-built sentences describing a habit reads best. The model writes nothing that is shown. Its answer is kept only if it is exactly one of those three sentences (`sentenceUsesOnlyHabitNumbers` in `packages/core`); otherwise the first is shown. Free re-wording by the model was tried and removed: two reviews showed that no word filter could stop a re-worded sentence from claiming a result or giving advice. Without `LLM_API_KEY` the first sentence is always shown.
+Habits, the replay and every trading decision are plain code: `matchCard()` and `evaluate()` are the only path to a trade. An LLM is used in two optional places.
+
+**Chat-taught cards.** The owner's text is compiled to a card, nothing more. The model may only fill the fields of a card (token, price move, window, size, wait, exposure stop), each with the exact words of the owner's text it read it from. Code checks every quote against the text; a value without one counts as not stated, and a missing required field (token, move, window, HBAR size) becomes a question to the owner, never a guess. Defaults for the optional fields are listed as assumptions. The owner sees the card and the assumptions and must confirm before it is armed. The text itself never reaches the agent or the executor: the worker only ever sees the confirmed card. See `apps/api/src/compile.ts`.
+
+**Habit wording.** Choosing which of three code-built sentences describing a habit reads best. The model writes nothing that is shown. Its answer is kept only if it is exactly one of those three sentences (`sentenceUsesOnlyHabitNumbers` in `packages/core`); otherwise the first is shown. Free re-wording by the model was tried and removed: two reviews showed that no word filter could stop a re-worded sentence from claiming a result or giving advice. Without `LLM_API_KEY` the first sentence is always shown.
+
+## The agent's smart wallet
+
+`AlterVault` is the agent's smart wallet: a contract owned by the user that holds the funds the agent trades with. The agent holds a scoped key: its account may call one function, `swap()`, which buys an allowlisted token with HBAR inside the per-trade limit and the daily cap, and only while the wallet is not paused. The owner can change every limit, withdraw at any time, and revoke the agent's key (`setAgent(0)`) or hand it to another account, all from the dashboard's "Agent smart wallet" panel, which reads every value from the chain.
+
+The vault limits how much the agent can spend, and so how much it can lose. It does not judge whether a trade is a good one: a trade inside the limits goes through.
 
 ## The limits the agent runs inside
 
@@ -49,7 +63,7 @@ The Charter is the owner's limits: allowed tokens, banned tokens, a per-trade li
 
 | What | ID | Link |
 |---|---|---|
-| Vault contract (`AlterVault`) | 0.0.11740560 | https://hashscan.io/testnet/contract/0.0.11740560 |
+| Agent smart wallet (`AlterVault`) | 0.0.11740560 | https://hashscan.io/testnet/contract/0.0.11740560 |
 | Earlier deployment of the same contract (named `AlterWallet` then; the gate-run links below used it) | 0.0.11734061 | https://hashscan.io/testnet/contract/0.0.11734061 |
 | Decision log (HCS topic) | 0.0.11734142 | https://hashscan.io/testnet/topic/0.0.11734142 |
 | Agent account | 0.0.11733148 | https://hashscan.io/testnet/account/0.0.11733148 |
@@ -232,10 +246,17 @@ Hardhat runs in a Linux container (`contracts/docker.sh`) because Hardhat's nati
 - **Seeded demo data.** A new wallet has no history, so `scripts/seed-history.ts` gave the owner account one: about 20 real testnet buys of SAUCE, 16 of them a few seconds after a drop of about 0.5% that the market-mover account made on purpose, 4 with no drop before them. They are real swaps on real testnet liquidity, and they are staged. Each carries the memo `alter:seeded-demo-data`; the dashboard marks them and any habit built on them "Seeded demo data". The full list with links is in [docs/seed_run.md](docs/seed_run.md).
 - **Small numbers.** Dips in the demo are about 0.5% and trades about 1 HBAR, because moving the pool further costs more test HBAR than the accounts hold.
 - **Demo-only owner key** in the backend, as described above.
-- **No free-text inputs to the agent.** Cards come from trade history, not from text. No social feeds and no token metadata reach a prompt; a token's symbol is shown only if it is a short plain name.
+- **Free text is compiled to a card the owner confirms, and never reaches the executor.** A card comes from trade history or from the owner's own text; text is turned into card fields, shown with its assumptions, and armed only when the owner confirms. The worker executes cards, never text. No social feeds and no token metadata reach a prompt; a token's symbol is shown only if it is a short plain name.
+- **Self-hosted and single-user.** Keys live only in the owner's own environment.
+- **The vault limits loss, not judgment.** It caps what the agent can spend per trade and per day; it does not decide whether a trade is wise.
 - **What "learns" means here.** Alter measures what the owner did (medians over their own trades) and proposes a rule the owner must approve. It is not a trained model, and it makes no claim about profit: there are no profit or loss figures anywhere.
 - **Approving later can fail.** A scheduled trade fixes its smallest acceptable output at the price the agent saw. If the price has moved back up by the time the owner signs, the swap can revert; nothing is traded in that case.
 - **Unconfirmed:** the hackathon deadline and track rules could not be read by the tooling (see [STEP0_REPORT.md](STEP0_REPORT.md)); check them on the event page.
+
+## Roadmap
+
+- **Browser wallet signing:** owner actions (Charter, pause, approvals, agent key) signed in the owner's own wallet, so the backend holds no owner key.
+- **Client-side encryption** of the owner's data and keys.
 
 ## Configuration
 

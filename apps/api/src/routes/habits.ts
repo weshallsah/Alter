@@ -22,6 +22,7 @@ import { schema } from "@alter/db";
 import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
+import { evidenceAtArm } from "../card-metrics.js";
 import { chainOf } from "../chain.js";
 import { HttpError, requireAccount, requireDb, type AppDeps, type HistoryResult } from "../deps.js";
 import { charterAllowToken, latestCharter, requireVault, setTokenAllowedCall } from "../vaults.js";
@@ -75,6 +76,8 @@ export interface FoundHabit {
   draft: CardInput;
   draftSentence: string;
   replay: ReplayReport | null;
+  /** The period the replay covers. */
+  period: { from: string; to: string };
 }
 
 /** Extract habits from a history and attach evidence, a draft card and its replay. Pure apart from `symbolOf`. */
@@ -111,6 +114,7 @@ export async function analyse(history: HistoryResult, network: Network, symbolOf
       draft,
       draftSentence: renderCard(draft, tokenSymbol),
       replay: prices.length > 1 ? replayCard(draft, prices, history.trades, period) : null,
+      period,
     });
   }
   return found;
@@ -215,14 +219,22 @@ export const habitRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
   });
 
   /** Find the signed-in account's habit for a token again, on the server. The client never supplies the habit itself. */
-  async function ownerHabit(account: string, token: string): Promise<FoundHabit> {
+  async function ownerHabit(account: string, token: string): Promise<FoundHabit & { history: HistoryResult }> {
     const history = await readHistory(account, "testnet");
     const found = (await analyse(history, "testnet", symbolOf("testnet"))).find((f) => f.habit.token === token);
     if (!found) throw new HttpError(404, "No habit for that token in your history.");
-    return found;
+    return { ...found, history };
   }
 
-  async function saveDecision(account: string, found: FoundHabit, status: "armed" | "rejected" | "pending_allow", card: CardInput) {
+  async function saveDecision(
+    account: string,
+    found: FoundHabit & { history: HistoryResult },
+    status: "armed" | "rejected" | "pending_allow",
+    card: CardInput,
+  ) {
+    // The backtest is of the card as armed: when the owner edited a number, it is replayed again with that number.
+    const prices = found.history.pricesByToken[found.habit.token] ?? [];
+    const backtest = prices.length > 1 ? replayCard(card, prices, found.history.trades, found.period) : null;
     const values = {
       ownerAccountId: account,
       sourceText: found.sentence,
@@ -232,6 +244,7 @@ export const habitRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
       habit: found.habit,
       evidenceHash: found.evidenceHash,
       seeded: found.seeded,
+      evidence: evidenceAtArm(found.evidence, backtest),
       updatedAt: new Date(),
     };
     return requireDb(deps).transaction(async (tx) => {

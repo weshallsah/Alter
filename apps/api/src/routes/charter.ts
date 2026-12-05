@@ -10,22 +10,31 @@ import { clearStatusCache } from "./status.js";
 
 const CharterSaveSchema = CharterInputSchema.extend({ txIds: z.array(z.string().min(1)).max(20).default([]) });
 
-/** The owner-signed calls that make the vault's limits and allowlist match `next`. Empty when the chain already matches. */
-export async function planCharterCalls(chain: ChainOps, vault: VaultRow, next: CharterInput, previousAllowed: string[]): Promise<Call[]> {
+/**
+ * The owner-signed calls that make the vault's limits and allowlist match `next`. Empty when the chain already matches.
+ * The tokens the vault allows today come from its TokenAllowedSet events, not the database, so a token allowed
+ * outside Alter (or by a Charter that failed to save) is still disallowed when the new Charter does not allow it.
+ */
+export async function planCharterCalls(chain: ChainOps, vault: VaultRow, next: CharterInput): Promise<Call[]> {
   const calls: Call[] = [];
-  const state = await chain.readWallet(vault.address as Address);
+  const address = vault.address as Address;
+  const [state, onChainAllowed] = await Promise.all([chain.readWallet(address), chain.vaultAllowlist(address)]);
   if (state.perTradeLimit !== toTinybar(next.maxTradeAmount) || state.dailyCap !== toTinybar(next.dailyCapAmount)) {
     calls.push(setLimitsCall(vault, next.maxTradeAmount, next.dailyCapAmount));
   }
   // A token is allowed on-chain only if the Charter allows it and does not ban it.
-  for (const tokenId of new Set([...next.allowedTokens, ...next.bannedTokens, ...previousAllowed])) {
+  for (const tokenId of new Set([...next.allowedTokens, ...next.bannedTokens, ...onChainAllowed])) {
     const wanted = next.allowedTokens.includes(tokenId) && !next.bannedTokens.includes(tokenId);
-    if ((await chain.isTokenAllowed(vault.address as Address, idToAddress(tokenId))) === wanted) continue;
+    if ((await chain.isTokenAllowed(address, idToAddress(tokenId))) === wanted) continue;
     const token = await chain.getToken(tokenId);
     calls.push(setTokenAllowedCall(vault, { tokenId, symbol: safeTokenSymbol(token.symbol, tokenId) }, wanted));
   }
   return calls;
 }
+
+/** No reading of the vault, no Charter: one the contract does not enforce would mislead the owner. */
+const unreachable = (err: unknown) =>
+  new HttpError(503, `The Charter was not saved: your vault could not be reached (${err instanceof Error ? err.message : String(err)}).`);
 
 export const charterRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
   const chain = chainOf(deps);
@@ -51,11 +60,13 @@ export const charterRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
   app.post("/charter/prepare", async (req) => {
     const accountId = requireAccount(deps, req);
     const input = CharterInputSchema.parse(req.body);
-    const db = requireDb(deps);
-    const vault = await requireVault(db, accountId);
+    const vault = await requireVault(requireDb(deps), accountId);
     await validate(input);
-    const previous = await latestCharter(db, accountId);
-    return { calls: await planCharterCalls(chain, vault, input, previous?.allowedTokens ?? []) };
+    try {
+      return { calls: await planCharterCalls(chain, vault, input) };
+    } catch (err) {
+      throw unreachable(err);
+    }
   });
 
   /**
@@ -68,14 +79,19 @@ export const charterRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     const db = requireDb(deps);
     const vault = await requireVault(db, accountId);
     await validate(input);
-    const previousAllowed = (await latestCharter(db, accountId))?.allowedTokens ?? [];
     let missing: Call[] = [];
-    const matches = await eventually(
-      deps,
-      async () => (missing = await planCharterCalls(chain, vault, input, previousAllowed)).length === 0,
-      txIds.length > 0 ? 5 : 1,
-    );
-    clearStatusCache(accountId);
+    let matches: boolean;
+    try {
+      matches = await eventually(
+        deps,
+        async () => (missing = await planCharterCalls(chain, vault, input)).length === 0,
+        txIds.length > 0 ? 5 : 1,
+      );
+    } catch (err) {
+      throw unreachable(err);
+    } finally {
+      clearStatusCache(accountId);
+    }
     if (!matches) {
       throw new HttpError(409, `Your vault does not match this Charter yet: ${missing.map((c) => c.label).join("; ")}. The Charter was not saved.`);
     }

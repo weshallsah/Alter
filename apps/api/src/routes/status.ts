@@ -91,7 +91,7 @@ export const statusRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
       enforcement: "on-chain",
       /** How an approved ask is executed: the owner signs a transaction the agent scheduled. */
       approvalPath: "scheduled-transaction",
-      llmConfigured: Boolean(deps.word),
+      llmConfigured: Boolean(deps.extract ?? deps.word),
       chainError,
       ...(chainState ?? { wallet: null, agent: null, topic: null }),
       worker: worker
