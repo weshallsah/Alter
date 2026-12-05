@@ -1,0 +1,464 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Alter</title>
+<meta name="description" content="Alter learns how you trade. Then it trades like you, inside rules you sign. A trading agent on Hedera." />
+<link rel="icon" type="image/svg+xml" href="assets/logo/mark.svg" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter+Tight:wght@400;500;600&display=swap" rel="stylesheet" />
+<style>
+:root{--bg:#fdfdfd;--ink:#141414;--grey:#8b8b8b;--hair:#d6d6d6;--coral:#d9622b}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:var(--bg)}
+body{color:var(--ink);font-family:"Inter Tight",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+.u{background:linear-gradient(currentColor,currentColor) 0 100%/100% 1px no-repeat;padding-bottom:2px;transition:background-size .4s cubic-bezier(.2,.7,.2,1)}
+.u:hover{background-size:0 1px;background-position:100% 100%}
+.mono{font-family:"IBM Plex Mono",ui-monospace,monospace}
+
+nav{position:fixed;inset:0 0 auto 0;z-index:40;display:flex;align-items:center;padding:26px 40px;font-size:14px;transition:background-color .3s}
+.brand{display:flex;align-items:center;gap:9px;font-weight:600;font-size:17px;letter-spacing:-.02em}
+.brand img{width:22px;height:22px;display:block}
+nav .links{margin-left:auto;display:flex;gap:28px}
+
+#run{position:relative}
+.stage{position:sticky;top:0;height:100vh;height:100svh;overflow:hidden}
+.part{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform,opacity;user-select:none;-webkit-user-drag:none;pointer-events:none}
+svg.layer{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+
+.lede{position:absolute;will-change:opacity,transform}
+.lede h1{font-weight:500;font-size:clamp(34px,3.7vw,54px);letter-spacing:-.03em;line-height:1.04}
+.lede .hint{margin-top:44px;font-size:13px;color:var(--grey)}
+.lede p{margin-top:16px;font-size:clamp(16px,1.3vw,19px);color:#6d6d6d;letter-spacing:-.01em;line-height:1.4}
+.lede .fine{margin-top:40px;font-size:12px;color:var(--grey)}
+.lede .go{margin-top:30px;display:flex;gap:28px;font-size:15px;font-weight:500}
+
+.tblock{position:absolute;right:40px;bottom:40px;border:1px solid var(--ink);font-size:11px;letter-spacing:.02em;display:grid;grid-template-columns:auto auto;min-width:330px}
+.tblock div{padding:7px 10px;border-bottom:1px solid var(--ink)}
+.tblock div:nth-child(odd){border-right:1px solid var(--ink);color:var(--grey);text-transform:uppercase}
+.tblock div:nth-last-child(-n+2){border-bottom:0}
+
+.lab{position:absolute;left:0;top:0;will-change:transform,opacity}
+.lab .h{font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;display:flex;gap:12px;white-space:nowrap}
+.lab .h i{font-style:normal;color:var(--grey)}
+.lab .l{margin-top:7px;font-size:15px;line-height:1.38;letter-spacing:-.01em;max-width:330px;color:#303030}
+.det{margin-top:22px;will-change:opacity}
+
+.spec{display:grid;grid-template-columns:130px 1fr;font-size:14px;border-top:1px solid var(--hair);max-width:440px}
+.spec span{padding:9px 0;border-bottom:1px solid var(--hair)}
+.spec span:nth-child(odd){font-family:"IBM Plex Mono",monospace;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--grey);padding-top:11px}
+
+.trace text{font:400 10.5px "IBM Plex Mono",monospace;fill:var(--grey);letter-spacing:.04em}
+.trace .dim{font-size:11px;fill:var(--ink)}
+
+.clip{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;background:#cfe0ee}
+.clip video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.fig{position:relative}
+.ticks{position:absolute;inset:-7px;pointer-events:none}
+.ticks i{position:absolute;width:12px;height:12px;border:0 solid var(--ink)}
+.ticks i:nth-child(1){left:0;top:0;border-left-width:1px;border-top-width:1px}
+.ticks i:nth-child(2){right:0;top:0;border-right-width:1px;border-top-width:1px}
+.ticks i:nth-child(3){left:0;bottom:0;border-left-width:1px;border-bottom-width:1px}
+.ticks i:nth-child(4){right:0;bottom:0;border-right-width:1px;border-bottom-width:1px}
+.figcap{margin-top:12px;font-size:11px;letter-spacing:.05em;color:var(--grey);text-transform:uppercase}
+.signrow{margin-top:18px;display:flex;align-items:center;gap:18px}
+.hold{position:relative;height:42px;width:176px;flex:none;border:1px solid var(--ink);background:transparent;font:500 14px "Inter Tight",system-ui,sans-serif;color:var(--ink);cursor:pointer;user-select:none;-webkit-user-select:none;touch-action:none;overflow:hidden}
+.hold .fill{position:absolute;inset:0;background:var(--ink);transform-origin:0 50%;transform:scaleX(0)}
+.hold .lb{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+.hold .lb.inv{color:#fff;clip-path:inset(0 100% 0 0)}
+.hold:focus-visible{outline:2px solid var(--coral);outline-offset:3px}
+.hold.done{border-color:var(--grey);cursor:default}
+.signrow .note{font-size:13px;color:var(--grey);line-height:1.4}
+
+.log{border-top:1px solid var(--ink);max-width:520px}
+.log div{display:grid;grid-template-columns:92px 1fr;gap:12px;padding:12px 0;border-bottom:1px solid var(--hair);font-size:15px;line-height:1.38;letter-spacing:-.01em}
+.log b{font:500 11px "IBM Plex Mono",monospace;letter-spacing:.06em;text-transform:uppercase;padding-top:3px}
+.log div:nth-child(1) b{color:var(--ink)}
+.log div:nth-child(2) b{color:var(--ink)}
+.log div:nth-child(3) b{color:var(--grey)}
+
+.marks{display:flex;gap:30px;align-items:center;font-size:15px}
+.marks span{display:flex;align-items:center;gap:10px}
+.marks img{width:22px;height:22px;display:block}
+
+.bom{position:absolute;left:20px;right:20px;display:none;font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;line-height:1.9;columns:2;column-gap:18px}
+.bom span{color:var(--grey);margin-right:8px}
+
+
+@media (max-width:760px){
+  nav{padding:18px}
+  nav .links{gap:18px;font-size:13px}
+  .tblock{display:none}
+  .lab .l{font-size:14px;max-width:none}
+  .lab .h{font-size:11px}
+  .det{margin-top:16px}
+  .spec{grid-template-columns:110px 1fr;font-size:13px}
+  .log div{grid-template-columns:76px 1fr;font-size:13.5px;padding:9px 0}
+  .bom{display:block}
+  .lab{background:var(--bg);box-shadow:0 0 0 20px var(--bg);padding-top:4px}
+  .trace .wide{display:none}
+  .signrow .note{font-size:12px}
+}
+</style>
+</head>
+<body>
+<nav>
+  <a class="brand" href="#" aria-label="Alter"><img src="assets/logo/mark.svg" alt="" />Alter</a>
+  <div class="links"><a class="u" href="https://github.com/weshallsah/Alter">GitHub</a><a class="u" href="#">Launch app</a></div>
+</nav>
+
+<section id="run">
+  <div class="stage" id="stage">
+    <svg class="layer" id="axis" aria-hidden="true"><line id="axl" stroke="#141414" stroke-width="1" stroke-dasharray="5 5"/></svg>
+    <img class="part" data-k="0" src="parts/wallet.png" alt="Wallet" width="223" height="159" />
+    <img class="part" data-k="1" src="parts/book.png" alt="Rule book with a padlock" width="506" height="230" />
+    <img class="part" data-k="2" src="parts/envelope.png" alt="Sealed envelope with a clock" width="409" height="182" />
+    <img class="part" data-k="3" src="parts/tablet.png" alt="Stone tablet with tally marks" width="479" height="217" />
+    <img class="part" data-k="4" src="parts/pool.png" alt="Swap pool basin" width="727" height="223" />
+    <svg class="layer" id="leaders" aria-hidden="true"></svg>
+
+    <div class="lede" id="lede">
+      <h1>Alter learns how you trade.</h1>
+      <p>Then it trades like you,<br />inside rules you sign.</p>
+      <div class="hint">Scroll to take it apart.</div>
+    </div>
+    <div class="lede" id="close">
+      <h1>Bring a wallet with<br />some SaucerSwap history.</h1>
+      <p>Alter reads it, learns your habit,<br />and trades inside the rules you sign.</p>
+      <div class="go"><a class="u" href="#">Launch app</a><a class="u" href="https://github.com/weshallsah/Alter">GitHub</a></div>
+      <div class="fine">Testnet build. Not financial advice.</div>
+    </div>
+
+    <div class="tblock mono" id="tblock">
+      <div>Assembly</div><div>Alter, a trading agent</div>
+      <div>Parts</div><div>5</div>
+      <div>Network</div><div>Hedera, testnet</div>
+      <div>Drawn at</div><div>ETHGlobal Agentic Markets</div>
+    </div>
+
+    <div class="bom mono" id="bom">
+      <div><span>01</span>Smart wallet</div><div><span>02</span>Rule book</div><div><span>03</span>Scheduled tx</div><div><span>04</span>Consensus log</div><div><span>05</span>Swap pool</div>
+    </div>
+
+    <div class="lab" data-k="0">
+      <div class="h mono"><i>01</i>Smart wallet</div>
+      <p class="l">Yours. Alter holds a key you can revoke any time.</p>
+      <div class="det">
+        <div class="spec">
+          <span>Owner</span><span>You</span>
+          <span>Agent key</span><span>Alter, revocable any time</span>
+          <span>Swaps on</span><span>SaucerSwap, inside your rules</span>
+        </div>
+      </div>
+    </div>
+    <div class="lab" data-k="1">
+      <div class="h mono"><i>02</i>Rule book</div>
+      <p class="l" id="bookLine"></p>
+      <div class="det">
+        <svg class="trace" id="trace" width="460" height="160" aria-label="SAUCE price over 60 days with your buys marked"></svg>
+        <div class="spec" style="margin-top:14px">
+          <span>Limit</span><span>50 HBAR a trade</span>
+          <span>Habit</span><span id="habitCell"></span>
+        </div>
+      </div>
+    </div>
+    <div class="lab" data-k="2">
+      <div class="h mono"><i>03</i>Scheduled transaction</div>
+      <p class="l">Over your limit, the trade waits on Hedera for your signature.</p>
+      <div class="det">
+        <div class="fig"><div class="clip"><video id="ask" src="assets/film/ask.mp4" poster="assets/film/ask.webp" muted playsinline preload="auto"></video></div><div class="ticks"><i></i><i></i><i></i><i></i></div></div>
+        <div class="signrow">
+          <button class="hold" id="hold" aria-label="Hold to sign the 120 HBAR trade"><span class="fill" id="hf"></span><span class="lb" id="hl1">Hold to sign</span><span class="lb inv" id="hl2">Hold to sign</span></button>
+          <span class="note" id="note">120 HBAR, over your 50 HBAR limit.</span>
+        </div>
+      </div>
+    </div>
+    <div class="lab" data-k="3">
+      <div class="h mono"><i>04</i>Consensus log</div>
+      <p class="l">Every call is written to the Hedera Consensus Service.</p>
+      <div class="det">
+        <div class="log">
+          <div><b>Allowed</b><span>Bought SAUCE with 40 HBAR after a 7.6% drop.</span></div>
+          <div><b>Asked</b><span>120 HBAR was over your 50 HBAR limit. You signed.</span></div>
+          <div><b>Refused</b><span>WBTC isn't in your rules.</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="lab" data-k="4">
+      <div class="h mono"><i>05</i>Swap pool</div>
+      <p class="l">It swaps on SaucerSwap.</p>
+      <div class="det">
+        <div class="marks"><span><img src="assets/sauce.png" alt="" />SaucerSwap</span><span><img src="assets/hedera-dark.svg" alt="" />Hedera</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+
+<script src="assets/data.js"></script>
+<script src="https://unpkg.com/lenis@1.1.13/dist/lenis.min.js"></script>
+<script>
+(() => {
+// ---------- real data ----------
+const P = window.SAUCE.p, S = window.SAUCE;
+const drops = P.map((v, i) => { let m = 0; for (let j = Math.max(0, i - 24); j <= i; j++) m = Math.max(m, P[j]); return v / m - 1; });
+const dips = [];
+for (const [d, i] of drops.map((d, i) => [d, i]).sort((a, b) => a[0] - b[0])) { if (dips.length === 8) break; if (dips.every((b) => Math.abs(b.i - i) > 48)) dips.push({ i, d }); }
+const mine = dips.slice(0, 7), passed = dips[7];
+const thr = Math.floor(-mine[6].d * 200) / 2;
+const day = (k) => new Date(S.start + k * S.step).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+const pct = (d) => (-d * 100).toFixed(1) + "%";
+const N = P.length;
+const $ = (id) => document.getElementById(id);
+$("bookLine").textContent = `Your limits, and the habit it learned: buy SAUCE after a ${thr}% drop.`;
+$("habitCell").textContent = `Buy SAUCE after a ${thr}%+ drop, about 40 HBAR. ${mine.length} times in 60 days.`;
+
+// the trace, drawn as a technical figure with one dimension line
+function drawTrace(w) {
+  const svg = $("trace"), h = 160, padT = 34, padB = 30;
+  svg.setAttribute("width", w); svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+  const lo = Math.min(...P), hi = Math.max(...P);
+  const X = (i) => 4 + (i / (N - 1)) * (w - 8), Y = (v) => padT + (1 - (v - lo) / (hi - lo)) * (h - padT - padB);
+  let d = ""; for (let i = 0; i < N; i += 2) d += (i ? "L" : "M") + X(i).toFixed(1) + " " + Y(P[i]).toFixed(1);
+  const first = [...mine].sort((a, b) => a.i - b.i)[0];
+  let hiI = first.i; for (let j = Math.max(0, first.i - 24); j <= first.i; j++) if (P[j] > P[hiI]) hiI = j;
+  const dx = X(first.i) + 16, y1 = Y(P[hiI]), y2 = Y(P[first.i]);
+  const tri = (x, y, fill) => `<path d="M${x - 4} ${y + 9} L${x + 4} ${y + 9} L${x} ${y + 3} Z" fill="${fill}" stroke="#141414" stroke-width="1"/>`;
+  const marks = dips.map((c) => tri(X(c.i), Y(P[c.i]), c === passed ? "#fdfdfd" : "#141414")).join("");
+  svg.innerHTML = `
+    <line x1="0" x2="${w}" y1="${h - 14}" y2="${h - 14}" stroke="#d6d6d6"/>
+    <path d="${d}" fill="none" stroke="#141414" stroke-width="1"/>
+    ${marks}
+    <line x1="${X(hiI)}" x2="${dx + 6}" y1="${y1}" y2="${y1}" stroke="#141414" stroke-width=".7"/>
+    <line x1="${X(first.i)}" x2="${dx + 6}" y1="${y2}" y2="${y2}" stroke="#141414" stroke-width=".7"/>
+    <line x1="${dx}" x2="${dx}" y1="${y1}" y2="${y2}" stroke="#141414" stroke-width="1"/>
+    <path d="M${dx - 3} ${y1 + 6} L${dx} ${y1} L${dx + 3} ${y1 + 6}M${dx - 3} ${y2 - 6} L${dx} ${y2} L${dx + 3} ${y2 - 6}" fill="none" stroke="#141414"/>
+    <polyline points="${dx},${(y1 + y2) / 2} ${dx + 22},12 ${dx + 30},12" fill="none" stroke="#141414" stroke-width=".7"/><text class="dim" x="${dx + 34}" y="15">${day(first.i)}: fell ${pct(first.d)}${w > 400 ? " in 24h" : ""}, you bought</text>
+    <text x="0" y="${h - 2}">${day(0)}</text>
+    <text x="${w}" y="${h - 2}" text-anchor="end">${day(N - 1)}</text>
+    <text class="wide" x="${w / 2}" y="${h - 2}" text-anchor="middle">SAUCE, hourly · ▲ you bought · △ you passed</text>`;
+}
+
+// ---------- geometry of the drawing (art space 896 x 1120) ----------
+const parts = [...document.querySelectorAll(".part")];
+const labs = [...document.querySelectorAll(".lab")];
+const dets = labs.map((l) => l.querySelector(".det"));
+const META = [
+  { x: 335, y: 11, w: 223, h: 159, ax: 556, ay: 86 },
+  { x: 183, y: 193, w: 506, h: 230, ax: 684, ay: 262 },
+  { x: 232, y: 450, w: 409, h: 182, ax: 638, ay: 482 },
+  { x: 200, y: 653, w: 479, h: 217, ax: 676, ay: 742 },
+  { x: 82, y: 892, w: 727, h: 223, ax: 706, ay: 935 },
+];
+const AXX = 446, MID = 560, K = 0.36;
+META.forEach((p) => { p.cy = p.y + p.h / 2; p.acy = MID + (p.cy - MID) * K; });
+
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const ramp = (u, a, b) => clamp((u - a) / (b - a));
+const inout = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+const lerp = (a, b, t) => a + (b - a) * t;
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+let W, H, M, s0;
+function states() {
+  M = W < 760;
+  s0 = M ? Math.min((W * 0.84) / 896, (H * 0.5) / 1120) : Math.min((H * 0.86) / 1120, (W * 0.5) / 896);
+  const focus = (k) => {
+    const sc = s0 * (M ? 1.05 : 1.28);
+    const cy = M ? H * 0.2 : H * 0.5;
+    const cx = M ? W * 0.5 : W * 0.29;
+    return { cx, cy: cy - (META[k].cy - MID) * sc, sc, e: 1, over: 0, f: k, hero: 0, end: 0 };
+  };
+  const hero = M ? { cx: W * 0.5, cy: H * 0.66, sc: s0 * 0.95, e: 0, over: 0, f: -1, hero: 1, end: 0 }
+                 : { cx: W * 0.68, cy: H * 0.5, sc: s0 * 1.0, e: 0, over: 0, f: -1, hero: 1, end: 0 };
+  const over = M ? { cx: W * 0.5, cy: H * 0.43, sc: s0, e: 1, over: 1, f: -1, hero: 0, end: 0 }
+                 : { cx: W * 0.36, cy: H * 0.5, sc: s0, e: 1, over: 1, f: -1, hero: 0, end: 0 };
+  const end = M ? { ...hero, cy: H * 0.34, sc: s0 * 0.85, hero: 0, end: 1 } : { ...hero, hero: 0, end: 1 };
+  return [
+    [0, hero], [0.6, hero], [2.2, over], [2.8, over],
+    [3.25, focus(0)], [3.85, focus(0)],
+    [4.3, focus(1)], [5.2, focus(1)],
+    [5.65, focus(2)], [7.1, focus(2)],
+    [7.55, focus(3)], [8.5, focus(3)],
+    [8.95, focus(4)], [9.5, focus(4)],
+    [10.6, end], [11.6, end], [U_LOOP, hero],
+  ];
+}
+// state(U_LOOP) equals state(0), so the scroll wraps without a seam
+const U_LOOP = 12.4;
+
+let KF = [];
+function at(u) {
+  let a = KF[0], b = KF[0], t = 0;
+  for (let i = 1; i < KF.length; i++) { if (u <= KF[i][0]) { a = KF[i - 1]; b = KF[i]; t = inout(clamp((u - a[0]) / (b[0] - a[0] || 1))); break; } a = b = KF[i]; }
+  const A = a[1], B = b[1];
+  const st = { cx: lerp(A.cx, B.cx, t), cy: lerp(A.cy, B.cy, t), sc: lerp(A.sc, B.sc, t), e: lerp(A.e, B.e, t), over: lerp(A.over, B.over, t), hero: lerp(A.hero, B.hero, t), end: lerp(A.end, B.end, t), fw: [0, 0, 0, 0, 0] };
+  if (A.f >= 0) st.fw[A.f] += 1 - t;
+  if (B.f >= 0) st.fw[B.f] += t;
+  // raw explode keeps the stagger even when eased
+  return st;
+}
+
+// ---------- render ----------
+const leaders = $("leaders"), axl = $("axl"), lede = $("lede"), close = $("close"), tblock = $("tblock"), bom = $("bom");
+leaders.innerHTML = META.map((_, k) => `<g id="ld${k}"><polyline fill="none" stroke="#141414" stroke-width="1"/><circle r="2.6" fill="#141414"/><text font-family="IBM Plex Mono, monospace" font-size="10.5" fill="#141414">0${k + 1}</text></g>`).join("");
+const LD = META.map((_, k) => ({ t: leaders.querySelector(`#ld${k} text`), pl: leaders.querySelector(`#ld${k} polyline`), c: leaders.querySelector(`#ld${k} circle`), g: leaders.querySelector(`#ld${k}`) }));
+const logRows = [...document.querySelectorAll(".log div")];
+
+function measure() {
+  W = innerWidth; H = innerHeight;
+  KF = states();
+  $("run").style.height = (U_LOOP + 1) * H + "px";
+  const dw = M ? W - 40 : Math.min(520, W * 0.36);
+  drawTrace(Math.round(M ? W - 40 : Math.min(460, dw)));
+  labs.forEach((l, k) => { l.style.width = (M ? W - 40 : Math.min(540, W * 0.37)) + "px"; });
+  if (M) { lede.style.left = close.style.left = "20px"; lede.style.right = close.style.right = "20px"; lede.style.top = "92px"; close.style.top = H * 0.57 + "px"; }
+  else { lede.style.left = close.style.left = "40px"; lede.style.top = close.style.top = ""; }
+}
+
+function render() {
+  const run = $("run");
+  const u = (((scrollY - run.offsetTop) / H) % U_LOOP + U_LOOP) % U_LOOP;
+  const st = at(u);
+  const { cx, cy, sc } = st;
+  const ftot = st.fw.reduce((a, b) => a + b, 0);
+
+  const pos = META.map((p, k) => {
+    const ek = inout(ramp(st.e, 0.07 * k, 0.6 + 0.07 * k));
+    const ycen = lerp(p.acy, p.cy, ek);
+    const dy = ycen - p.cy;
+    const X = (ax) => cx + (ax - AXX) * sc, Y = (ay) => cy + (ay + dy - MID) * sc;
+    return { ek, X, Y, top: Y(p.y), bot: Y(p.y + p.h), left: X(p.x) };
+  });
+
+  parts.forEach((el, k) => {
+    const p = META[k], q = pos[k];
+    el.style.transform = `translate3d(${q.left}px, ${q.top}px, 0) scale(${sc})`;
+    el.style.opacity = 1 - (M ? 0.9 : 0.82) * (ftot - st.fw[k]);
+    el.style.zIndex = 10 - k;
+  });
+
+  // dashed axis through the stack
+  axl.setAttribute("x1", cx + (AXX - AXX) * sc); axl.setAttribute("x2", cx);
+  axl.setAttribute("y1", pos[0].bot); axl.setAttribute("y2", pos[4].top);
+  axl.style.opacity = clamp(st.e * 1.4 - 0.3) * (1 - 0.8 * ftot);
+
+  // labels + leaders
+  const colX = M ? W - 24 : cx + (812 - AXX) * sc + 36;
+  META.forEach((p, k) => {
+    const q = pos[k], lab = labs[k], f = st.fw[k];
+    const ax = q.X(p.ax), ay = q.Y(p.ay);
+    const draw = ramp(q.ek, 0.55, 1);
+    const ow = st.over * draw; // overview visibility
+    const lh = lab.offsetHeight;
+    const det = dets[k];
+    const detH = det.offsetHeight;
+    // overview position: beside the anchor, detail collapsed
+    let ox = colX, oy = ay - 9;
+    // focus position: a block beside (desktop) or below (mobile) the part
+    let fx, fy;
+    if (M) { fx = 20; fy = Math.min(q.bot + 30, H - lh - 28); }
+    else { fx = cx + (Math.max(p.x + p.w, 640) - AXX) * sc + 70; fy = clamp(ay - 9 - (k === 2 ? 40 : 0), 96, H - lh - 40); }
+    const lx = M ? fx : lerp(ox, fx, f), ly = M ? fy : lerp(oy, fy, f);
+    lab.style.transform = `translate(${lx}px, ${ly}px)`;
+    const labOp = M ? ramp(f, 0.55, 1) : Math.max(ow * (1 - ftot), f);
+    lab.style.opacity = labOp;
+    lab.style.pointerEvents = f > 0.6 ? "auto" : "none";
+    det.style.opacity = ramp(f, 0.55, 1);
+    lab.querySelector(".l").style.opacity = M ? 1 : Math.max(f, 1 - ftot);
+
+    // leader
+    const vis = M ? Math.max(f, st.over * draw) : labOp;
+    LD[k].g.style.opacity = vis;
+    if (vis < 0.01) return;
+    let pts;
+    if (M) {
+      if (f > 0.02) pts = [[ax, ay], [ax, ly - 12]].map(([x, y]) => [x, y]);
+      else pts = [[ax, ay], [lerp(ax, W - 40, draw), ay]];
+      LD[k].t.setAttribute("x", W - 34); LD[k].t.setAttribute("y", ay + 4);
+      LD[k].t.style.opacity = f > 0.02 ? 0 : draw;
+      if (f > 0.02) { const bx = q.X(446); pts = [[bx, q.bot + 4], [bx, ly - 10]]; LD[k].c.setAttribute("cx", bx); LD[k].c.setAttribute("cy", q.bot + 4); }
+      else { LD[k].c.setAttribute("cx", ax); LD[k].c.setAttribute("cy", ay); }
+    } else {
+      LD[k].t.style.opacity = 0;
+      const ty = ly + 9, ex = lx - 12;
+      const elbow = Math.max(ax + 16, ex - 26);
+      const reach = f > 0 ? 1 : draw;
+      const p2 = [lerp(ax, elbow, reach), lerp(ay, ty, reach)];
+      const p3 = [lerp(ax, ex, reach), lerp(ay, ty, reach)];
+      pts = [[ax, ay], p2, p3];
+      LD[k].c.setAttribute("cx", ax); LD[k].c.setAttribute("cy", ay);
+    }
+    LD[k].pl.setAttribute("points", pts.map((p) => p.join(",")).join(" "));
+  });
+
+  // mobile number tags in overview
+  if (M) {
+    bom.style.top = Math.min(H - 120, pos[4].bot + 26) + "px";
+    bom.style.opacity = st.over * (1 - ftot) * ramp(st.e, 0.6, 1);
+  }
+
+  // lede / close / title block
+  lede.style.opacity = ramp(st.hero, 0.5, 1);
+  lede.style.transform = `translateY(${(1 - st.hero) * -30}px)`;
+  close.style.opacity = ramp(st.end, 0.75, 1);
+  close.style.transform = `translateY(${(1 - ramp(st.end, 0.75, 1)) * 20}px)`;
+  close.style.pointerEvents = st.end > 0.6 ? "auto" : "none";
+  if (!M) { const tY = H / 2 - lede.offsetHeight / 2; lede.style.top = tY + "px"; close.style.top = H / 2 - close.offsetHeight / 2 + "px"; }
+  tblock.style.opacity = Math.max(st.hero, st.end);
+
+  const lq = ramp(u, 7.45, 8.3);
+  logRows.forEach((el, i) => { el.style.opacity = M || reduce ? 1 : ramp(lq, i * 0.3, i * 0.3 + 0.25); });
+
+  // the clip only runs while its part is in focus
+  const ask = $("ask");
+  if (st.fw[2] > 0.6 && !reduce) { if (ask.paused && (!signed || !ask.ended)) ask.play().catch(() => {}); }
+  else if (!ask.paused) ask.pause();
+}
+
+// ---------- hold to sign ----------
+const hold = $("hold"), hf = $("hf"), hl1 = $("hl1"), hl2 = $("hl2"), note = $("note"), ask = $("ask");
+let signed = false, hp = 0, holding = false, last = 0;
+const setHold = (v) => { hp = v; hf.style.transform = `scaleX(${v})`; hl2.style.clipPath = `inset(0 ${100 - v * 100}% 0 0)`; };
+function loop(t) {
+  const dt = Math.min(50, t - (last || t)); last = t;
+  if (signed) return;
+  setHold(clamp(hp + (holding ? dt / 1100 : -dt / 400)));
+  if (hp >= 1) return doSign();
+  if (holding || hp > 0) requestAnimationFrame(loop); else last = 0;
+}
+function start(e) { if (signed) return; e.preventDefault(); holding = true; last = 0; requestAnimationFrame(loop); }
+const stop = () => (holding = false);
+hold.addEventListener("pointerdown", start);
+["pointerup", "pointerleave", "pointercancel"].forEach((ev) => hold.addEventListener(ev, stop));
+hold.addEventListener("keydown", (e) => { if ((e.key === " " || e.key === "Enter") && !e.repeat) start(e); });
+hold.addEventListener("keyup", stop);
+if (reduce) hold.addEventListener("click", () => !signed && doSign());
+function doSign() {
+  signed = true; setHold(1);
+  hl1.textContent = hl2.textContent = "Signed";
+  hold.classList.add("done");
+  note.textContent = "Signed. The scheduled trade runs.";
+  try { ask.currentTime = 2.8; ask.play().catch(() => {}); } catch (e) {}
+}
+ask.addEventListener("timeupdate", () => { if (!signed && ask.currentTime > 2.7) ask.currentTime = 0.05; });
+
+measure();
+addEventListener("resize", () => { measure(); render(); });
+addEventListener("load", () => { measure(); render(); });
+if (!reduce && window.Lenis) {
+  history.scrollRestoration = "manual";
+  const lenis = new Lenis({ lerp: 0.1, smoothWheel: true, infinite: true, syncTouch: true });
+  lenis.on("scroll", render);
+  const raf = (t) => { lenis.raf(t); requestAnimationFrame(raf); };
+  requestAnimationFrame(raf);
+}
+addEventListener("scroll", render, { passive: true });
+render();
+})();
+</script>
+</body>
+</html>
