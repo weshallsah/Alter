@@ -1,0 +1,231 @@
+"use client";
+
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { api } from "../client";
+import type { Call, Me } from "../types";
+import type { Preferred, WalletBackend } from "./backend";
+import { NOT_CONFIGURED, walletConfigured, wcProjectId } from "./config";
+import { plainWalletError } from "./errors";
+import { requestSignIn, signInSequence, type SignInRequest } from "./sign-in";
+
+export type WalletStatus = "idle" | "connecting" | "signing" | "ready" | "error";
+
+export interface Wallet {
+  /** The connected wallet account, or the signed-in account after a reload. */
+  account: string | null;
+  me: Me | null;
+  status: WalletStatus;
+  error: string | null;
+  /** False until the first /me answer, so the top bar can hold a skeleton instead of guessing. */
+  checked: boolean;
+  configured: boolean;
+  connect: (preferred?: Preferred) => Promise<string>;
+  disconnect: () => Promise<void>;
+  /** Fetches the nonce and the exact message, so the tray can show it before signing. */
+  prepareSignIn: () => Promise<SignInRequest>;
+  signIn: (prepared?: SignInRequest) => Promise<Me>;
+  signCall: (call: Call) => Promise<string>;
+  signSchedule: (scheduleId: string) => Promise<string>;
+  refresh: () => Promise<Me | null>;
+}
+
+const WalletContext = createContext<Wallet | null>(null);
+
+export function useWallet(): Wallet {
+  const wallet = useContext(WalletContext);
+  if (!wallet) throw new Error("useWallet needs <WalletProvider>");
+  return wallet;
+}
+
+async function fetchMe(): Promise<Me | null> {
+  const res = await fetch("/api/me", { cache: "no-store" });
+  if (res.status === 401) return null;
+  if (!res.ok) throw new Error(`Could not check your sign-in (HTTP ${res.status}).`);
+  return (await res.json()) as Me;
+}
+
+// The WalletConnect bundle is large; it loads on first use or after first paint, never before.
+// The condition is spelled out so the bundler drops the dev signer branch from production builds.
+const loadBackend = (): Promise<WalletBackend> =>
+  process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_DEV_SIGNER === "1"
+    ? import("./dev-backend").then((m) => m.createDevBackend())
+    : import("./walletconnect").then((m) => m.createWalletConnectBackend(wcProjectId));
+
+export function WalletProvider({ children }: { children: ReactNode }) {
+  const [account, setAccountState] = useState<string | null>(null);
+  const accountRef = useRef<string | null>(null);
+  const setAccount = useCallback((id: string | null) => {
+    accountRef.current = id;
+    setAccountState(id);
+  }, []);
+  const [me, setMe] = useState<Me | null>(null);
+  const [status, setStatus] = useState<WalletStatus>("idle");
+  const [error, setError] = useState<string | null>(null);
+  const [checked, setChecked] = useState(false);
+  const meRef = useRef<Me | null>(null);
+  const backendRef = useRef<Promise<WalletBackend> | null>(null);
+
+  const backend = useCallback(() => {
+    if (!walletConfigured) return Promise.reject(new Error(NOT_CONFIGURED));
+    backendRef.current ??= loadBackend().catch((err) => {
+      backendRef.current = null;
+      throw err;
+    });
+    return backendRef.current;
+  }, []);
+
+  const applyMe = useCallback((next: Me | null) => {
+    meRef.current = next;
+    setMe(next);
+    if (next) setAccount(next.accountId);
+  }, [setAccount]);
+
+  const fail = useCallback((err: unknown): never => {
+    const words = plainWalletError(err);
+    setStatus("error");
+    setError(words);
+    throw new Error(words);
+  }, []);
+
+  const refresh = useCallback(async () => {
+    const next = await fetchMe();
+    applyMe(next);
+    return next;
+  }, [applyMe]);
+
+  useEffect(() => {
+    let alive = true;
+    fetchMe()
+      .then((next) => {
+        if (!alive) return;
+        applyMe(next);
+        setStatus(next ? "ready" : "idle");
+        // Warm the signer once the page is up, so the first signature does not wait on the bundle.
+        if (next && walletConfigured) {
+          const warm = () => void backend().catch(() => {});
+          if ("requestIdleCallback" in window) requestIdleCallback(warm, { timeout: 4000 });
+          else setTimeout(warm, 1500);
+        }
+      })
+      .catch(() => {})
+      .finally(() => alive && setChecked(true));
+    return () => {
+      alive = false;
+    };
+  }, [applyMe, backend]);
+
+  const connect = useCallback(
+    async (preferred: Preferred = "any") => {
+      setStatus("connecting");
+      setError(null);
+      try {
+        const id = await (await backend()).connect(preferred);
+        setAccount(id);
+        setStatus(meRef.current ? "ready" : "idle");
+        return id;
+      } catch (err) {
+        return fail(err);
+      }
+    },
+    [backend, fail, setAccount],
+  );
+
+  const prepareSignIn = useCallback(async () => {
+    const id = accountRef.current;
+    if (!id) throw new Error("Connect a wallet first.");
+    try {
+      return await requestSignIn((path, body) => api(path, "POST", body), id);
+    } catch (err) {
+      return fail(err);
+    }
+  }, [fail]);
+
+  const signIn = useCallback(
+    async (prepared?: SignInRequest) => {
+      const id = accountRef.current;
+      if (!id) throw new Error("Connect a wallet first.");
+      setStatus("signing");
+      setError(null);
+      try {
+        const b = await backend();
+        const next = await signInSequence(
+          {
+            post: (path, body) => api(path, "POST", body),
+            get: (path) => api(path),
+            signMessage: (id, message) => b.signMessage(id, message),
+          },
+          id,
+          prepared,
+        );
+        applyMe(next);
+        setStatus("ready");
+        return next;
+      } catch (err) {
+        return fail(err);
+      }
+    },
+    [applyMe, backend, fail],
+  );
+
+  const disconnect = useCallback(async () => {
+    setError(null);
+    await api("/auth/logout", "POST").catch(() => {});
+    if (backendRef.current) await (await backendRef.current.catch(() => null))?.disconnect().catch(() => {});
+    applyMe(null);
+    setAccount(null);
+    setStatus("idle");
+  }, [applyMe, setAccount]);
+
+  const execute = useCallback(
+    async (build: () => Promise<import("@hiero-ledger/sdk").Transaction>) => {
+      const signedIn = meRef.current;
+      if (!signedIn) throw new Error("Sign in with your wallet first.");
+      setStatus("signing");
+      setError(null);
+      try {
+        const b = await backend();
+        const connected = (await b.restore()) ?? (await b.connect("any"));
+        setAccount(connected);
+        if (connected !== signedIn.accountId) {
+          throw new Error(`Your wallet is on ${connected}, but you signed in as ${signedIn.accountId}. Switch accounts in your wallet.`);
+        }
+        const txId = await b.execute(connected, await build());
+        setStatus("ready");
+        return txId;
+      } catch (err) {
+        return fail(err);
+      }
+    },
+    [backend, fail, setAccount],
+  );
+
+  const signCall = useCallback(
+    (call: Call) => execute(async () => (await import("./transactions")).contractExecuteTx(call)),
+    [execute],
+  );
+  const signSchedule = useCallback(
+    (scheduleId: string) => execute(async () => (await import("./transactions")).scheduleSignTx(scheduleId)),
+    [execute],
+  );
+
+  const value = useMemo<Wallet>(
+    () => ({
+      account,
+      me,
+      status,
+      error,
+      checked,
+      configured: walletConfigured,
+      connect,
+      disconnect,
+      prepareSignIn,
+      signIn,
+      signCall,
+      signSchedule,
+      refresh,
+    }),
+    [account, me, status, error, checked, connect, disconnect, prepareSignIn, signIn, signCall, signSchedule, refresh],
+  );
+
+  return <WalletContext.Provider value={value}>{children}</WalletContext.Provider>;
+}

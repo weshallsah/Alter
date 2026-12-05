@@ -7,7 +7,10 @@ export const dynamic = "force-dynamic";
 async function handle(req: Request, ctx: { params: Promise<{ path: string[] }> }) {
   const { path } = await ctx.params;
   const url = `${apiBaseUrl()}/${path.map(encodeURIComponent).join("/")}${new URL(req.url).search}`;
-  const init: RequestInit = { method: req.method, cache: "no-store", signal: AbortSignal.timeout(60_000) };
+  const headers: Record<string, string> = {};
+  const cookie = req.headers.get("cookie");
+  if (cookie) headers.cookie = cookie;
+  const init: RequestInit = { method: req.method, cache: "no-store", headers, signal: AbortSignal.timeout(60_000) };
 
   if (req.method !== "GET") {
     // Changes must come from this dashboard as JSON. A form on another site
@@ -18,12 +21,15 @@ async function handle(req: Request, ctx: { params: Promise<{ path: string[] }> }
       return Response.json({ error: "Requests that change something must come from the dashboard." }, { status: 403 });
     }
     init.body = await req.text();
-    init.headers = { "content-type": "application/json" };
+    headers["content-type"] = "application/json";
   }
 
   try {
     const res = await fetch(url, init);
-    return new Response(await res.text(), { status: res.status, headers: { "content-type": "application/json" } });
+    const out = new Headers({ "content-type": "application/json" });
+    // The session cookie is set and cleared by the API; pass it through untouched.
+    for (const c of res.headers.getSetCookie()) out.append("set-cookie", c);
+    return new Response(await res.text(), { status: res.status, headers: out });
   } catch {
     return Response.json({ error: "The API is not reachable. Is it running?" }, { status: 502 });
   }

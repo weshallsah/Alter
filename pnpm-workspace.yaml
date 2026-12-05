@@ -6,7 +6,8 @@ packages:
 minimumReleaseAgeExclude:
   - "@anthropic-ai/sdk@1.17.0"
 # Install-time build scripts are opt-in. esbuild needs its script to fetch its
-# binary (used by tsx, vitest, drizzle-kit); protobufjs's is only a version check.
+# binary (used by tsx, vitest, drizzle-kit); protobufjs and @reown/appkit only check versions.
 allowBuilds:
   esbuild: true
   protobufjs: false
+  "@reown/appkit": false
