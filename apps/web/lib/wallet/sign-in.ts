@@ -1,3 +1,4 @@
+import { isSignInMessageFor } from "@alter/core";
 import type { Me } from "../types";
 
 export interface SignInRequest {
@@ -16,8 +17,7 @@ export interface SignInDeps {
 export async function requestSignIn(post: SignInDeps["post"], accountId: string): Promise<SignInRequest> {
   const { nonce, message } = await post<{ nonce: string; message: string }>("/auth/nonce", { accountId });
   // Never sign a message that is not the sign-in text for this account and nonce.
-  const lines = message.split("\n");
-  if (lines[0] !== "Sign in to Alter" || lines[1] !== `account: ${accountId}` || lines[2] !== `nonce: ${nonce}` || lines.length !== 3) {
+  if (!isSignInMessageFor(message, accountId, nonce)) {
     throw new Error("The server asked to sign an unexpected message, so Alter did not send it to your wallet.");
   }
   return { accountId, nonce, message };

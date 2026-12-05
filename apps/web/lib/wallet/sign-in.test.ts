@@ -6,6 +6,7 @@ import type { Me } from "../types";
 import { requestSignIn, signInSequence, type SignInDeps } from "./sign-in";
 
 const ACCOUNT = "0.0.4242";
+const CTX = { origin: "https://app.altrego.org", issuedAt: new Date("2026-12-05T00:00:00Z"), expiresAt: new Date("2026-12-05T00:05:00Z") };
 
 /** A stand-in for apps/api's /auth routes: same message, same signature check, a session cookie. */
 function fakeApi(key: PrivateKey) {
@@ -20,11 +21,11 @@ function fakeApi(key: PrivateKey) {
       if (path === "/auth/nonce") {
         const nonce = `n${nonces.size}`.padEnd(32, "0");
         nonces.add(nonce);
-        return { nonce, message: signInMessage(b.accountId, nonce) } as T;
+        return { nonce, message: signInMessage(b.accountId, nonce, CTX) } as T;
       }
       if (path === "/auth/verify") {
         if (!nonces.delete(b.nonce)) throw new Error("This sign-in request has expired or was already used. Start again.");
-        if (!verifyMessageSignature(signInMessage(b.accountId, b.nonce), b.signatureMap, key.publicKey)) {
+        if (!verifyMessageSignature(signInMessage(b.accountId, b.nonce, CTX), b.signatureMap, key.publicKey)) {
           throw new Error(`The signature does not match the key of account ${b.accountId}.`);
         }
         session = b.accountId;
@@ -53,7 +54,7 @@ describe("sign-in sequence", () => {
       );
       expect(me).toEqual(api.me);
       expect(api.calls).toEqual(["/auth/nonce", "/auth/verify", "/me"]);
-      expect(signed).toEqual([signInMessage(ACCOUNT, "n0".padEnd(32, "0"))]);
+      expect(signed).toEqual([signInMessage(ACCOUNT, "n0".padEnd(32, "0"), CTX)]);
     });
   }
 
