@@ -90,7 +90,9 @@ describe("GET /habits", () => {
     expect(h.evidenceHash).toMatch(/^[0-9a-f]{64}$/);
     expect(h.draft.conditions.priceChangePct).toBeLessThan(0);
     expect(h.replay.realTrades).toBe(8);
-    expect(h.replay.coincided).toBeGreaterThanOrEqual(6);
+    // Buys come every 3 minutes and a draft waits at least 5, so it fires on every other buy.
+    expect(h.draft.conditions.minMinutesSinceLastTrade).toBe(5);
+    expect(h.replay.coincided).toBe(4);
     expect(h.wordedBy).toBe("code");
     expect(JSON.stringify(body)).not.toMatch(/profit|loss|pnl/i);
   });

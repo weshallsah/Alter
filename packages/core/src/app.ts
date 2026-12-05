@@ -16,17 +16,38 @@ export type Vault = z.infer<typeof VaultSchema>;
 export const CallFnSchema = z.enum(["setLimits", "setTokenAllowed", "setPaused", "deposit", "withdraw", "setAgent"]);
 export type CallFn = z.infer<typeof CallFnSchema>;
 
+/**
+ * Highest gas limit the owner signs for each call. Hedera bills at least 80% of the limit, so a
+ * padded limit spends the owner's HBAR. From the measured costs in docs/app/contract.md.
+ */
+export const CALL_GAS_CAPS: Readonly<Record<CallFn, number>> = {
+  setTokenAllowed: 1_000_000,
+  setLimits: 300_000,
+  deposit: 150_000,
+  withdraw: 150_000,
+  setPaused: 150_000,
+  setAgent: 150_000,
+};
+
+/** Highest gas limit of an agent swap the owner co-signs through a scheduled transaction. */
+export const OWNER_SWAP_MAX_GAS = 500_000;
+
 /** One owner-signed contract call the api asks the browser wallet to sign. */
-export const CallSchema = z.object({
-  contractId: z.string(),
-  fn: CallFnSchema,
-  args: z.array(z.union([z.string(), z.boolean()])),
-  gas: z.number().int().positive(),
-  /** HBAR sent with a payable call, as a decimal string. */
-  payableHbar: z.string().optional(),
-  /** Plain words shown in the review tray before signing. */
-  label: z.string(),
-});
+export const CallSchema = z
+  .object({
+    contractId: z.string(),
+    fn: CallFnSchema,
+    args: z.array(z.union([z.string(), z.boolean()])),
+    gas: z.number().int().positive(),
+    /** HBAR sent with a payable call, as a decimal string. */
+    payableHbar: z.string().optional(),
+    /** Plain words shown in the review tray before signing. */
+    label: z.string(),
+  })
+  .refine((c) => c.gas <= CALL_GAS_CAPS[c.fn], {
+    path: ["gas"],
+    message: "The gas limit is higher than this call ever needs.",
+  });
 export type Call = z.infer<typeof CallSchema>;
 
 export const AuthNonceInputSchema = z.object({ accountId: AccountIdSchema });
@@ -62,30 +83,69 @@ export interface SignInContext {
   expiresAt: Date;
 }
 
-const SIGN_IN_HEAD = (accountId: string, nonce: string) => ["Sign in to Alter", `account: ${accountId}`, `nonce: ${nonce}`];
-const SIGN_IN_FIELDS = ["domain", "uri", "chain", "issued-at", "expiration-time"];
+const SIGN_IN_TITLE = "Sign in to Alter";
+/** The wallet shows the first line most prominently, so it names the site. */
+const SIGN_IN_HEAD = (accountId: string, nonce: string, domain?: string) => [
+  domain ? `${SIGN_IN_TITLE} at ${domain}` : SIGN_IN_TITLE,
+  `account: ${accountId}`,
+  `nonce: ${nonce}`,
+];
+const SIGN_IN_FIELDS = ["domain", "uri", "chain", "issued-at", "expiration-time"] as const;
+export const SIGN_IN_CHAIN = "hedera:testnet";
+/** How far a message's issued-at may be from the browser's clock. */
+export const SIGN_IN_CLOCK_SKEW_MS = 5 * 60_000;
+
+/** The page asking for the signature, as the browser sees it: `location.host` and `location.origin`. */
+export interface SignInSite {
+  host: string;
+  origin: string;
+}
 
 /** The exact text the wallet signs. With a context it also names the site, the chain and its validity window (CAIP-122 style). */
 export function signInMessage(accountId: string, nonce: string, ctx?: SignInContext): string {
-  const head = SIGN_IN_HEAD(accountId, nonce);
-  if (!ctx) return head.join("\n");
+  if (!ctx) return SIGN_IN_HEAD(accountId, nonce).join("\n");
   const m = /^(https?:\/\/([^/?#]+))/i.exec(ctx.origin);
   if (!m) throw new Error(`"${ctx.origin}" is not an http(s) origin`);
+  const domain = m[2]!.toLowerCase();
   return [
-    ...head,
-    `domain: ${m[2]!.toLowerCase()}`,
+    ...SIGN_IN_HEAD(accountId, nonce, domain),
+    `domain: ${domain}`,
     `uri: ${m[1]!.toLowerCase()}`,
-    "chain: hedera:testnet",
+    `chain: ${SIGN_IN_CHAIN}`,
     `issued-at: ${ctx.issuedAt.toISOString()}`,
     `expiration-time: ${ctx.expiresAt.toISOString()}`,
   ].join("\n");
 }
 
-/** Whether `message` is a sign-in message for this account and nonce, and nothing else. For the browser to check before signing. */
-export function isSignInMessageFor(message: string, accountId: string, nonce: string): boolean {
+const isoTime = (text: string) => (/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/.test(text) ? Date.parse(text) : NaN);
+
+/**
+ * Whether `message` is a sign-in message for this account and nonce, and nothing else. For the browser to check
+ * before signing. With `site`, the message must also name this page: domain is `site.host`, uri is `site.origin`,
+ * it has not expired at `now`, and its issued-at is within SIGN_IN_CLOCK_SKEW_MS of `now`.
+ */
+export function isSignInMessageFor(message: string, accountId: string, nonce: string, site?: SignInSite, now: Date = new Date()): boolean {
   const lines = message.split("\n");
-  const head = SIGN_IN_HEAD(accountId, nonce);
-  if (head.some((line, i) => lines[i] !== line)) return false;
-  const rest = lines.slice(head.length);
-  return rest.length === 0 || (rest.length === SIGN_IN_FIELDS.length && rest.every((l, i) => l.startsWith(`${SIGN_IN_FIELDS[i]}: `)));
+  if (lines.length === 3) return !site && lines.every((l, i) => l === SIGN_IN_HEAD(accountId, nonce)[i]);
+  if (lines.length !== 3 + SIGN_IN_FIELDS.length) return false;
+  const values: Record<string, string> = {};
+  for (const [i, name] of SIGN_IN_FIELDS.entries()) {
+    const line = lines[3 + i]!;
+    if (!line.startsWith(`${name}: `)) return false;
+    values[name] = line.slice(name.length + 2);
+  }
+  const domain = values.domain!;
+  if (SIGN_IN_HEAD(accountId, nonce, domain).some((l, i) => lines[i] !== l)) return false;
+  if (!/^[a-z0-9.-]+(:\d+)?$/.test(domain) || !["http://", "https://"].some((p) => values.uri === `${p}${domain}`)) return false;
+  if (values.chain !== SIGN_IN_CHAIN) return false;
+  const issuedAt = isoTime(values["issued-at"]!);
+  const expiresAt = isoTime(values["expiration-time"]!);
+  if (Number.isNaN(issuedAt) || Number.isNaN(expiresAt) || expiresAt <= issuedAt) return false;
+  if (!site) return true;
+  return (
+    domain === site.host.toLowerCase() &&
+    values.uri === site.origin.toLowerCase() &&
+    expiresAt > now.getTime() &&
+    Math.abs(issuedAt - now.getTime()) <= SIGN_IN_CLOCK_SKEW_MS
+  );
 }

@@ -21,7 +21,7 @@ import type { AppDeps, HistoryResult } from "../deps.js";
 import { DEFAULT_LIMITS } from "../rate-limit.js";
 
 /** Limits high enough that only tests about rate limits ever reach them. */
-const RELAXED = Object.fromEntries(Object.keys(DEFAULT_LIMITS).map((n) => [n, { max: 10_000, windowMs: 60_000 }]));
+export const RELAXED = Object.fromEntries(Object.keys(DEFAULT_LIMITS).map((n) => [n, { max: 10_000, windowMs: 60_000 }]));
 
 export const SECRET = "test-session-secret-0123456789abcdef";
 export const TOKEN = "0.0.1183558";
@@ -71,6 +71,10 @@ export function fakeChain(accounts: TestAccount[]) {
   /** Transactions the fake mirror node knows, shaped like /api/v1/transactions/{id}. */
   const transactions: MirrorTransaction[] = [];
   let next = 9_000_000;
+  /** How the next deploy fails after its receipt: "lag" (the mirror node does not show it yet) or "reverted". */
+  let failNext: "lag" | "reverted" | null = null;
+  /** Vault addresses the fake mirror node does not show yet. */
+  const hidden = new Set<string>();
   const vault = (address: string) => {
     const v = vaults.get(address.toLowerCase());
     if (!v) throw new Error(`no fake vault at ${address}`);
@@ -84,10 +88,18 @@ export function fakeChain(accounts: TestAccount[]) {
     },
     async deployVault(input) {
       deploys.push(input);
+      const failure = failNext;
+      failNext = null;
+      if (failure === "reverted") throw new Error(`deploy transaction 0x${"ef".repeat(32)} failed`);
       const contractId = `0.0.${next++}`;
       const address = idToAddress(contractId);
       vaults.set(address, { contractId, address, owner: input.owner, perTradeLimit: input.perTradeLimit, dailyCap: input.dailyCap, allowed: new Set(), agent: FAKE_AGENT });
+      if (failure === "lag") throw new Error(`deployed ${address} but the mirror node does not show it yet`);
       return { contractId, address, txHash: `0x${"ab".repeat(32)}` };
+    },
+    async deployedContract(address) {
+      const v = vaults.get(address.toLowerCase());
+      return v && !hidden.has(v.address) ? { contractId: v.contractId, txHash: `0x${"ab".repeat(32)}` } : null;
     },
     async readWallet(address): Promise<WalletState> {
       const v = vault(address);
@@ -128,6 +140,10 @@ export function fakeChain(accounts: TestAccount[]) {
     ops,
     deploys,
     vaults,
+    hidden,
+    failNextDeploy(kind: "lag" | "reverted") {
+      failNext = kind;
+    },
     /** What a wallet's ScheduleSign would leave on the mirror node. */
     signSchedule(txId: string, scheduleId: string, result = "SUCCESS") {
       transactions.push({ name: "SCHEDULESIGN", result, entity_id: scheduleId, transaction_id: mirrorTransactionId(txId)!, scheduled: false });
@@ -191,6 +207,7 @@ export async function harness(accounts: TestAccount[], extra: Partial<AppDeps> =
     sleep: async () => {},
     tokenSymbol: async () => "SAUCE",
     history: async () => dipHistory(8),
+    proxySecret: "",
     ...extra,
     rateLimits: { ...RELAXED, ...extra.rateLimits },
   });

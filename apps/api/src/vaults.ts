@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { hashscanContract, idToAddress, type Address } from "@alter/chain";
-import { charterHashInput, type Call, type CharterInput, type Vault } from "@alter/core";
+import { charterHashInput, sameTokenId, type Call, type CharterInput, type Vault } from "@alter/core";
 import { schema, type Db } from "@alter/db";
 import { desc, eq } from "drizzle-orm";
 import { HttpError } from "./deps.js";
@@ -51,7 +51,7 @@ export async function saveCharter(db: Db | Tx, accountId: string, input: Charter
 /** After the chain allows a token for an armed card, the Charter lists it too, so the agent's checks agree with the vault. */
 export async function charterAllowToken(db: Db | Tx, accountId: string, tokenId: string): Promise<void> {
   const current = await latestCharter(db, accountId);
-  if (!current || current.allowedTokens.includes(tokenId)) return;
+  if (!current || current.allowedTokens.some((t) => sameTokenId(t, tokenId))) return;
   const { allowedTokens, bannedTokens, maxTradeAmount, dailyCapAmount, maxSlippageBps, statement } = current;
   await saveCharter(db, accountId, {
     allowedTokens: [...allowedTokens, tokenId],

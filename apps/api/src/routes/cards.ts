@@ -1,12 +1,12 @@
 import { idToAddress, type Address } from "@alter/chain";
-import { CardInputSchema, ConfirmInputSchema, renderCard, safeTokenSymbol, type Call } from "@alter/core";
+import { CardInputSchema, ConfirmInputSchema, canonicalTokenId, renderCard, safeTokenSymbol, sameTokenId, type Call } from "@alter/core";
 import { schema, type Db } from "@alter/db";
 import { and, desc, eq, ne, sql } from "drizzle-orm";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import { cardMetrics, emptyMetrics, evidenceFromHabit } from "../card-metrics.js";
 import { chainOf } from "../chain.js";
-import { cardFromExtraction, type KnownToken } from "../compile.js";
+import { cardFromExtraction, plainIssues, type KnownToken } from "../compile.js";
 import { HttpError, requireAccount, requireDb, type AppDeps } from "../deps.js";
 import { limited } from "../rate-limit.js";
 import { charterAllowToken, latestCharter, requireVault, setTokenAllowedCall } from "../vaults.js";
@@ -26,6 +26,14 @@ const CompileBodySchema = z.object({ text: z.string().trim().min(3).max(1000) })
  */
 const CreateBodySchema = CardInputSchema.extend({ confirmed: z.literal(true) }).strict();
 
+/** A card's tokenOut equals `tokenId`, also for rows saved before IDs had to be canonical ("0.0.0123"). */
+export const tokenOutIs = (tokenId: string) =>
+  sql`regexp_replace(${cards.action}->>'tokenOut', '^0\\.0\\.0+([0-9])', '0.0.\\1') = ${canonicalTokenId(tokenId)}`;
+
+/** Whether the owner's Charter bans `tokenId`, however either is written. */
+export const charterBans = (charter: { bannedTokens: string[] } | null, tokenId: string) =>
+  (charter?.bannedTokens ?? []).some((t) => sameTokenId(t, tokenId));
+
 /** Arm one card: any other armed card of the same owner and token is paused first (one armed card per token). */
 export async function armCard(tx: Tx, card: CardRow): Promise<CardRow> {
   await tx
@@ -36,7 +44,7 @@ export async function armCard(tx: Tx, card: CardRow): Promise<CardRow> {
         eq(cards.ownerAccountId, card.ownerAccountId),
         eq(cards.status, "armed"),
         ne(cards.id, card.id),
-        sql`${cards.action}->>'tokenOut' = ${card.action.tokenOut}`,
+        tokenOutIs(card.action.tokenOut),
       ),
     );
   const [updated] = await tx.update(cards).set({ status: "armed", updatedAt: new Date() }).where(eq(cards.id, card.id)).returning();
@@ -142,14 +150,17 @@ export const cardRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
    */
   app.post("/cards", async (req, reply) => {
     const accountId = requireAccount(deps, req);
-    const { confirmed: _confirmed, ...input } = CreateBodySchema.parse(req.body);
+    const body = CreateBodySchema.safeParse(req.body);
+    // The card floors and ceilings are refused in plain words, so the owner knows what to change.
+    if (!body.success) throw new HttpError(400, plainIssues(body.error).join(" "));
+    const { confirmed: _confirmed, ...input } = body.data;
     const db = requireDb(deps);
     const vault = await requireVault(db, accountId);
     const tokenId = input.action.tokenOut;
     const token = await chain.getToken(tokenId).catch(() => {
       throw new HttpError(400, `Token ${tokenId} was not found on Hedera testnet.`);
     });
-    if ((await latestCharter(db, accountId))?.bannedTokens.includes(tokenId)) {
+    if (charterBans(await latestCharter(db, accountId), tokenId)) {
       throw new HttpError(409, "Your Charter bans this token. Take it off the banned list first.");
     }
     const allowed = await chain.isTokenAllowed(vault.address as Address, idToAddress(tokenId));

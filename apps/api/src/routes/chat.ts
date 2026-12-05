@@ -1,4 +1,4 @@
-import { replayCard, type Call, type CharterInput } from "@alter/core";
+import { TokenIdSchema, replayCard, sameTokenId, type Call, type CharterInput } from "@alter/core";
 import type { FastifyInstance, FastifyPluginAsync, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { requireAccount, requireDb, type AppDeps } from "../deps.js";
@@ -429,12 +429,12 @@ function chatTools(deps: AppDeps, account: string, inject: Inject) {
             summary = `Set your limits to ${hbarFmt(next.maxTradeAmount)} HBAR per trade and ${hbarFmt(next.dailyCapAmount)} HBAR per day`;
           } else {
             const token = p.token_id?.trim();
-            if (!token || !/^0\.0\.\d+$/.test(token)) return fail("Give token_id as a Hedera token ID like 0.0.1183558.");
+            if (!token || !TokenIdSchema.safeParse(token).success) return fail("Give token_id as a Hedera token ID like 0.0.1183558, without leading zeros.");
             if (p.kind === "allow_token") {
-              next.allowedTokens = [...new Set([...next.allowedTokens, token])];
-              next.bannedTokens = next.bannedTokens.filter((t) => t !== token);
+              next.allowedTokens = [...next.allowedTokens.filter((t) => !sameTokenId(t, token)), token];
+              next.bannedTokens = next.bannedTokens.filter((t) => !sameTokenId(t, token));
             } else {
-              next.allowedTokens = next.allowedTokens.filter((t) => t !== token);
+              next.allowedTokens = next.allowedTokens.filter((t) => !sameTokenId(t, token));
             }
             summary = p.kind === "allow_token" ? `Allow ${token} in your vault` : `Stop allowing ${token} in your vault`;
           }

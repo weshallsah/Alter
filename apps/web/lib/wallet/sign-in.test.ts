@@ -7,6 +7,9 @@ import { requestSignIn, signInSequence, type SignInDeps } from "./sign-in";
 
 const ACCOUNT = "0.0.4242";
 const CTX = { origin: "https://app.altrego.org", issuedAt: new Date("2026-12-05T00:00:00Z"), expiresAt: new Date("2026-12-05T00:05:00Z") };
+const SITE = { host: "app.altrego.org", origin: "https://app.altrego.org" };
+const NOW = () => new Date("2026-12-05T00:01:00Z");
+const page = { site: SITE, now: NOW };
 
 /** A stand-in for apps/api's /auth routes: same message, same signature check, a session cookie. */
 function fakeApi(key: PrivateKey) {
@@ -49,7 +52,7 @@ describe("sign-in sequence", () => {
       const api = fakeApi(key);
       const signed: string[] = [];
       const me = await signInSequence(
-        { ...api.deps, signMessage: async (_id, message) => (signed.push(message), signMessageAsWallet(key, message)) },
+        { ...api.deps, ...page, signMessage: async (_id, message) => (signed.push(message), signMessageAsWallet(key, message)) },
         ACCOUNT,
       );
       expect(me).toEqual(api.me);
@@ -61,15 +64,15 @@ describe("sign-in sequence", () => {
   it("signs the message the tray showed, without a second nonce", async () => {
     const key = PrivateKey.generateED25519();
     const api = fakeApi(key);
-    const shown = await requestSignIn(api.deps.post, ACCOUNT);
-    await signInSequence({ ...api.deps, signMessage: async (_id, m) => signMessageAsWallet(key, m) }, ACCOUNT, shown);
+    const shown = await requestSignIn(api.deps.post, ACCOUNT, SITE, NOW);
+    await signInSequence({ ...api.deps, ...page, signMessage: async (_id, m) => signMessageAsWallet(key, m) }, ACCOUNT, shown);
     expect(api.calls).toEqual(["/auth/nonce", "/auth/verify", "/me"]);
   });
 
   it("fails when the wallet's key is not the account's key", async () => {
     const api = fakeApi(PrivateKey.generateED25519());
     const other = PrivateKey.generateED25519();
-    await expect(signInSequence({ ...api.deps, signMessage: async (_id, m) => signMessageAsWallet(other, m) }, ACCOUNT)).rejects.toThrow(
+    await expect(signInSequence({ ...api.deps, ...page, signMessage: async (_id, m) => signMessageAsWallet(other, m) }, ACCOUNT)).rejects.toThrow(
       /does not match/,
     );
     expect(api.calls).toEqual(["/auth/nonce", "/auth/verify"]);
@@ -77,8 +80,32 @@ describe("sign-in sequence", () => {
 
   it("never sends an unexpected message to the wallet", async () => {
     const post = async <T,>() => ({ nonce: "a".repeat(32), message: "Transfer everything" }) as T;
-    await expect(requestSignIn(post, ACCOUNT)).rejects.toThrow(/unexpected message/);
-    const wrongAccount = async <T,>() => ({ nonce: "a".repeat(32), message: signInMessage("0.0.1", "a".repeat(32)) }) as T;
-    await expect(requestSignIn(wrongAccount, ACCOUNT)).rejects.toThrow(/unexpected message/);
+    await expect(requestSignIn(post, ACCOUNT, SITE, NOW)).rejects.toThrow(/unexpected message/);
+    const wrongAccount = async <T,>() => ({ nonce: "a".repeat(32), message: signInMessage("0.0.1", "a".repeat(32), CTX) }) as T;
+    await expect(requestSignIn(wrongAccount, ACCOUNT, SITE, NOW)).rejects.toThrow(/unexpected message/);
+  });
+
+  it("checks the message's values against this page and this browser's clock", async () => {
+    const nonce = "a".repeat(32);
+    const serving = (ctx: typeof CTX) => async <T,>() => ({ nonce, message: signInMessage(ACCOUNT, nonce, ctx) }) as T;
+    expect((await requestSignIn(serving(CTX), ACCOUNT, SITE, NOW)).message.split("\n")[0]).toBe("Sign in to Alter at app.altrego.org");
+    const refused = [
+      ["another site", serving({ ...CTX, origin: "https://app.altrego.org.evil.example" }), SITE, NOW],
+      ["this site over http", serving({ ...CTX, origin: "http://app.altrego.org" }), SITE, NOW],
+      ["the bare form", async <T,>() => ({ nonce, message: signInMessage(ACCOUNT, nonce) }) as T, SITE, NOW],
+      ["an expired message", serving(CTX), SITE, () => new Date("2026-12-05T00:05:00Z")],
+      ["a message issued far from this clock", serving(CTX), SITE, () => new Date("2026-12-04T23:54:00Z")],
+      ["a message for another page", serving(CTX), { host: "localhost:3000", origin: "http://localhost:3000" }, NOW],
+    ] as const;
+    for (const [, post, site, now] of refused) {
+      await expect(requestSignIn(post, ACCOUNT, site, now)).rejects.toThrow(/unexpected message/);
+    }
+    const mainnet = async <T,>() => ({ nonce, message: signInMessage(ACCOUNT, nonce, CTX).replace("hedera:testnet", "hedera:mainnet") }) as T;
+    await expect(requestSignIn(mainnet, ACCOUNT, SITE, NOW)).rejects.toThrow(/unexpected message/);
+  });
+
+  it("refuses to sign outside a browser page", async () => {
+    const post = async <T,>() => ({ nonce: "a".repeat(32), message: signInMessage(ACCOUNT, "a".repeat(32), CTX) }) as T;
+    await expect(requestSignIn(post, ACCOUNT, undefined)).rejects.toThrow(/browser only/);
   });
 });

@@ -1,6 +1,7 @@
 import type { Db } from "@alter/db";
 import Fastify, { type FastifyInstance } from "fastify";
 import { z } from "zod";
+import { deployEnvWarnings } from "./chain.js";
 import { HttpError, type AppDeps } from "./deps.js";
 import { activityRoutes } from "./routes/activity.js";
 import { approvalRoutes } from "./routes/approvals.js";
@@ -14,6 +15,7 @@ import { healthRoutes } from "./routes/health.js";
 import { statusRoutes } from "./routes/status.js";
 import { vaultRoutes } from "./routes/vault.js";
 import { walletRoutes } from "./routes/wallet.js";
+import { registerProxyGuard } from "./proxy.js";
 import { registerRateLimit } from "./rate-limit.js";
 import { registerSession } from "./session.js";
 
@@ -21,6 +23,7 @@ export type { AppDeps, Db };
 
 export function buildApp(deps: AppDeps): FastifyInstance {
   const app = Fastify({ logger: deps.logger ?? false });
+  for (const warning of deployEnvWarnings()) console.warn(warning);
 
   // Route handlers validate with `schema.parse(...)`; a ZodError becomes a 400.
   app.setErrorHandler((err, _req, reply) => {
@@ -35,8 +38,10 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     return reply.status(500).send({ error: "Something went wrong on the server. See the API log." });
   });
 
+  // Before the session lookup: a caller without the proxy secret never reaches the database.
+  registerProxyGuard(app, deps);
   registerSession(app, deps);
-  registerRateLimit(app);
+  registerRateLimit(app, deps);
 
   app.register(healthRoutes, { checkDb: deps.checkDb });
   app.register(authRoutes, deps);

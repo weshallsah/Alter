@@ -1,11 +1,12 @@
 import { signMessageAsWallet } from "@alter/chain";
+import { isSignInMessageFor } from "@alter/core";
 import { schema } from "@alter/db";
 import { PrivateKey } from "@hashgraph/sdk";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
 import { hashSessionId } from "./session.js";
-import { harness, SECRET, signIn, testAccount, type Harness } from "./test/helpers.js";
+import { harness, RELAXED, SECRET, signIn, testAccount, type Harness } from "./test/helpers.js";
 
 const ed = testAccount("0.0.7001", "ED25519");
 const ecdsa = testAccount("0.0.7002", "ECDSA");
@@ -36,7 +37,7 @@ describe("POST /auth/nonce", () => {
     expect(a.nonce).not.toBe(b.nonce);
     const lines = a.message.split("\n");
     expect(lines.slice(0, 6)).toEqual([
-      "Sign in to Alter",
+      "Sign in to Alter at localhost:3000",
       `account: ${ed.accountId}`,
       `nonce: ${a.nonce}`,
       "domain: localhost:3000",
@@ -51,9 +52,11 @@ describe("POST /auth/nonce", () => {
   });
 
   it("names the configured app origin", async () => {
-    const app = buildApp({ checkDb: h.db.ping, db: h.db.db, sessionSecret: SECRET, chain: h.chain.ops, appOrigin: "https://alter.example/some/path" });
+    const app = buildApp({ checkDb: h.db.ping, db: h.db.db, sessionSecret: SECRET, chain: h.chain.ops, rateLimits: RELAXED, appOrigin: "https://alter.example/some/path" });
     const { message } = (await app.inject({ method: "POST", url: "/auth/nonce", payload: { accountId: ed.accountId } })).json();
+    expect(message).toMatch(/^Sign in to Alter at alter\.example\n/);
     expect(message).toContain("\ndomain: alter.example\nuri: https://alter.example\n");
+    expect(isSignInMessageFor(message, ed.accountId, message.split("\n")[2].slice(7), { host: "alter.example", origin: "https://alter.example" })).toBe(true);
     await app.close();
   });
 
@@ -126,10 +129,22 @@ describe("POST /auth/verify", () => {
     const res = await verify(keyList.accountId, kl.nonce, signMessageAsWallet(keyList.key, kl.message));
     expect(res.statusCode).toBe(401);
     expect(res.json().error).toMatch(/ProtobufEncoded key cannot sign in/);
-    const unknown = await nonceFor("0.0.9999999");
-    const res2 = await verify("0.0.9999999", unknown.nonce, signMessageAsWallet(ed.key, unknown.message));
-    expect(res2.statusCode).toBe(401);
-    expect(res2.json().error).toMatch(/not found/);
+    // An account the mirror node does not know gets no nonce, so it never reaches verify.
+    const before = await h.db.db.select().from(schema.authNonces);
+    const unknown = await h.app.inject({ method: "POST", url: "/auth/nonce", payload: { accountId: "0.0.9999999" } });
+    expect(unknown.statusCode).toBe(404);
+    expect(unknown.json().error).toBe("Account 0.0.9999999 was not found on Hedera testnet.");
+    expect(await h.db.db.select().from(schema.authNonces)).toHaveLength(before.length);
+  });
+
+  it("answers 502, not 404, when the mirror node cannot be read for a nonce", async () => {
+    const h2 = await harness([ed], { chain: { accountIdentity: async () => Promise.reject(new Error("socket hang up")) } });
+    try {
+      const res = await h2.app.inject({ method: "POST", url: "/auth/nonce", payload: { accountId: ed.accountId } });
+      expect(res.statusCode).toBe(502);
+    } finally {
+      await h2.close();
+    }
   });
 
   it("accepts only a signature over the exact message issued for the nonce", async () => {
@@ -238,7 +253,7 @@ describe("session cookie", () => {
   });
 
   it("is Secure when asked (production)", async () => {
-    const app = buildApp({ checkDb: h.db.ping, db: h.db.db, sessionSecret: SECRET, secureCookies: true, chain: h.chain.ops });
+    const app = buildApp({ checkDb: h.db.ping, db: h.db.db, sessionSecret: SECRET, secureCookies: true, chain: h.chain.ops, rateLimits: RELAXED });
     const cookie = await app.inject({ method: "POST", url: "/auth/nonce", payload: { accountId: ed.accountId } });
     const { nonce, message } = cookie.json();
     const res = await app.inject({
@@ -257,7 +272,7 @@ describe("session cookie", () => {
   it("is Secure with COOKIE_SECURE=1, and keeps a configured name", async () => {
     process.env.COOKIE_SECURE = "1";
     try {
-      const app = buildApp({ checkDb: h.db.ping, db: h.db.db, sessionSecret: SECRET, chain: h.chain.ops, sessionCookieName: "alter_s" });
+      const app = buildApp({ checkDb: h.db.ping, db: h.db.db, sessionSecret: SECRET, chain: h.chain.ops, rateLimits: RELAXED, sessionCookieName: "alter_s" });
       const cookie = await signIn(app, ed);
       expect(cookie).toMatch(/^alter_s=/);
       expect((await app.inject({ method: "GET", url: "/me", headers: { cookie } })).statusCode).toBe(200);
@@ -270,7 +285,7 @@ describe("session cookie", () => {
   });
 
   it("sign-in answers 503 without SESSION_SECRET", async () => {
-    const app = buildApp({ checkDb: h.db.ping, db: h.db.db, chain: h.chain.ops });
+    const app = buildApp({ checkDb: h.db.ping, db: h.db.db, chain: h.chain.ops, rateLimits: RELAXED });
     expect((await app.inject({ method: "POST", url: "/auth/nonce", payload: { accountId: ed.accountId } })).statusCode).toBe(503);
     await app.close();
   });
