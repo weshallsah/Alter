@@ -1,7 +1,7 @@
 import { encodeAbiParameters, encodeErrorResult, encodeEventTopics, encodeFunctionData } from "viem";
 import { describe, expect, it } from "vitest";
 import { walletAbi } from "./abi.js";
-import { decodeSwapLog, decodeVaultCall, mirrorTxIdToSdk, SWAPPED_TOPIC } from "./vault-history.js";
+import { decodeLimitsLog, decodeSwapLog, decodeVaultCall, mirrorTxIdToSdk, SWAPPED_TOPIC } from "./vault-history.js";
 
 const SAUCE = "0x0000000000000000000000000000000000120f46";
 const AGENT = "0xe7c2ba03432c3a472a6cea669cf8edc2505c468d";
@@ -59,5 +59,17 @@ describe("decodeVaultCall", () => {
   it("keeps an error it cannot decode as raw data", () => {
     const call = decodeVaultCall({ ...base, function_parameters: "0x12345678", error_message: "0xdeadbeef" });
     expect(call).toMatchObject({ fn: "0x12345678", ok: false, error: "0xdeadbeef" });
+  });
+});
+
+describe("decodeLimitsLog", () => {
+  it("reads a LimitsSet event", () => {
+    const topics = encodeEventTopics({ abi: walletAbi, eventName: "LimitsSet" });
+    const data = encodeAbiParameters([{ type: "uint256" }, { type: "uint256" }], [200_000_000n, 1_000_000_000n]);
+    expect(decodeLimitsLog({ timestamp: "1.2", index: 0, topics: topics as string[], data })).toEqual({
+      timestamp: "1.2",
+      perTradeLimit: 200_000_000n,
+      dailyCap: 1_000_000_000n,
+    });
   });
 });

@@ -3,6 +3,7 @@
 import { ActivityPanel } from "@/components/activity-panel";
 import { ErrorNote } from "@/components/bits";
 import { HabitsPanel } from "@/components/habits-panel";
+import { MetricsPanel } from "@/components/metrics-panel";
 import { TeachPanel } from "@/components/teach-panel";
 import { WalletPanel } from "@/components/wallet-panel";
 import { usePoll } from "@/lib/client";
@@ -89,6 +90,8 @@ export function Dashboard() {
           <WalletPanel status={status} />
         </div>
       </div>
+
+      <MetricsPanel />
     </div>
   );
 }

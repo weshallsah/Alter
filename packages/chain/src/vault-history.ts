@@ -133,19 +133,42 @@ async function txAt(timestamp: string): Promise<{ txId: string; scheduled: boole
   return value;
 }
 
-/** Every Swapped log the vault emitted, newest first (all pages; the mirror node filters by topic only inside a time range). */
-export async function getVaultSwapLogs(vault: Address): Promise<VaultSwap[]> {
-  const out: VaultSwap[] = [];
+/** topic0 of AlterVault's LimitsSet(uint256 perTradeLimit, uint256 dailyCap). */
+export const LIMITS_SET_TOPIC = toEventSelector("LimitsSet(uint256,uint256)");
+
+/** A LimitsSet event: the limits in force from `timestamp` on, in tinybar. */
+export interface VaultLimits {
+  timestamp: string;
+  perTradeLimit: bigint;
+  dailyCap: bigint;
+}
+
+/** Decode a LimitsSet log. Null for any other log. */
+export function decodeLimitsLog(log: VaultLog): VaultLimits | null {
+  if (log.topics[0]?.toLowerCase() !== LIMITS_SET_TOPIC) return null;
+  try {
+    const { args } = decodeEventLog({ abi: walletAbi, eventName: "LimitsSet", topics: log.topics as [Hex, ...Hex[]], data: log.data as Hex });
+    return { timestamp: log.timestamp, perTradeLimit: args.perTradeLimit, dailyCap: args.dailyCap };
+  } catch {
+    return null;
+  }
+}
+
+/** Every log the vault has emitted, newest first (all pages; the mirror node filters by topic only inside a time range). */
+export async function getVaultLogs(vault: Address): Promise<VaultLog[]> {
+  const out: VaultLog[] = [];
   let path: string | null = `/api/v1/contracts/${vault}/results/logs?order=desc&limit=100`;
   while (path) {
     const page: { logs: VaultLog[]; links?: { next: string | null } } = await mirrorGet(path, undefined, 2);
-    for (const l of page.logs) {
-      const s = decodeSwapLog(l);
-      if (s) out.push(s);
-    }
+    out.push(...page.logs);
     path = page.links?.next ?? null;
   }
   return out;
+}
+
+/** Every Swapped event the vault emitted, newest first. */
+export async function getVaultSwapLogs(vault: Address): Promise<VaultSwap[]> {
+  return (await getVaultLogs(vault)).map(decodeSwapLog).filter((s): s is VaultSwap => s !== null);
 }
 
 /**

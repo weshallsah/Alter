@@ -298,3 +298,25 @@ export interface ChainHistoryItem {
   swap: { tokenOut: string; symbol: string; hbarIn: number; amountOut: number } | null;
   decision: { id: number; event: "evaluated" | "approved" | "rejected"; cardId: string; cardSentence: string } | null;
 }
+
+/** GET /metrics: the wallet's overall metrics. Counts and amounts only; no profit or return. */
+export interface OverallMetrics {
+  trades: { total: number; byAgent: number; ownerSigned: number };
+  hbarSpent: number;
+  tokens: {
+    tokenId: string;
+    symbol: string;
+    trades: number;
+    hbarSpent: number;
+    acquired: number;
+    averageBuyPriceHbar: number | null;
+    currentPoolPriceHbar: number | null;
+    holding: number;
+    valueAtCurrentPoolPriceHbar: number | null;
+  }[];
+  capByDay: { day: string; agentSpentHbar: number; capHbar: number | null }[];
+  asks: { asked: number; approved: number; rejected: number; pending: number };
+  refusals: { reason: string; count: number }[];
+  firstTradeAt: string | null;
+  since: string | null;
+}

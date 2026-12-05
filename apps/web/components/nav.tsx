@@ -4,6 +4,7 @@ const links = [
   { href: "/#habits", label: "Habits" },
   { href: "/#activity", label: "Activity" },
   { href: "/#wallet", label: "Wallet" },
+  { href: "/#metrics", label: "Metrics" },
 ];
 
 export function Nav() {
