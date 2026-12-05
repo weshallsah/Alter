@@ -207,6 +207,24 @@ pnpm dev:worker
 pnpm dev:web                # http://localhost:3000
 ```
 
+### Demo mode (`ALTER_DEMO`)
+
+The owner account's history in this repo is seeded demo data (see Disclosures). The app shows seeded trades and the saved sample history only in demo mode, and labels them; with demo mode off it shows live data only. So **to run the demo, add this line to `.env` and restart the api and worker:**
+
+```sh
+ALTER_DEMO=1
+```
+
+| | `ALTER_DEMO=1` | unset or `0` |
+|---|---|---|
+| Seeded trades and the sample history | shown, each labelled "Seeded demo data" | left out; Habits says how many were left out |
+| `GET /habits` for the seeded owner account | 1 habit | 0 habits |
+| `POST /habits/arm` for that habit | arms the card | 404 |
+| Dashboard | a "Demo data" badge in the header and a note on the dashboard | no badge |
+| `seed-history`, `demo-seed`, `gate-run`, gate G | run | stop at once with a message giving the line above |
+
+`gate-run` also checks that the running API reports demo mode, so a stack started before the line was added is caught before anything is sent.
+
 ### Setting up Hedera testnet from scratch
 
 1. Create a testnet account at https://portal.hedera.com (ECDSA key) and put it in `.env` as `OWNER_ACCOUNT_ID` / `OWNER_KEY`.
@@ -230,10 +248,10 @@ Hardhat runs in a Linux container (`contracts/docker.sh`) because Hardhat's nati
 | Command | What it does |
 |---|---|
 | `pnpm --filter @alter/scripts market-mover 0.6` | Moves the SAUCE pool price up about 0.6% with one real swap from the market-mover account. Negative moves it down. |
-| `pnpm --filter @alter/scripts seed-history` | **Seeded demo data.** Makes about 20 real testnet swaps for the owner that show one habit (see Disclosures). Takes about 35 minutes. |
-| `pnpm --filter @alter/scripts gate all` | The read-only gates: unit tests, live history read, the three sample accounts through the API. |
-| `pnpm --filter @alter/scripts gate-run` | The whole flow on testnet against the running stack: history, habits, replay, arm, a real swap, a scheduled transaction, a refusal. Sends real transactions. |
-| `pnpm --filter @alter/scripts demo-seed` | Writes a demo Charter and one armed card straight to the database (older demo; the card has no habit). |
+| `pnpm --filter @alter/scripts seed-history` | **Seeded demo data.** Makes about 20 real testnet swaps for the owner that show one habit (see Disclosures). Takes about 35 minutes. Needs `ALTER_DEMO=1`. |
+| `pnpm --filter @alter/scripts gate all` | The read-only gates: unit tests, live history read, the three sample accounts through the API. Gate G needs `ALTER_DEMO=1`. |
+| `pnpm --filter @alter/scripts gate-run` | The whole flow on testnet against the running stack: history, habits, replay, arm, a real swap, a scheduled transaction, a refusal. Sends real transactions. Needs `ALTER_DEMO=1`, in `.env` and in the running API. |
+| `pnpm --filter @alter/scripts demo-seed` | Writes a demo Charter and one armed card straight to the database (older demo; the card has no habit). Needs `ALTER_DEMO=1`. |
 | `pnpm --filter @alter/scripts wallet-smoke` | One real agent swap through the wallet, then an over-limit call that must revert. |
 | `pnpm --filter @alter/scripts schedule-check` | Proves a scheduled `ownerSwap()` runs only after the owner signs. |
 | `pnpm --filter @alter/scripts fund AGENT 20` | Sends test HBAR from the owner to another account in `.env`. |
@@ -260,7 +278,7 @@ Hardhat runs in a Linux container (`contracts/docker.sh`) because Hardhat's nati
 
 ## Configuration
 
-Every variable is listed with a one-line comment in [.env.example](.env.example). `.env` is git-ignored and must never be committed.
+Every variable is listed with a one-line comment in [.env.example](.env.example). `.env` is git-ignored and must never be committed. For the demo, `ALTER_DEMO=1` must be set (see [Demo mode](#demo-mode-alter_demo)).
 
 ## More
 

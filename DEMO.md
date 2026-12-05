@@ -9,6 +9,14 @@ You need two windows side by side: the dashboard (http://localhost:3000) and a t
 
 ## Before you record (not part of the take)
 
+0. Turn on demo mode. The owner's history is seeded demo data, which the app hides unless demo mode is on: without it Habits finds 0 habits, arming fails, and `gate all` (gate G) and `gate-run` stop with a message. Add this line to `.env`:
+
+   ```sh
+   ALTER_DEMO=1
+   ```
+
+   If the stack is already running, restart it so the api and worker read it. The dashboard header then shows a **Demo data** badge; check it is there before you record.
+
 1. Start everything and wait until the header says "Agent running":
 
    ```sh
@@ -78,7 +86,7 @@ Then pause the card in Habits and restore the Charter if you changed it.
 pnpm --filter @alter/scripts gate-run
 ```
 
-It does all of the above against the running stack with real testnet transactions (history, habits, replay, arm, a real swap, a scheduled transaction signed by the owner, a banned-token refusal), prints PASS or FAIL per step with links, restores the Charter and the price, and appends the result to [docs/gate_run.md](docs/gate_run.md).
+It needs `ALTER_DEMO=1` in `.env` and in the running API (step 0), and stops before sending anything if either is missing. It does all of the above against the running stack with real testnet transactions (history, habits, replay, arm, a real swap, a scheduled transaction signed by the owner, a banned-token refusal), prints PASS or FAIL per step with links, restores the Charter and the price, and appends the result to [docs/gate_run.md](docs/gate_run.md).
 
 To look at any other account, read only:
 
@@ -93,4 +101,4 @@ pnpm --filter @alter/chain exec tsx src/history-cli.ts 0.0.2007985 mainnet
 pnpm --filter @alter/scripts seed-history          # 16 dip rounds, 1 HBAR per buy, 4 buys with no drop; about 35 minutes
 ```
 
-Every owner swap it makes carries the memo `alter:seeded-demo-data`. The run that seeded this repo's owner account is listed in [docs/seed_run.md](docs/seed_run.md).
+It needs `ALTER_DEMO=1` (step 0). Every owner swap it makes carries the memo `alter:seeded-demo-data`. The run that seeded this repo's owner account is listed in [docs/seed_run.md](docs/seed_run.md).

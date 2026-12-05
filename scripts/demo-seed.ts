@@ -9,10 +9,15 @@
 // Everything this script writes is synthetic demo configuration, not trading history.
 import { createHash } from "node:crypto";
 import { charterHashInput, renderCard, type CharterInput } from "@alter/core";
+import { demoMode, demoModeOffMessage } from "@alter/chain";
 import { createDb, loadRootEnv, requireDatabaseUrl, schema } from "@alter/db";
 import { desc } from "drizzle-orm";
 
 loadRootEnv();
+if (!demoMode()) {
+  console.error(`demo-seed: ${demoModeOffMessage("Seeding the demo Charter and card")}`);
+  process.exit(1);
+}
 const [pctArg = "0.5", windowArg = "5", sizeArg = "1"] = process.argv.slice(2);
 const sauce = process.env.SAUCE_TOKEN_ID ?? "0.0.1183558";
 

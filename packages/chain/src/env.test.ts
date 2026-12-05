@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { demoMode, hashscanSchedule, hashscanTx, networkName } from "./env.js";
+import { demoMode, hashscanSchedule, hashscanTx, networkName, requireDemoMode } from "./env.js";
 
 const saved = { ...process.env };
 afterEach(() => {
@@ -30,5 +30,12 @@ describe("links and flags from config", () => {
     }
     process.env.ALTER_DEMO = "0";
     expect(demoMode()).toBe(false);
+  });
+
+  it("a demo-only script stops with the line to add when demo mode is off", () => {
+    delete process.env.ALTER_DEMO;
+    expect(() => requireDemoMode("The gate run")).toThrow(/The gate run needs demo mode[\s\S]*ALTER_DEMO=1/);
+    process.env.ALTER_DEMO = "1";
+    expect(() => requireDemoMode("The gate run")).not.toThrow();
   });
 });

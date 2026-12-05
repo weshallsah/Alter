@@ -68,8 +68,8 @@ export function Dashboard() {
 
       {config.data?.demo && (
         <p role="note" className="border-ask/50 bg-ask/10 rounded-md border px-3 py-2 text-sm">
-          <span className="font-medium">Demo mode is on.</span> Seeded demo trades and the saved sample history may appear, and each is
-          labelled. Turn ALTER_DEMO off to see live data only.
+          <span className="font-semibold">Demo data.</span> Demo mode is on (ALTER_DEMO=1): seeded demo trades and the saved sample history
+          may appear, and each is labelled. Turn ALTER_DEMO off to see live data only.
         </p>
       )}
       {config.data?.warnings.map((w) => (

@@ -7,7 +7,7 @@ import { execSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { getHistory, loadRootEnv, mirrorUrl } from "@alter/chain";
+import { demoMode, demoModeOffMessage, getHistory, loadRootEnv, mirrorUrl } from "@alter/chain";
 import { HcsDecisionMessageSchema, extractHabits, habitToCard, replayCard, type PricePoint, type Trade } from "@alter/core";
 
 loadRootEnv();
@@ -130,6 +130,11 @@ const gates: Record<string, () => Promise<void>> = {
 
   /** Phase G, against the running API: tests, the web build, and the three sample jobs of docs/brief.md. */
   async g() {
+    // Sample job 1 reads the seeded owner history, which the API shows only in demo mode.
+    if (!demoMode()) {
+      check("g", "demo mode is on (ALTER_DEMO=1)", false, demoModeOffMessage("Gate G").replace(/\s*\n+\s*/g, " "));
+      return;
+    }
     tests("g", "@alter/api");
     tests("g", "@alter/web");
     try {
