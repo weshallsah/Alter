@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { getToken } from "@alter/chain";
+import { idToAddress, type Address } from "@alter/chain";
 import {
   CardConditionsSchema,
   NetworkSchema,
@@ -11,6 +11,7 @@ import {
   renderCard,
   replayCard,
   sentenceUsesOnlyHabitNumbers,
+  type Call,
   type CardInput,
   type Habit,
   type Network,
@@ -18,16 +19,19 @@ import {
   type Trade,
 } from "@alter/core";
 import { schema } from "@alter/db";
-import { desc, eq, isNotNull } from "drizzle-orm";
+import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import { HttpError, requireDb, type AppDeps, type HistoryResult } from "../deps.js";
+import { chainOf } from "../chain.js";
+import { HttpError, requireAccount, requireDb, type AppDeps, type HistoryResult } from "../deps.js";
+import { charterAllowToken, latestCharter, requireVault, setTokenAllowedCall } from "../vaults.js";
+import { armCard } from "./cards.js";
 
 const { cards } = schema;
 
 const AccountIdSchema = z.string().regex(/^0\.0\.\d+$/, "expected a Hedera account ID like 0.0.1234");
 const QuerySchema = z.object({
-  account: AccountIdSchema.optional(),
+  account: AccountIdSchema,
   network: NetworkSchema.default("testnet"),
   /** "1" reads the history again, skipping the one-minute cache. */
   refresh: z.enum(["0", "1"]).default("0"),
@@ -47,7 +51,6 @@ const ArmBodySchema = z.object({
 const RejectBodySchema = z.object({ token: z.string() });
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
-const eqId = (id: string) => eq(cards.id, id);
 const explorerTx = (network: Network, txId: string) => `https://hashscan.io/${network}/transaction/${txId}`;
 
 // History reads cost many mirror-node calls; the same account is not re-read within a minute.
@@ -114,11 +117,11 @@ export async function analyse(history: HistoryResult, network: Network, symbolOf
 }
 
 export const habitRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
-  const ownerId = () => process.env.OWNER_ACCOUNT_ID;
+  const chain = chainOf(deps);
   const lookUp =
     deps.tokenSymbol ??
     ((tokenId: string, network: Network) =>
-      network === "testnet" ? getToken(tokenId).then((t) => t.symbol) : Promise.resolve(tokenId));
+      network === "testnet" ? chain.getToken(tokenId).then((t) => t.symbol) : Promise.resolve(tokenId));
   // A token's symbol is set by whoever created the token, so only a short plain one is shown; otherwise the ID.
   const symbolOf = (network: Network) => (tokenId: string) =>
     lookUp(tokenId, network)
@@ -164,14 +167,13 @@ export const habitRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
   /**
    * Habits found in an account's SaucerSwap history, each with its evidence
    * trades, a draft card and the replay of that card over the same period.
-   * Any account on testnet or mainnet can be read; only the owner's own
-   * testnet habits can be armed.
+   * Any account on testnet or mainnet can be read; only the signed-in
+   * account's own testnet habits can be armed.
    */
   app.get("/habits", async (req) => {
     const q = QuerySchema.parse(req.query);
-    const account = q.account ?? ownerId();
-    if (!account) throw new HttpError(400, "Give an account ID, or set OWNER_ACCOUNT_ID in .env.");
-    const isOwner = q.network === "testnet" && account === ownerId();
+    const account = q.account;
+    const isOwner = q.network === "testnet" && account === req.account;
 
     const history = await readHistory(account, q.network, q.refresh === "1");
     const found = await Promise.all((await analyse(history, q.network, symbolOf(q.network))).map(word));
@@ -179,7 +181,11 @@ export const habitRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     // What the owner already decided about each token's habit.
     const decided = new Map<string, { id: string; status: string; evidenceHash: string | null; sentence: string }>();
     if (isOwner && deps.db) {
-      const rows = await deps.db.select().from(cards).where(isNotNull(cards.habit)).orderBy(desc(cards.updatedAt));
+      const rows = await deps.db
+        .select()
+        .from(cards)
+        .where(and(eq(cards.ownerAccountId, account), isNotNull(cards.habit)))
+        .orderBy(desc(cards.updatedAt));
       for (const row of rows) {
         const token = row.action.tokenOut;
         if (!decided.has(token)) {
@@ -208,47 +214,59 @@ export const habitRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     };
   });
 
-  /** Find the owner's habit for a token again, on the server. The client never supplies the habit itself. */
-  async function ownerHabit(token: string): Promise<FoundHabit> {
-    const account = ownerId();
-    if (!account) throw new HttpError(503, "OWNER_ACCOUNT_ID is not set in .env.");
+  /** Find the signed-in account's habit for a token again, on the server. The client never supplies the habit itself. */
+  async function ownerHabit(account: string, token: string): Promise<FoundHabit> {
     const history = await readHistory(account, "testnet");
     const found = (await analyse(history, "testnet", symbolOf("testnet"))).find((f) => f.habit.token === token);
-    if (!found) throw new HttpError(404, "No habit for that token in the owner's history.");
+    if (!found) throw new HttpError(404, "No habit for that token in your history.");
     return found;
   }
 
-  async function saveDecision(found: FoundHabit, status: "armed" | "rejected", card: CardInput) {
-    const db = requireDb(deps);
+  async function saveDecision(account: string, found: FoundHabit, status: "armed" | "rejected" | "pending_allow", card: CardInput) {
     const values = {
+      ownerAccountId: account,
       sourceText: found.sentence,
       conditions: card.conditions,
       action: card.action,
-      status,
+      status: status === "armed" ? ("draft" as const) : status,
       habit: found.habit,
       evidenceHash: found.evidenceHash,
       seeded: found.seeded,
       updatedAt: new Date(),
     };
-    return db.transaction(async (tx) => {
-      // One card per habit token: an earlier armed one is paused, never left running beside the new one.
-      const earlier = (await tx.select().from(cards).where(isNotNull(cards.habit))).filter(
-        (c) => c.action.tokenOut === found.habit.token && c.status === "armed",
-      );
-      for (const c of earlier) {
-        await tx.update(cards).set({ status: "paused", updatedAt: new Date() }).where(eqId(c.id));
-      }
+    return requireDb(deps).transaction(async (tx) => {
       const [row] = await tx.insert(cards).values(values).returning();
-      return row!;
+      if (status === "rejected") {
+        // Rejecting a habit stops any armed card for its token.
+        await tx
+          .update(cards)
+          .set({ status: "paused", updatedAt: new Date() })
+          .where(and(eq(cards.ownerAccountId, account), eq(cards.status, "armed"), sql`${cards.action}->>'tokenOut' = ${found.habit.token}`));
+      }
+      if (status !== "armed") return row!;
+      // One card per habit token: an earlier armed one is paused, never left running beside the new one.
+      const armed = await armCard(tx, row!);
+      await charterAllowToken(tx, account, found.habit.token);
+      return armed;
     });
   }
 
-  /** Arm the card drafted from a habit. `edit` carries the numbers the owner changed. */
+  /**
+   * Arm the card drafted from a habit. `edit` carries the numbers the owner changed.
+   * When the vault does not allow the token yet, the card waits as pending_allow and
+   * `calls` holds the setTokenAllowed the browser must sign (then POST /cards/:id/confirm).
+   */
   app.post("/habits/arm", async (req, reply) => {
+    const account = requireAccount(deps, req);
     const { token, edit, evidenceHash } = ArmBodySchema.parse(req.body);
-    const found = await ownerHabit(token);
+    const db = requireDb(deps);
+    const vault = await requireVault(db, account);
+    const found = await ownerHabit(account, token);
     if (evidenceHash !== found.evidenceHash) {
       throw new HttpError(409, "Your trade history has changed since this habit was shown. Refresh and look at it again before arming.");
+    }
+    if ((await latestCharter(db, account))?.bannedTokens.includes(token)) {
+      throw new HttpError(409, "Your Charter bans this token. Take it off the banned list first.");
     }
     const { sizeAmount, ...conditions } = edit ?? {};
     const card: CardInput = {
@@ -256,15 +274,18 @@ export const habitRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
       conditions: CardConditionsSchema.parse({ ...found.draft.conditions, ...conditions }),
       action: { tokenOut: found.habit.token, sizeAmount: sizeAmount ?? found.draft.action.sizeAmount },
     };
-    const row = await saveDecision(found, "armed", card);
-    return reply.status(201).send({ card: { ...row, sentence: renderCard(row, found.tokenSymbol) } });
+    const allowed = await chain.isTokenAllowed(vault.address as Address, idToAddress(token));
+    const calls: Call[] = allowed ? [] : [setTokenAllowedCall(vault, { tokenId: token, symbol: found.tokenSymbol }, true)];
+    const row = await saveDecision(account, found, allowed ? "armed" : "pending_allow", card);
+    return reply.status(201).send({ card: { ...row, sentence: renderCard(row, found.tokenSymbol) }, calls });
   });
 
   /** Turn a habit down. It is stored so the dashboard shows it as rejected. */
   app.post("/habits/reject", async (req, reply) => {
+    const account = requireAccount(deps, req);
     const { token } = RejectBodySchema.parse(req.body);
-    const found = await ownerHabit(token);
-    const row = await saveDecision(found, "rejected", found.draft);
+    const found = await ownerHabit(account, token);
+    const row = await saveDecision(account, found, "rejected", found.draft);
     return reply.status(201).send({ card: { id: row.id, status: row.status } });
   });
 };
