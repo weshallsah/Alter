@@ -192,6 +192,29 @@ describe("worker tick with per-user vaults", () => {
     expect(decisionMsgs).toHaveLength(2);
   });
 
+  it("closes an ask at once when its schedule cannot be created", async () => {
+    await addVault(B);
+    await addCharter(B.owner, 0.5);
+    const cardB = await addCard(B.owner);
+    await seedRise();
+    const { ops, calls } = fakeChain(new Map([[B.vault, wallet(B.vault)]]));
+    ops.createOwnerSwapSchedule = async () => {
+      throw new Error("INSUFFICIENT_PAYER_BALANCE");
+    };
+
+    await tick(deps(ops));
+
+    const [approval] = await db.db.select().from(schema.approvals);
+    expect(approval).toMatchObject({ ownerAccountId: B.owner, scheduleId: null, status: "rejected" });
+    expect(approval.note).toMatch(/could not be created/);
+    expect(approval.decidedAt).not.toBeNull();
+    expect(calls.deleted).toEqual([]);
+    await tick(deps(ops)); // owner answers are logged at the start of the next tick
+    expect(calls.deleted).toEqual([]);
+    const rejected = calls.hcs.filter((m) => m.type === "decision" && m.cardId === cardB.id && m.event === "rejected");
+    expect(rejected).toHaveLength(1);
+  });
+
   it("uses each vault's own balance and spend for its cards", async () => {
     const C = { owner: "0.0.3003", vault: "0x00000000000000000000000000000000000c0003" as Address };
     for (const o of [A, B, C]) {

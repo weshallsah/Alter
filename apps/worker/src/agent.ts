@@ -298,11 +298,14 @@ async function runCard(
       createdAt: now,
     });
     if (decision.verdict === "ask") {
+      // No schedule means nothing the owner could sign, so the ask is closed at once instead of waiting forever.
+      const unsignable = !acted.scheduleId;
       await tx.insert(approvals).values({
         ownerAccountId: ctx.ownerId,
         intentId: intent.id,
         scheduleId: acted.scheduleId ?? null,
         minAmountOut: minOut.toString(),
+        ...(unsignable ? { status: "rejected" as const, note: `${SCHEDULE_GONE_NOTE} (it could not be created)`, decidedAt: now } : {}),
       });
     }
   });
@@ -417,7 +420,7 @@ async function logOwnerAnswers(deps: AgentDeps): Promise<void> {
     });
     const how = approval.scheduleId
       ? "by signing the transaction the agent had scheduled"
-      : "and the backend sent the trade with the owner's key (demo shortcut)";
+      : "and the backend sent the trade with the owner's key (old demo shortcut)";
     const explanation = approved
       ? approval.txStatus === "SUCCESS"
         ? `The owner approved this above-limit trade ${how}. Result: SUCCESS.`
