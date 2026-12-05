@@ -1,15 +1,16 @@
-import { durationWords } from "../../../lib/habits";
-import type { Call, CardRow, CompileResult } from "../../../lib/types";
+import type { Call, CardRow, CompileResult, FoundHabit, Network } from "../../../lib/types";
 
 export type CompiledCard = Extract<CompileResult, { status: "ok" }>;
 
-/** Something an answer cites. The model writes [[ref]]; the chip links to `url`. */
+/** Something an answer cites. The model writes [[ref]]; its facts open right under the answer, never a link. */
 export interface Source {
   ref: string;
   kind: "card" | "decision" | "charter" | "vault" | "replay";
   id: string;
-  url: string | null;
   label: string;
+  facts?: { label: string; value: string }[];
+  /** A transaction shown as copyable text. */
+  txId?: string | null;
 }
 
 /** A prepared change: `calls` are signed in the wallet, `action` is a plain api request, `confirm` follows the signatures. */
@@ -21,8 +22,82 @@ export interface Command {
   confirm?: { path: string; body: Record<string, unknown> };
 }
 
+/** A card waiting for its token to be allowed: the calls to sign, kept so a reopened tray resumes there. */
+export interface PendingArm {
+  cardId: string;
+  calls: Call[];
+}
+
+/** The number changes the owner made to a habit before arming it. */
+export interface HabitEdit {
+  priceChangePct: number;
+  sizeAmount: number;
+  minMinutesSinceLastTrade: number;
+}
+
+export type SetupReason = "deposit" | "limits" | "token" | "charter" | "vault";
+
+/** What the server sends to open a block (the `block` tool event). */
+export type BlockPayload =
+  | { kind: "make_card"; prefill: Omit<CompiledCard, "status"> | null; questions: string[] }
+  | { kind: "habits"; account: string; network: Network; own: boolean; tradeCount: number; habits: FoundHabit[] }
+  | { kind: "funds"; direction: "deposit" | "withdraw"; amountHbar: number | null }
+  | { kind: "vault_setup"; reason: SetupReason; amountHbar: number | null; perTradeHbar: number | null; dailyCapHbar: number | null }
+  | { kind: "approvals" }
+  | { kind: "charter" }
+  | { kind: "vault" }
+  | { kind: "suggestions"; items: string[] };
+
+/** What sits under an answer. Each block keeps what the owner did in it, so a reload shows it the same. */
 export type Block =
-  { type: "card"; id: string; result: CompiledCard; armed?: { cardId: string; txIds: string[] } } | { type: "command"; id: string; command: Command; done?: { txIds: string[] } };
+  | { type: "command"; id: string; command: Command; done?: { txIds: string[] } }
+  | {
+      type: "make_card";
+      id: string;
+      prefill: Omit<CompiledCard, "status"> | null;
+      questions: string[];
+      /** `key` is the exact request it was armed from, so the form still shows it armed after a reload. */
+      armed?: { cardId: string; key?: string };
+      pending?: Record<string, PendingArm>;
+    }
+  | {
+      type: "habits";
+      id: string;
+      account: string;
+      network: Network;
+      own: boolean;
+      tradeCount: number;
+      habits: FoundHabit[];
+      /** Keyed by evidence hash. */
+      edits?: Record<string, HabitEdit>;
+      armed?: Record<string, string>;
+      pending?: Record<string, PendingArm>;
+      rejected?: string[];
+    }
+  | { type: "funds"; id: string; direction: "deposit" | "withdraw"; amount: number | null; done?: { txIds: string[]; amount: string } }
+  | { type: "vault_setup"; id: string; reason: SetupReason; amount: number | null; perTrade: number | null; daily: number | null; done?: { txIds: string[]; amount: string } }
+  | { type: "approvals"; id: string }
+  | { type: "charter"; id: string }
+  | { type: "vault"; id: string }
+  | { type: "suggestions"; id: string; items: string[]; picked?: string };
+
+/** The block a `block` event opens. */
+export function blockFromPayload(p: BlockPayload, id: string): Block {
+  switch (p.kind) {
+    case "make_card":
+      return { type: "make_card", id, prefill: p.prefill, questions: p.questions ?? [] };
+    case "habits":
+      return { type: "habits", id, account: p.account, network: p.network, own: p.own, tradeCount: p.tradeCount, habits: p.habits };
+    case "funds":
+      return { type: "funds", id, direction: p.direction, amount: p.amountHbar };
+    case "vault_setup":
+      return { type: "vault_setup", id, reason: p.reason, amount: p.amountHbar, perTrade: p.perTradeHbar, daily: p.dailyCapHbar };
+    case "suggestions":
+      return { type: "suggestions", id, items: p.items.slice(0, 4) };
+    default:
+      return { type: p.kind, id };
+  }
+}
 
 export interface ChatMessage {
   id: string;
@@ -39,6 +114,7 @@ export type ChatEvent =
   | { event: "text"; data: { delta: string } }
   | { event: "tool"; data: { name: "step"; payload: { tool: string; label: string } } }
   | { event: "tool"; data: { name: "card_preview"; payload: CompileResult } }
+  | { event: "tool"; data: { name: "block"; payload: BlockPayload } }
   | { event: "tool"; data: { name: "answer_sources"; payload: Source[] } }
   | { event: "tool"; data: { name: "command"; payload: Command } }
   | { event: "done"; data: { stopReason?: string } }
@@ -79,11 +155,7 @@ export function toWire(messages: ChatMessage[]): { role: "user" | "assistant"; c
       out.push({ role: "user", content: m.text.slice(0, 8000) });
       continue;
     }
-    const notes = m.blocks.map((b) =>
-      b.type === "card"
-        ? `(Showed a draft card: ${b.result.sentence}${b.armed ? " The owner armed it." : " Not armed yet."})`
-        : `(Prepared for the owner to review: ${b.command.summary}.${b.done ? " The owner signed it." : " Not signed yet."})`,
-    );
+    const notes = m.blocks.map(blockNote);
     const content = [
       m.text
         .replace(REF, "")
@@ -96,6 +168,33 @@ export function toWire(messages: ChatMessage[]): { role: "user" | "assistant"; c
     if (content) out.push({ role: "assistant", content: content.slice(0, 8000) });
   }
   return out;
+}
+
+/** A block in words, for the model's history: what was shown and what the owner did in it. */
+export function blockNote(b: Block): string {
+  switch (b.type) {
+    case "command":
+      return `(Prepared for the owner to review: ${b.command.summary}.${b.done ? " The owner signed it." : " Not signed yet."})`;
+    case "make_card":
+      return `(Showed the card form${b.prefill ? `: ${b.prefill.sentence}` : " with default numbers"}.${b.armed ? " The owner armed it." : " Not armed yet."})`;
+    case "habits": {
+      const whose = b.own ? "the owner's" : `${b.account}'s`;
+      const armed = Object.keys(b.armed ?? {}).length;
+      return `(Showed ${b.habits.length} habit${b.habits.length === 1 ? "" : "s"} found in ${whose} trades${b.habits.length ? `: ${b.habits.map((h) => h.sentence).join(" ")}` : "."}${armed ? ` The owner armed ${armed}.` : ""})`;
+    }
+    case "funds":
+      return `(Showed a ${b.direction} block${b.amount ? ` for ${b.amount} HBAR` : ""}.${b.done ? ` The owner signed a ${b.direction} of ${b.done.amount} HBAR.` : ""})`;
+    case "vault_setup":
+      return `(Showed the vault setup${b.amount ? `, then a deposit of ${b.amount} HBAR` : ""}.${b.done ? " The owner set the vault up." : " Not set up yet."})`;
+    case "approvals":
+      return "(Showed what waits for the owner's signature.)";
+    case "charter":
+      return "(Showed the Charter, each part editable.)";
+    case "vault":
+      return "(Showed the vault.)";
+    case "suggestions":
+      return `(Offered: ${b.items.join(" · ")}.${b.picked ? ` The owner picked "${b.picked}".` : ""})`;
+  }
 }
 
 export type Inline = { t: "text"; v: string } | { t: "bold"; v: string } | { t: "ref"; ref: string };
@@ -201,21 +300,19 @@ export function starterPrompts(cards: Pick<CardRow, "status" | "tokenSymbol">[])
 
 export { describeCall } from "../../../lib/describe-call";
 
-/** The card's numbers as label/value pairs, the same words the Habits place uses. */
-export function cardFigures(card: CompiledCard["card"]): { label: string; value: string }[] {
-  const c = card.conditions;
-  const move = c.priceChangePct < 0 ? "Drop" : "Rise";
-  const figures = [
-    { label: move, value: `${Math.abs(c.priceChangePct)}%` },
-    { label: "Within", value: durationWords(c.windowMin) },
-    { label: "Buy", value: `${card.action.sizeAmount} HBAR` },
-    { label: "Then wait", value: durationWords(c.minMinutesSinceLastTrade) },
-  ];
-  if (c.maxExposurePct < 100) figures.push({ label: "Stop at", value: `${c.maxExposurePct}% of vault` });
-  return figures;
-}
-
 export const historyKey = (accountId: string) => `alter.chat.v1.${accountId}`;
+
+/** An older saved block: the draft card preview became the make-card form. */
+type LegacyCard = { type: "card"; id: string; result: CompiledCard; armed?: { cardId: string } };
+
+function migrateBlock(b: Block | LegacyCard): Block | null {
+  if (!b || typeof b !== "object" || typeof (b as { type?: unknown }).type !== "string") return null;
+  if (b.type === "card") {
+    const { status: _s, ...prefill } = b.result;
+    return { type: "make_card", id: b.id, prefill, questions: [], ...(b.armed ? { armed: { cardId: b.armed.cardId } } : {}) };
+  }
+  return b;
+}
 
 /** Messages saved on this device; a stream cut off by a reload comes back as stopped. */
 export function loadHistory(raw: string | null): ChatMessage[] {
@@ -225,7 +322,13 @@ export function loadHistory(raw: string | null): ChatMessage[] {
     if (!Array.isArray(parsed)) return [];
     return parsed
       .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.text === "string")
-      .map((m) => ({ ...m, blocks: m.blocks ?? [], sources: m.sources ?? {}, step: undefined, status: m.status === "streaming" ? "stopped" : m.status }));
+      .map((m) => ({
+        ...m,
+        blocks: ((m.blocks ?? []) as (Block | LegacyCard)[]).map(migrateBlock).filter((b): b is Block => b !== null),
+        sources: m.sources ?? {},
+        step: undefined,
+        status: m.status === "streaming" ? "stopped" : m.status,
+      }));
   } catch {
     return [];
   }

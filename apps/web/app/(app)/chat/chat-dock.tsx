@@ -109,8 +109,7 @@ function Dock({ accountId, open, setOpen }: { accountId: string; open: boolean; 
   }, [open, phone, close]);
 
   const send = (text: string) => void chat.send(text);
-  const edit = (text: string) => composer.current?.fill(text);
-  const conversation = <Conversation chat={chat} prompts={prompts} onSend={send} onEdit={edit} />;
+  const conversation = <Conversation chat={chat} prompts={prompts} onSend={send} />;
 
   return (
     <>

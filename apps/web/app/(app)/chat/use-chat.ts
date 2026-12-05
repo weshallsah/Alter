@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorMessage } from "@/lib/client";
 import { createSseParser, historyKey, loadHistory, newId, saveHistory, toWire, type Block, type ChatEvent, type ChatMessage } from "./chat-lib";
+import { reduceEvent } from "./chat-events";
 
 export type Readiness = "checking" | "ready" | "no-key" | "unreachable";
 
@@ -61,23 +62,8 @@ export function useChat(accountId: string | null) {
 
   const apply = useCallback(
     (id: string, e: ChatEvent) => {
-      if (e.event === "text") patch(id, (m) => ({ ...m, text: m.text + e.data.delta, step: undefined }));
-      else if (e.event === "tool") {
-        const d = e.data;
-        if (d.name === "step") patch(id, (m) => ({ ...m, step: d.payload.label }));
-        else if (d.name === "answer_sources") patch(id, (m) => ({ ...m, sources: { ...m.sources, ...Object.fromEntries(d.payload.map((s) => [s.ref, s])) } }));
-        else if (d.name === "card_preview" && d.payload.status === "ok") {
-          const result = d.payload;
-          patch(id, (m) => ({ ...m, step: undefined, blocks: [...m.blocks, { type: "card", id: newId(), result }] }));
-        } else if (d.name === "command") {
-          const command = d.payload;
-          patch(id, (m) => ({ ...m, step: undefined, blocks: [...m.blocks, { type: "command", id: newId(), command }] }));
-        }
-      } else if (e.event === "done") patch(id, (m) => ({ ...m, status: "done", step: undefined }));
-      else if (e.event === "error") {
-        setError(e.data.error);
-        patch(id, (m) => ({ ...m, status: "error", step: undefined }));
-      }
+      if (e.event === "error") setError(e.data.error);
+      patch(id, (m) => reduceEvent(m, e, newId));
     },
     [patch],
   );
