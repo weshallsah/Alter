@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPollGate } from "./poll-gate";
 
 export const POLL_MS = 3000;
 
@@ -42,28 +43,32 @@ export interface Poll<T> {
 export function usePoll<T>(path: string, intervalMs: number = POLL_MS): Poll<T> {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const alive = useRef(true);
+  const gate = useRef(createPollGate()).current;
 
-  const load = useCallback(async () => {
-    try {
-      const next = await api<T>(path);
-      if (!alive.current) return;
-      setData(next);
-      setError(null);
-    } catch (err) {
-      if (alive.current) setError(err instanceof Error ? err.message : "Could not load.");
-    }
-  }, [path]);
+  const load = useCallback(
+    async (tick = false) => {
+      const ticket = gate.start(tick);
+      if (ticket === null) return;
+      try {
+        const next = await api<T>(path);
+        if (!gate.finish(ticket)) return;
+        setData(next);
+        setError(null);
+      } catch (err) {
+        if (gate.finish(ticket)) setError(err instanceof Error ? err.message : "Could not load.");
+      }
+    },
+    [path, gate],
+  );
 
   useEffect(() => {
-    alive.current = true;
     void load();
-    const timer = setInterval(() => void load(), intervalMs);
+    const timer = setInterval(() => void load(true), intervalMs);
     return () => {
-      alive.current = false;
+      gate.reset();
       clearInterval(timer);
     };
-  }, [load, intervalMs]);
+  }, [load, intervalMs, gate]);
 
   return { data, error, refresh: () => void load() };
 }

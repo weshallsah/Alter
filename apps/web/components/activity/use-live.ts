@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/client";
+import { createPollGate } from "@/lib/poll-gate";
 
 export interface Live<T> {
   data: T | null;
@@ -15,24 +16,33 @@ export function useLive<T>(path: string, ms: number, enabled = true): Live<T> {
   const [state, setState] = useState<Live<T>>({ data: null, error: null, path: null });
   const current = useRef(path);
   current.current = path;
+  const gate = useRef(createPollGate()).current;
 
-  const load = useCallback(async () => {
-    try {
-      const data = await api<T>(path);
-      if (current.current === path) setState({ data, error: null, path });
-    } catch (err) {
-      if (current.current === path) setState((s) => ({ ...s, error: err instanceof Error ? err.message : "Could not load." }));
-    }
-  }, [path]);
+  const load = useCallback(
+    async (tick = false) => {
+      const ticket = gate.start(tick);
+      if (ticket === null) return;
+      try {
+        const data = await api<T>(path);
+        if (gate.finish(ticket) && current.current === path) setState({ data, error: null, path });
+      } catch (err) {
+        if (gate.finish(ticket) && current.current === path) setState((s) => ({ ...s, error: err instanceof Error ? err.message : "Could not load." }));
+      }
+    },
+    [path, gate],
+  );
 
   useEffect(() => {
     if (!enabled) return;
     void load();
     const timer = setInterval(() => {
-      if (document.visibilityState === "visible") void load();
+      if (document.visibilityState === "visible") void load(true);
     }, ms);
-    return () => clearInterval(timer);
-  }, [load, ms, enabled]);
+    return () => {
+      gate.reset();
+      clearInterval(timer);
+    };
+  }, [load, ms, enabled, gate]);
 
   return state;
 }
