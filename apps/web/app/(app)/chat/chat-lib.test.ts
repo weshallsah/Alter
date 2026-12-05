@@ -115,8 +115,8 @@ describe("loadHistory", () => {
 });
 
 describe("citations in the sentence", () => {
-  const decision: Source = { ref: "decision:41", kind: "decision", id: "41", url: null, label: "Refused · 4 Dec 14:02" };
-  const charter: Source = { ref: "charter:v3", kind: "charter", id: "3", url: "/charter", label: "Charter v3" };
+  const decision: Source = { ref: "decision:41", kind: "decision", id: "41", label: "Refused · 4 Dec 14:02", facts: [], txId: "0.0.5@1.2" };
+  const charter: Source = { ref: "charter:v3", kind: "charter", id: "3", label: "Charter v3", facts: [{ label: "Per trade", value: "2 HBAR" }], txId: null };
 
   it("reads a decision as its time and the Charter as yours", () => {
     expect(refPhrase(decision)).toEqual({ lead: "on ", link: "4 Dec at 14:02" });

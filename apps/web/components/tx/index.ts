@@ -4,3 +4,4 @@ export { fireConfetti, CONFETTI_COLORS } from "./confetti";
 export { SCHEDULE_SIGN_USD, summarize, feeHbar, type TxSummary } from "./summary";
 export { useStalled, WALLET_PATIENCE_MS } from "./stall";
 export { useTxMachine, type TxPhase, type TxMachine } from "./machine";
+export { CopyId, InlineIds, useInlineIds } from "./inline-ids";

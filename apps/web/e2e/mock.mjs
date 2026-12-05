@@ -118,7 +118,13 @@ export async function mock(page, state, base) {
     if (p === "/chat" && m === "GET") return json({ ready: state.chatReady });
     if (!state.signed) return json({ error: "not signed in" }, 401);
 
-    if (p === "/wallet") return json({ wallet: state.wallet });
+    if (p === "/wallet") return state.noVault ? json({ error: "You have no vault yet." }, 409) : json({ wallet: state.wallet });
+    if (p === "/vault" && m === "POST") {
+      await sleep(state.saveDelay);
+      state.noVault = false;
+      state.wallet = { ...state.wallet, perTradeLimit: body?.perTradeLimit ?? 2, dailyCap: body?.dailyCap ?? 6, balanceHbar: 0, tokens: [], spentToday: 0, remainingToday: body?.dailyCap ?? 6 };
+      return json({ vault: F.me.vault, deployTx: F.me.vault.deployTx }, 201);
+    }
     if (p === "/wallet/refresh") {
       await sleep(state.saveDelay);
       return json({ ok: true });

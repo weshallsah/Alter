@@ -1,6 +1,6 @@
 import { CARD_MIN_SIZE_HBAR, CARD_MIN_WAIT_MIN, CardInputSchema } from "@alter/core";
 import { describe, expect, it } from "vitest";
-import { MADE_MAX_EXPOSURE_PCT, MAKE_CARD_DEFAULTS, madeTokenSymbol, parseMakeCard, SAUCE_TOKEN_ID } from "./make-card";
+import { formFromDraft, MADE_MAX_EXPOSURE_PCT, MAKE_CARD_DEFAULTS, madeTokenSymbol, parseMakeCard, SAUCE_TOKEN_ID } from "./make-card";
 
 const form = (patch: Partial<typeof MAKE_CARD_DEFAULTS>) => ({ ...MAKE_CARD_DEFAULTS, ...patch });
 const errorOf = (patch: Partial<typeof MAKE_CARD_DEFAULTS>) => {
@@ -37,5 +37,20 @@ describe("make your own card", () => {
     expect(errorOf({ wait: "2" })).toBe(`A card must wait at least ${CARD_MIN_WAIT_MIN} minutes between trades.`);
     expect(errorOf({ wait: "5.5" })).toBe(`The wait must be whole minutes, like ${CARD_MIN_WAIT_MIN}.`);
     expect(errorOf({ size: String(CARD_MIN_SIZE_HBAR), wait: String(CARD_MIN_WAIT_MIN), window: "1440" })).toBeNull();
+  });
+
+  it("opens a card taught in words with its own numbers, a rise and its exposure kept", () => {
+    const drop = { conditions: { priceChangePct: -8, windowMin: 1440, minMinutesSinceLastTrade: 5040, maxExposurePct: 50 }, action: { tokenOut: SAUCE_TOKEN_ID, sizeAmount: 2 } };
+    expect(formFromDraft(drop)).toEqual({ token: SAUCE_TOKEN_ID, drop: "8", window: "1440", size: "2", wait: "5040" });
+    const back = parseMakeCard(formFromDraft(drop));
+    expect(back.ok && back.draft.conditions).toEqual(drop.conditions);
+
+    const rise = { conditions: { priceChangePct: 3, windowMin: 60, minMinutesSinceLastTrade: 30, maxExposurePct: 40 }, action: { tokenOut: SAUCE_TOKEN_ID, sizeAmount: 1 } };
+    const form = formFromDraft(rise);
+    expect(form).toMatchObject({ rise: true, exposure: 40, drop: "3" });
+    const r = parseMakeCard(form);
+    expect(r.ok && r.draft.conditions).toEqual(rise.conditions);
+    expect(r.ok && r.sentence).toMatch(/rises 3%/);
+    expect(parseMakeCard({ ...form, drop: "0" })).toEqual({ ok: false, error: "The rise must be a percent above 0, like 0.5." });
   });
 });
