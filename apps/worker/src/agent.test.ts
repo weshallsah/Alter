@@ -245,6 +245,38 @@ describe("worker tick with per-user vaults", () => {
     expect(calls.swaps.map((s) => s.wallet)).toEqual([A.vault]);
   });
 
+  it("backs off a card refused again and again, per card and vault, not for everyone", async () => {
+    await addVault(A);
+    await addVault(B);
+    await addCharter(A.owner, 2);
+    await addCharter(B.owner, 2);
+    const cardA = await addCard(A.owner);
+    const cardB = await addCard(B.owner);
+    await seedRise();
+    // Card A was refused for the daily cap three times in a row, five minutes ago: it waits 2 x 2^3 = 16 minutes.
+    const past = new Date(Date.now() - 5 * 60_000);
+    for (let n = 0; n < 3; n++) {
+      const [intent] = await db.db
+        .insert(schema.intents)
+        .values({ cardId: cardA.id, tokenIn: "HBAR", tokenOut: SAUCE, amountIn: 1, expectedSlippageBps: 1, hash: `past-${n}`, reason: "r", createdAt: past })
+        .returning();
+      await db.db
+        .insert(schema.decisions)
+        .values({ intentId: intent!.id, verdict: "refuse", failedCheck: "daily_cap", checks: [], charterHash: "h", explanation: "e", createdAt: past });
+    }
+    const { ops, calls } = fakeChain(new Map([[A.vault, wallet(A.vault)], [B.vault, wallet(B.vault)]]));
+
+    await tick(deps(ops));
+
+    const rows = await db.db
+      .select({ cardId: schema.intents.cardId, verdict: schema.decisions.verdict })
+      .from(schema.decisions)
+      .innerJoin(schema.intents, eq(schema.decisions.intentId, schema.intents.id));
+    expect(rows.filter((r) => r.cardId === cardA.id)).toHaveLength(3);
+    expect(rows.filter((r) => r.cardId === cardB.id)).toEqual([{ cardId: cardB.id, verdict: "allow" }]);
+    expect(calls.swaps).toEqual([{ wallet: B.vault, amountIn: 100_000_000n }]);
+  });
+
   it("keeps going when one owner's vault read fails", async () => {
     await addVault(A);
     await addVault(B);
