@@ -12,6 +12,7 @@ import { useGasPrice, usdText, useUsdRate } from "@/lib/usd";
 import { hbarText, txUrl } from "@/lib/vault-calls";
 import { fireConfetti } from "./confetti";
 import { feeHbar, summarize } from "./summary";
+import { CopyId, useInlineIds } from "./inline-ids";
 import "./tx.css";
 
 const springIn = { type: "spring", duration: 0.35, bounce: 0 } as const;
@@ -43,6 +44,8 @@ function UsdLine({ hbar, usd }: { hbar?: number; usd?: number }) {
 }
 
 export function HashScanLink({ txId, label = "View on HashScan" }: { txId: string; label?: string }) {
+  const inline = useInlineIds();
+  if (inline) return <CopyId id={txId} className="text-[var(--tx-sub)]" />;
   return (
     <a href={txUrl(txId)} target="_blank" rel="noreferrer" className="tx-link">
       {label}
