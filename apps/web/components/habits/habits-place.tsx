@@ -8,6 +8,7 @@ import { ArmTray, type PendingArm } from "@/components/arm/arm-tray";
 import { armRequest } from "@/components/arm/model";
 import { TokenMark } from "@/components/dashboard/rows";
 import { Tile, TileHead } from "@/components/dashboard/tile";
+import { Illustration } from "@/components/illustration";
 import { CardsTile } from "@/components/dashboard/your-cards";
 import { PlaceState } from "@/components/place";
 import { useToast } from "@/components/toast";
@@ -190,16 +191,23 @@ export function HabitsPlace() {
       <AnimatePresence mode="popLayout" initial={false}>
         {reading.phase === "idle" ? (
           <motion.div key="idle" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: exitFast }}>
-            {wallet.checked ? <PlaceState title="Type any Hedera account to read its trading habits." hint="Found habits show up here as tiles, each with its replay." /> : null}
+            {wallet.checked ? (
+              <PlaceState illustration="welcome" title="Type any Hedera account to read its trading habits." hint="Found habits show up here as tiles, each with its replay." />
+            ) : null}
           </motion.div>
         ) : null}
 
         {reading.phase === "reading" || reading.phase === "error" ? (
           <motion.div key="reading" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: exitFast }}>
             <Tile label="Reading history" className="lg:w-2/3">
-              <TileHead title="Reading history" />
-              <div className="mt-4">
-                <ReadingStages stages={reading.stages} />
+              <div className="flex items-start gap-6">
+                <div className="min-w-0 flex-1">
+                  <TileHead title="Reading history" />
+                  <div className="mt-4">
+                    <ReadingStages stages={reading.stages} />
+                  </div>
+                </div>
+                <Illustration name={reading.phase === "error" ? "error" : "habits-read"} size={96} className="hidden sm:block" />
               </div>
               {reading.phase === "error" ? (
                 <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -219,6 +227,7 @@ export function HabitsPlace() {
           <motion.div key={`done-${prefix}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: exitFast }} className="flex flex-col gap-4">
             {habits.length === 0 ? (
               <PlaceState
+                illustration="habits-read"
                 title={habitsHeading(0, data.tradeCount)}
                 hint={emptyReason(data.tradeCount, data.account, data.network)}
                 action={
@@ -314,7 +323,11 @@ export function HabitsPlace() {
               >
                 {visible.length === 0 ? (
                   <motion.li key="all-rejected" variants={deal} className="md:col-span-2 lg:col-span-3">
-                    <PlaceState title={`You rejected ${hidden.length === 1 ? "the habit" : `all ${hidden.length} habits`} found here.`} hint="Restore one from the list below." />
+                    <PlaceState
+                      illustration="habits-read"
+                      title={`You rejected ${hidden.length === 1 ? "the habit" : `all ${hidden.length} habits`} found here.`}
+                      hint="Restore one from the list below."
+                    />
                   </motion.li>
                 ) : null}
                 <AnimatePresence initial={dealing && !reduce} mode="popLayout">

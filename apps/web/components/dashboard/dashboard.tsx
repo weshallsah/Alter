@@ -7,6 +7,7 @@ import { useLive, useNow } from "@/components/activity/use-live";
 import type { ActivityResponse } from "@/components/activity/types";
 import { Avatar } from "@/components/avatar";
 import { ConnectTray } from "@/components/connect-tray";
+import { Illustration } from "@/components/illustration";
 import { RollingNumber } from "@/components/rolling-number";
 import { Loading, Skeleton } from "@/components/ui/skeleton";
 import { useAdvanced } from "@/lib/advanced";
@@ -37,8 +38,9 @@ export function Dashboard() {
     if (v.viewError) {
       return (
         <Grid>
-          <Tile className="lg:col-span-3" label="Vault">
-            <TileHead title="Your vault could not be read just now." serif />
+          <Tile className="flex flex-col items-center py-12 text-center lg:col-span-3" label="Vault">
+            <Illustration name="error" size={160} className="mb-6" />
+            <h2 className="serif-title text-ink">Your vault could not be read just now.</h2>
             <p className="mt-3 text-[15px] text-sub">{v.viewError}</p>
           </Tile>
         </Grid>
@@ -285,11 +287,12 @@ function WaitsTile({ index, pending, view, lastTickAt, className }: { index: num
   return (
     <Tile index={index} label={pending ? "Waits for you" : "Alter is watching"} className={cx("overflow-hidden !bg-pink-tile text-on-pastel", className)}>
       <Circles />
+      <Illustration name={pending ? "ask" : "watching"} size={96} className="absolute top-4 right-4 md:top-5 md:right-5" />
       <div className="relative">
         {pending ? (
           <>
-            <h2 className="serif-title">Waits for you</h2>
-            <p className="mt-2 max-w-[300px] text-[15px] leading-[1.4]">
+            <h2 className="serif-title pr-24">Waits for you</h2>
+            <p className="mt-2 max-w-[300px] pr-24 text-[15px] leading-[1.4] sm:pr-0 lg:pr-20 xl:pr-0">
               {pending === 1 ? "One trade is" : `${pending} trades are`} over your per-trade limit. Alter asked first; it needs your signature.
             </p>
             <Link href="/approvals" className="pill pill-ink mt-6 w-full">
@@ -298,11 +301,8 @@ function WaitsTile({ index, pending, view, lastTickAt, className }: { index: num
           </>
         ) : (
           <>
-            <div className="flex items-center gap-3">
-              <Avatar agent size={44} />
-              <h2 className="serif-title">{view.paused ? "Alter is paused" : view.agent ? "Alter is watching" : "Alter has no key"}</h2>
-            </div>
-            <p className="mt-3 max-w-[300px] text-[15px] leading-[1.4]">
+            <h2 className="serif-title pr-24">{view.paused ? "Alter is paused" : view.agent ? "Alter is watching" : "Alter has no key"}</h2>
+            <p className="mt-2 max-w-[300px] pr-24 text-[15px] leading-[1.4] sm:pr-0 lg:pr-20 xl:pr-0">
               {view.paused
                 ? "Nothing trades from your vault until you resume."
                 : view.agent
@@ -543,8 +543,8 @@ const shortId = (id: string) => (id.startsWith("0x") ? `${id.slice(0, 6)}…${id
 function SignedOut() {
   return (
     <Grid>
-      <Tile className="lg:col-span-2" label="What Alter does">
-        <div className="flex max-w-[560px] flex-col">
+      <Tile className="flex flex-col-reverse gap-6 sm:flex-row sm:items-start lg:col-span-2" label="What Alter does">
+        <div className="flex max-w-[560px] flex-1 flex-col">
           <h2 className="money text-[40px] leading-[46px] text-ink md:text-[56px] md:leading-[62px]">Your habit, run for you.</h2>
           <p className="mt-5 text-[17px] leading-[1.45] text-sub">
             Alter reads your SaucerSwap trades, finds a habit, proves it on your own history, and runs it from a vault only you own. Its agent trades inside limits you sign, and every
@@ -559,6 +559,7 @@ function SignedOut() {
             </Link>
           </div>
         </div>
+        <Illustration name="welcome" size={160} className="sm:ml-auto" />
       </Tile>
       <Tile index={1} className="hidden !bg-transparent !p-0 lg:block" label="">
         <VaultCard className="mt-6">
@@ -597,7 +598,10 @@ function NoVault() {
             <p className="text-[15px] leading-5 font-medium">Your vault</p>
             <img src="/tokens/hedera.svg" alt="" width={28} height={28} className="size-7" />
           </div>
-          <p className="money text-[32px] leading-[38px]">No vault yet</p>
+          <div className="flex items-end justify-between">
+            <p className="money text-[32px] leading-[38px]">No vault yet</p>
+            <Illustration name="no-vault" size={96} className="-mr-2 -mb-2" />
+          </div>
         </VaultCard>
         <Link href="/habits" className="pill pill-primary mt-5 w-full">
           Find a habit

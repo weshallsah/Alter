@@ -1,6 +1,6 @@
 "use client";
 
-import { Key as KeyIcon, Vault as VaultIcon, Wallet as WalletIcon } from "@phosphor-icons/react";
+import { Key as KeyIcon, Wallet as WalletIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { SkeletonText } from "@/components/skeleton";
 import { useToast } from "@/components/toast";
@@ -251,9 +251,10 @@ export function ArmTray({
     explain: {
       key: "explain",
       title: copy.title,
+      illustration: "no-vault",
       content: (
         <div>
-          <Lead icon={<VaultIcon weight="bold" />}>Your first card needs a vault: a contract you own that holds the HBAR the agent trades with.</Lead>
+          <p className="text-[16px] leading-[1.4] tracking-[-0.01em] text-[var(--tx-ink)]">Your first card needs a vault: a contract you own that holds the HBAR the agent trades with.</p>
           <p className="mt-4 text-[14px] leading-[1.4] text-[var(--tx-sub)]">
             The agent cannot go past the limits you set in it. Alter pays the deploy, about 2.1 HBAR.
           </p>
@@ -264,6 +265,7 @@ export function ArmTray({
     limits: {
       key: "limits",
       title: "Set your limits",
+      illustration: "charter",
       content: (
         <div className="flex flex-col gap-2">
           <AmountField label="Per trade, at most" value={limits.perTrade} onChange={(v) => setLimits((l) => ({ ...l, perTrade: v }))} name="perTrade" />
@@ -282,7 +284,7 @@ export function ArmTray({
       title: deployed ? "Vault deployed" : "Deploying your vault",
       content:
         deployed && vault ? (
-          <TxSuccess title="Your vault is on Hedera testnet" confetti={celebrate.vault}>
+          <TxSuccess title="Your vault is on Hedera testnet" illustration="vault-created" confetti={celebrate.vault}>
             <span className="mt-3 block">
               <IdLink href={vault.url} id={vault.contractId} />
             </span>
@@ -303,6 +305,7 @@ export function ArmTray({
     review: {
       key: "review",
       title: copy.title,
+      illustration: "card-armed",
       content: (
         <div>
           <p className="text-[17px] leading-[1.4] tracking-[-0.01em] text-[var(--tx-ink)]">{copy.sentence}</p>
@@ -334,6 +337,7 @@ export function ArmTray({
     allow: {
       key: `allow-${busy ?? (error ? "error" : "review")}`,
       title: `Allow ${tokenSymbol}`,
+      illustration: busy === null && !error ? "card-armed" : undefined,
       content: allowCall ? (
         (signingView(allowTotal, allowTxs.length) ??
         (error ? (
@@ -362,6 +366,7 @@ export function ArmTray({
     fund: {
       key: `fund-${busy ?? (error ? "error" : "review")}`,
       title: "Fund your vault",
+      illustration: busy === null && !(error && !fundTx) ? "deposit" : undefined,
       content:
         signingView(1, 0) ??
         (error && !fundTx ? (
@@ -389,6 +394,7 @@ export function ArmTray({
       title: `${tokenSymbol} card armed`,
       content: (
         <TxSuccess
+          illustration="card-armed"
           text={copy.sentence}
           hbar={fundTx ? Number(parseAmount(fund).ok ? fund : 0) || null : null}
           txIds={[...allowTxs, ...(fundTx ? [fundTx] : [])]}

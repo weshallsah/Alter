@@ -60,6 +60,8 @@ type Shared = Omit<ComponentPropsWithoutRef<"dialog">, "title" | "open" | "child
   initialFocus?: RefObject<HTMLElement | null>;
   /** Stays inside its nearest positioned parent (an app frame, a preview) instead of covering the window */
   contained?: boolean;
+  /** An illustration centred above the title; the heading centres with it */
+  media?: ReactNode;
 };
 
 export type DialogProps = Shared & {
@@ -268,6 +270,7 @@ function Layer({
   children,
   className,
   style,
+  media,
   ...rest
 }: LayerProps) {
   const uid = useId();
@@ -440,8 +443,9 @@ function Layer({
         <div className="ui-dlg__card">
           <div className="ui-dlg__grab" onPointerDown={onGrabDown} onPointerMove={onGrabMove} onPointerUp={onGrabUp} onPointerCancel={onGrabUp}>
             <span className="ui-dlg__handle" aria-hidden="true" />
-          <div className="ui-dlg__head">
+          <div className="ui-dlg__head" data-media={shows(media) || undefined}>
             <div className="ui-dlg__heading">
+              {shows(media) && <div className="ui-dlg__media">{media}</div>}
               <h2 className="ui-dlg__title" id={titleId}>
                 {title}
               </h2>
@@ -657,6 +661,11 @@ const css = /* css */ `
 .ui-dlg__heading { display: grid; flex: 1; gap: 4px; min-width: 0; }
 .ui-dlg__title { margin: 0; font-size: 18px; line-height: 26px; font-weight: 500; letter-spacing: -0.015em; color: var(--ui-dlg-ink); overflow-wrap: anywhere; }
 .ui-dlg__desc { margin: 0; color: var(--ui-dlg-text); overflow-wrap: anywhere; }
+/* With an illustration: it sits centred above a centred title, the × stays in its corner */
+.ui-dlg__head[data-media] { position: relative; padding-inline: 72px; }
+.ui-dlg__head[data-media] .ui-dlg__heading { justify-items: center; text-align: center; }
+.ui-dlg__head[data-media] .ui-dlg__close { position: absolute; top: 24px; right: 20px; margin: 0; }
+.ui-dlg__media { display: flex; justify-content: center; margin-bottom: 8px; }
 
 /* The ×: a 44px grey circle with a 20px Phosphor icon */
 .ui-dlg__close {

@@ -152,8 +152,21 @@
   position: relative;
   display: grid;
   place-items: center;
-  width: 88px;
-  height: 88px;
+  width: 136px;
+  height: 136px;
+}
+/* HashPack's mark rides the ring's edge, the wallet illustration sits inside */
+.tx-ring .tx-hashpack.tx-ring__badge {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 36px;
+  height: 36px;
+  box-shadow: 0 0 0 3px var(--tx-bg);
+}
+.tx-ring .tx-hashpack.tx-ring__badge svg {
+  width: 15px;
+  height: 16px;
 }
 .tx-ring svg.tx-ring__arc {
   position: absolute;

@@ -2,6 +2,7 @@
 
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from "react";
+import { Illustration, type IllustrationName } from "@/components/illustration";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { useStalled, WALLET_PATIENCE_MS } from "@/components/tx/stall";
@@ -17,6 +18,8 @@ export interface TrayStep {
   key: string;
   title: string;
   content: ReactNode;
+  /** Centred above the title (review steps); state steps draw their own. */
+  illustration?: IllustrationName;
   primary?: {
     label: string;
     onClick?: () => void;
@@ -138,6 +141,7 @@ export function Tray({ tray, steps, step, onBack, error, locked, alert }: TrayPr
       role={alert ? "alertdialog" : undefined}
       style={origin}
       initialFocus={initialFocus}
+      media={current.illustration ? <Illustration key={current.illustration} name={current.illustration} size={120} eager /> : undefined}
       footer={
         <>
           <div className="flex min-h-[20px] items-center justify-between gap-3">

@@ -3,7 +3,7 @@
 import { ArrowRight } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Avatar } from "@/components/avatar";
+import { Illustration } from "@/components/illustration";
 import { ConnectTray } from "@/components/connect-tray";
 import { Tile, TileHead } from "@/components/dashboard/tile";
 import { PlaceState } from "@/components/place";
@@ -29,7 +29,12 @@ export function ChatPlace() {
   if (!wallet.checked) return <ChatSkeleton />;
   if (!wallet.me) {
     return (
-      <PlaceState title="Connect your wallet to talk to Alter." hint="It answers from your own cards, decisions and vault, and never signs for you." action={<ConnectTray />} />
+      <PlaceState
+        illustration="welcome"
+        title="Connect your wallet to talk to Alter."
+        hint="It answers from your own cards, decisions and vault, and never signs for you."
+        action={<ConnectTray />}
+      />
     );
   }
   return <Conversation accountId={wallet.me.accountId} />;
@@ -133,8 +138,8 @@ function Conversation({ accountId }: { accountId: string }) {
 function Welcome({ noKey, children }: { noKey: boolean; children?: ReactNode }) {
   return (
     <div className="flex flex-col items-center py-6 text-center">
-      <Avatar agent size={44} />
-      <p className="mt-5 max-w-[440px] font-serif text-[26px] leading-[1.2] tracking-[-0.01em] text-balance text-ink">
+      <Illustration name={noKey ? "error" : "chat"} size={160} />
+      <p className="mt-6 max-w-[440px] font-serif text-[26px] leading-[1.2] tracking-[-0.01em] text-balance text-ink">
         {noKey ? "Chat needs a model key on this server." : "Ask Alter about your cards."}
       </p>
       <p className="mt-3 max-w-[400px] text-[15px] leading-[1.4] text-balance text-sub">

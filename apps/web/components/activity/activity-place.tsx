@@ -59,7 +59,12 @@ export function ActivityPlace() {
         </Link>
       </div>
       {wallet.checked && !signedIn ? (
-        <PlaceState title="Connect your wallet to see what your agent did." hint="Every decision is written to Hedera, and each one links to it." action={<ConnectTray />} />
+        <PlaceState
+          illustration="welcome"
+          title="Connect your wallet to see what your agent did."
+          hint="Every decision is written to Hedera, and each one links to it."
+          action={<ConnectTray />}
+        />
       ) : (
         <LogTile data={log.data?.decisions ?? null} error={log.error} lastTickAt={a ? a.heartbeat.lastTickAt : undefined} every={every} now={now} />
       )}

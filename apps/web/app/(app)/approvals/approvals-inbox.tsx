@@ -3,6 +3,7 @@
 import { ShieldCheck, ShieldWarning } from "@phosphor-icons/react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
+import { ConnectTray } from "@/components/connect-tray";
 import { HoldButton } from "@/components/hold-button";
 import { PlaceState } from "@/components/place";
 import { useToast } from "@/components/toast";
@@ -89,15 +90,14 @@ function useScheduleCheck(a: ApprovalRow, vault: Vault | null, token: string): [
 export function ApprovalsInbox() {
   const vault = useVaultState();
   const now = useNow(15_000);
-  const art = { art: "envelope-empty" as const, artWidth: 200 };
 
   if (!vault.checked) return <InboxSkeleton />;
-  if (!vault.signedIn) return <PlaceState {...art} title="Connect a wallet to see what waits for your signature." />;
+  if (!vault.signedIn) return <PlaceState illustration="welcome" title="Connect a wallet to see what waits for your signature." action={<ConnectTray />} />;
   if (!vault.hasVault || (vault.pending && vault.pending.length === 0)) {
     return (
       <PlaceState
-        {...art}
-        title="Nothing waiting for your signature."
+        illustration="ask"
+        title="Nothing waits for you."
         hint="A trade over your per-trade limit waits here until you sign it or it expires."
       />
     );
@@ -105,11 +105,11 @@ export function ApprovalsInbox() {
   if (!vault.pending && vault.pendingError) {
     return (
       <PlaceState
-        {...art}
+        illustration="error"
         title="Alter couldn't load what waits for your signature."
         hint={vault.pendingError}
         action={
-          <button type="button" className="btn btn-sm bg-chip text-ink hover:bg-chip-hi" onClick={() => void vault.refresh()}>
+          <button type="button" className="pill pill-primary" onClick={() => void vault.refresh()}>
             Try again
           </button>
         }

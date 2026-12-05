@@ -112,6 +112,7 @@ function CommandTray({ command, done, onDone }: { command: Command; done?: { txI
     review: {
       key: "review",
       title: command.summary,
+      illustration: command.kind === "deposit" ? "deposit" : command.kind === "withdraw" ? "withdraw" : command.kind === "set_limits" ? "charter" : undefined,
       content: calls.length ? (
         <TxReview
           calls={calls}

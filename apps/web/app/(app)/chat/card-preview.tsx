@@ -144,6 +144,7 @@ function ArmTray({ result, armed, onArmed }: { result: CompiledCard; armed?: { c
     {
       key: "confirm",
       title: "Arm this card",
+      illustration: "card-armed",
       content: (
         <div className="pb-1">
           <p className="text-[17px] leading-[1.4] tracking-[-0.01em] text-[var(--tx-ink)]">{result.sentence}</p>
@@ -168,7 +169,7 @@ function ArmTray({ result, armed, onArmed }: { result: CompiledCard; armed?: { c
     {
       key: "armed",
       title: `The ${symbol} card is armed`,
-      content: <TxSuccess text="The agent is watching it." txIds={signed} confetti={celebrate} />,
+      content: <TxSuccess illustration="card-armed" text="The agent is watching it." txIds={signed} confetti={celebrate} />,
       primary: { label: "Done", onClick: tray.close },
     },
   ];

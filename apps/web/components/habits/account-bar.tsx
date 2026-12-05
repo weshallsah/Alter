@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { Tile, TileHead } from "@/components/dashboard/tile";
+import { Illustration } from "@/components/illustration";
 import { TextMorph } from "@/components/tray";
 import { useAdvanced } from "@/lib/advanced";
 import { cx } from "@/lib/cx";
@@ -51,8 +52,9 @@ export function AccountBar({
 
   return (
     <Tile label="Read an account" className={className}>
-      <TileHead title="Read an account" serif />
-      <p className="mt-2 max-w-[520px] text-[15px] leading-[1.4] text-sub">Alter reads its SaucerSwap swaps and finds the buys it repeats. Nothing is signed.</p>
+      <Illustration name="habits-read" size={96} className="absolute top-4 right-4 md:top-5 md:right-6" />
+      <TileHead title="Read an account" serif className="pr-24" />
+      <p className="mt-2 max-w-[520px] pr-24 text-[15px] leading-[1.4] text-sub sm:pr-28">Alter reads its SaucerSwap swaps and finds the buys it repeats. Nothing is signed.</p>
       <form onSubmit={submit} aria-label="Account to learn from" className="mt-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
           <label className="flex h-14 min-w-0 items-center gap-3 rounded-full bg-bg pr-2 pl-6 sm:flex-1 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink">

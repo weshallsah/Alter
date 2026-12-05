@@ -3,6 +3,7 @@
 import { Wallet as WalletIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { HoldButton } from "@/components/hold-button";
+import type { IllustrationName } from "@/components/illustration";
 import { useToast } from "@/components/toast";
 import { Tray, type TrayHandle, type TrayStep } from "@/components/tray";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -34,6 +35,8 @@ export interface SignTrayProps {
   firstTime?: FirstMoment;
   /** Can't be undone: an alertdialog with a red-label confirm. On by itself with `hold`. */
   danger?: boolean;
+  /** Centred above the title of the form and review steps. */
+  illustration?: IllustrationName;
 }
 
 type Phase = "form" | "review" | "waiting" | "sending" | "done" | "error";
@@ -55,7 +58,7 @@ function saveSigned(planKey: string, ids: string[]) {
 }
 
 /** form → review → waiting for wallet → sending → success or error, in one modal. */
-export function SignTray({ tray, form, reviewTitle, reviewNote, emptyNote, plan, hold, commit, done, formError, firstTime, danger }: SignTrayProps) {
+export function SignTray({ tray, form, reviewTitle, reviewNote, emptyNote, plan, hold, commit, done, formError, firstTime, danger, illustration }: SignTrayProps) {
   const wallet = useWallet();
   const toast = useToast();
   const first: Phase = form ? "form" : "review";
@@ -198,6 +201,7 @@ export function SignTray({ tray, form, reviewTitle, reviewNote, emptyNote, plan,
     steps.push({
       key: "form",
       title: form.title,
+      illustration,
       content: (
         <form
           noValidate
@@ -216,6 +220,7 @@ export function SignTray({ tray, form, reviewTitle, reviewNote, emptyNote, plan,
   steps.push({
     key: "review",
     title: reviewTitle,
+    illustration,
     content: (
       <div>
         {calls === null ? (

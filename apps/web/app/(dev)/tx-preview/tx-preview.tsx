@@ -45,6 +45,7 @@ export function TxPreview() {
     review: {
       key: "review",
       title: "Deposit",
+      illustration: "deposit",
       content: <TxReview calls={list} payer="0.0.42" />,
       primary: { label: many ? "Sign 2 calls" : "Sign", onClick: () => setState("waiting") },
     },

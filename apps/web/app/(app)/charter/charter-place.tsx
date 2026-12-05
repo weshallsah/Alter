@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Avatar } from "@/components/avatar";
 import { TokenMark } from "@/components/dashboard/rows";
 import { Chip, Money, Tile, TileHead } from "@/components/dashboard/tile";
+import { Illustration } from "@/components/illustration";
 import { NumberField } from "@/components/number-field";
 import { PlaceState } from "@/components/place";
 import { SignTray } from "@/components/sign-tray";
@@ -64,9 +65,9 @@ function CharterLoader({ view }: { view: VaultView }) {
   }, [load]);
 
   if (charter === undefined) {
-    return error ? <PlaceState art="pool" artWidth={260} title="Your charter could not be read just now." hint={error} /> : <CharterSkeleton />;
+    return error ? <PlaceState illustration="error" title="Your charter could not be read just now." hint={error} /> : <CharterSkeleton />;
   }
-  if (charter === null) return <PlaceState art="pool" artWidth={260} title="No charter saved for this vault yet." hint="It is written when you arm your first habit." />;
+  if (charter === null) return <PlaceState illustration="charter" title="No charter saved for this vault yet." hint="It is written when you arm your first habit." />;
   return <CharterBody view={view} charter={charter} reload={load} />;
 }
 
@@ -103,10 +104,11 @@ function CharterBody({ view, charter, reload }: { view: VaultView; charter: Char
       </EditTile>
 
       <Tile index={6} label="In your words" className="md:col-span-2">
-        <TileHead title="In your words" serif>
+        <Illustration name="charter" size={96} className="absolute top-4 right-4 md:top-5 md:right-6" />
+        <TileHead title="In your words" serif className="pr-28">
           {advanced ? <Chip>Version {charter.version}</Chip> : null}
         </TileHead>
-        <p className="mt-4 max-w-[720px] text-[22px] leading-[1.4] tracking-[-0.015em] text-pretty text-ink">{charterWords(charter, symbols)}</p>
+        <p className="mt-4 max-w-[720px] pr-20 md:pr-28 text-[22px] leading-[1.4] tracking-[-0.015em] text-pretty text-ink">{charterWords(charter, symbols)}</p>
         {drift ? (
           <p className="mt-4 text-[13px] leading-[1.4] text-sub">
             Your vault enforces {hbarText(view.perTradeLimit)} HBAR per trade and {hbarText(view.dailyCap)} HBAR a day.
@@ -250,6 +252,7 @@ function EditTile({
         form={{ title: label, content: editor(draft), next }}
         formError={error}
         reviewTitle="Review change"
+        illustration="charter"
         emptyNote="Nothing for your wallet to sign: this lives in your Charter only."
         plan={async () => (await api<{ calls: Call[] }>("/charter/prepare", "POST", draftRef.current)).calls}
         commit={async (txIds) => {
@@ -460,6 +463,7 @@ function PauseTile({ view, index }: { view: VaultView; index: number }) {
       <SignTray
         tray={tray}
         reviewTitle={target ? "Pause Alter" : "Resume Alter"}
+        illustration="charter"
         reviewNote={target ? "Takes effect on-chain at once. Your funds stay put." : undefined}
         plan={async () => [pauseCall(view.vaultId, target)]}
         commit={async () => {

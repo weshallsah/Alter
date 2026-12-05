@@ -56,6 +56,7 @@ export function DepositTray({ view }: { view: VaultView }) {
         }}
         formError={error}
         reviewTitle="Review deposit"
+        illustration="deposit"
         plan={async () => [depositCall(view.vaultId, amount.current)]}
         commit={async () => {
           await afterSign();
@@ -136,6 +137,7 @@ export function WithdrawTray({ view }: { view: VaultView }) {
         }}
         formError={error}
         danger={all}
+        illustration="withdraw"
         reviewTitle={all ? "Withdraw everything" : "Review withdrawal"}
         reviewNote={
           all
@@ -168,6 +170,7 @@ export function RevokeTray({ agentSet }: { agentSet: boolean }) {
       <SignTray
         tray={tray}
         reviewTitle="Revoke the agent"
+        illustration="revoke-key"
         reviewNote="The agent can no longer trade from your vault. Funds and limits stay, and you can hand the key back later."
         plan={async () => (await api<AgentPlan>("/wallet/agent/revoke", "POST", { confirm: "revoke" })).calls}
         hold={{ label: "Hold to revoke", busyLabel: "Revoking", doneLabel: "Revoked", description: "Press and hold to take the agent's key away from your vault." }}
@@ -195,6 +198,7 @@ export function RestoreAgentTray({ agentSet }: { agentSet: boolean }) {
       <SignTray
         tray={tray}
         reviewTitle="Hand the key back"
+        illustration="revoke-key"
         plan={async (): Promise<Call[]> => {
           const status = await api<Status>("/status");
           if (!status.agent) throw new Error("This server has no agent account set up.");

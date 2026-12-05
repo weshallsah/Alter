@@ -1,9 +1,10 @@
 "use client";
 
-import { ArrowUpRight, Check, X } from "@phosphor-icons/react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { ArrowUpRight } from "@phosphor-icons/react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CallReview } from "@/components/call-review";
+import { Illustration, type IllustrationName } from "@/components/illustration";
 import { useAdvanced } from "@/lib/advanced";
 import { cx } from "@/lib/cx";
 import type { ReviewCall } from "@/lib/describe-call";
@@ -159,10 +160,11 @@ export function TxWaiting({ step, total, stalled, onCancel }: { step?: number; t
     <div className="tx-state" aria-live="polite">
       <span className="tx-ring">
         <svg className="tx-ring__arc" viewBox="0 0 88 88" fill="none" aria-hidden="true">
-          <circle cx="44" cy="44" r="42" stroke="var(--tx-line)" strokeWidth="3" />
-          <path d="M44 2a42 42 0 0 1 42 42" stroke="var(--tx-ink)" strokeWidth="3" strokeLinecap="round" />
+          <circle cx="44" cy="44" r="42.5" stroke="var(--tx-line)" strokeWidth="2" />
+          <path d="M44 1.5a42.5 42.5 0 0 1 42.5 42.5" stroke="var(--tx-ink)" strokeWidth="2" strokeLinecap="round" />
         </svg>
-        <HashPackMark />
+        <Illustration name="wallet-wait" size={112} eager />
+        <HashPackMark className="tx-ring__badge" />
       </span>
       <p className="tx-state__title">Confirm in HashPack</p>
       <p className="tx-state__text">{stalled ? "Your wallet hasn't answered. Check it, or cancel." : "Your wallet shows the exact call. Approve it there."}</p>
@@ -184,30 +186,11 @@ export function TxWaiting({ step, total, stalled, onCancel }: { step?: number; t
 export function TxSending({ text = "Waiting for Hedera to confirm. A few seconds." }: { text?: string }) {
   return (
     <div className="tx-state" aria-live="polite">
-      <span className="tx-sending-mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="currentColor">
-          <path d="M12 0a12 12 0 1 0 0 24 12 12 0 0 0 0-24Zm4.9571 17.3963h-1.5812V14.01H8.6224v3.3777H7.0498V6.6037H8.631v3.3845h6.7535V6.6037h1.5812zm-1.5812-6.2592H8.6224v1.7241h6.7535Z" />
-        </svg>
-      </span>
+      <Illustration name="sending" size={120} eager />
       <p className="tx-state__title">Sending to Hedera</p>
       <p className="tx-state__text">{text}</p>
       <span className="tx-progress" role="progressbar" aria-label="Sending to Hedera" />
     </div>
-  );
-}
-
-function Badge({ ok }: { ok: boolean }) {
-  const reduce = useReducedMotion();
-  return (
-    <motion.span
-      className={cx("tx-badge", ok ? "tx-badge--ok" : "tx-badge--err")}
-      initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.6 }}
-      animate={{ opacity: 1, scale: 1 }}
-      transition={springIn}
-      aria-hidden="true"
-    >
-      {ok ? <Check weight="bold" /> : <X weight="bold" />}
-    </motion.span>
   );
 }
 
@@ -219,8 +202,11 @@ export function TxSuccess({
   hbar,
   txIds = [],
   confetti,
+  illustration = "success",
   children,
 }: {
+  /** vault-created and card-armed for those first moments; success otherwise. */
+  illustration?: IllustrationName;
   title?: string;
   text?: ReactNode;
   /** The amount that moved; left out for changes that move none. */
@@ -240,7 +226,8 @@ export function TxSuccess({
   return (
     <div className="tx-state" role="status">
       {confetti ? <canvas ref={canvas} className="tx-confetti" aria-hidden="true" data-testid="tx-confetti" /> : null}
-      <Badge ok />
+      <Illustration name={illustration} size={120} eager />
+      <span className="sr-only">Done.</span>
       {hbar ? (
         <>
           <p className="tx-serif tx-amount">{rate === null ? `${hbarText(hbar)} HBAR` : usdText(hbar * rate)}</p>
@@ -265,7 +252,7 @@ export function TxSuccess({
 export function TxError({ reason, txId, note, title = "That didn't go through", children }: { reason: string; txId?: string | null; note?: ReactNode; title?: string; children?: ReactNode }) {
   return (
     <div className="tx-state" role="alert">
-      <Badge ok={false} />
+      <Illustration name="error" size={120} eager />
       <p className="tx-state__title">{title}</p>
       <p className="tx-state__text">{reason}</p>
       {note ? <p className="tx-state__text">{note}</p> : null}
