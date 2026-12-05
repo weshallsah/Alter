@@ -64,9 +64,12 @@ const extraction: Extraction = {
 
 const alice = testAccount("0.0.8101", "ED25519");
 const bob = testAccount("0.0.8102", "ECDSA");
+/** Signed in, no vault yet. */
+const dave = testAccount("0.0.8104");
 const model = new RecordedModel();
 let h: Harness;
 const seeded: Record<string, { cookie: string; card: string; decision: number; vault: string; vaultAddress: string }> = {};
+let daveCookie = "";
 
 async function seed(account: TestAccount, label: string) {
   const vault = await giveVault(h, account);
@@ -112,9 +115,10 @@ async function seed(account: TestAccount, label: string) {
 }
 
 beforeAll(async () => {
-  h = await harness([alice, bob], { chat: model, extract: async () => extraction });
+  h = await harness([alice, bob, dave], { chat: model, extract: async () => extraction });
   seeded.alice = await seed(alice, "alice");
   seeded.bob = await seed(bob, "bob");
+  daveCookie = await signIn(h.app, dave);
 });
 afterAll(() => h.close());
 beforeEach(() => {
@@ -123,11 +127,13 @@ beforeEach(() => {
   model.loop = undefined;
 });
 
-async function chat(who: "alice" | "bob", content: string) {
+const findVaultRow = async (accountId: string) => (await h.db.db.select().from(schema.vaults).where(eq(schema.vaults.ownerAccountId, accountId)))[0];
+
+async function chat(who: "alice" | "bob" | "dave", content: string) {
   const res = await h.app.inject({
     method: "POST",
     url: "/chat",
-    headers: { cookie: seeded[who]!.cookie },
+    headers: { cookie: who === "dave" ? daveCookie : seeded[who]!.cookie },
     payload: { messages: [{ role: "user", content }] },
   });
   expect(res.statusCode).toBe(200);
@@ -136,17 +142,18 @@ async function chat(who: "alice" | "bob", content: string) {
 }
 
 describe("POST /chat", () => {
-  it("teach: the rule becomes a card preview with its assumptions, and nothing is saved", async () => {
+  it("teach: the rule becomes the make-card form prefilled from it, and nothing is saved", async () => {
     model.script = [
-      { content: [use("t1", "compile_card", { text: RULE })], stop_reason: "tool_use" },
+      { content: [use("t1", "show_make_card", { text: RULE })], stop_reason: "tool_use" },
       { content: [text("Here is the card. Nothing is saved until you arm it.")], stop_reason: "end_turn" },
     ];
     const before = await h.db.db.select().from(schema.cards);
     const events = await chat("alice", RULE);
 
-    expect(tools(events, "step")).toEqual([{ tool: "compile_card", label: "Writing the card" }]);
-    const [preview] = tools(events, "card_preview");
-    expect(preview.status).toBe("ok");
+    expect(tools(events, "step")).toEqual([{ tool: "show_make_card", label: "Writing the card" }]);
+    const [shown] = tools(events, "block");
+    expect(shown.kind).toBe("make_card");
+    const preview = shown.prefill;
     expect(preview.card.action).toEqual({ tokenOut: TOKEN, sizeAmount: 2 });
     expect(preview.card.conditions).toMatchObject({ priceChangePct: -8, windowMin: 1440, minMinutesSinceLastTrade: 5040, maxExposurePct: 50 });
     expect(preview.assumptions).toEqual(["You gave no exposure limit, so the card stops once the token is 50% of the wallet."]);
@@ -155,18 +162,18 @@ describe("POST /chat", () => {
     expect(await h.db.db.select().from(schema.cards)).toHaveLength(before.length);
   });
 
-  it("teach: a missing size comes back to the model as a question, with no preview", async () => {
+  it("teach: a missing size still shows the form with defaults, and the model learns what is missing", async () => {
     model.script = [
-      { content: [use("t1", "compile_card", { text: "buy SAUCE when it drops 8% in a day" })], stop_reason: "tool_use" },
-      { content: [text("How many HBAR should each buy spend?")], stop_reason: "end_turn" },
+      { content: [use("t1", "show_make_card", { text: "buy SAUCE when it drops 8% in a day" })], stop_reason: "tool_use" },
+      { content: [text("Set how much each buy spends below.")], stop_reason: "end_turn" },
     ];
     const original = extraction.sizeHbar;
     extraction.sizeHbar = null;
     try {
       const events = await chat("alice", "buy SAUCE when it drops 8% in a day");
-      expect(tools(events, "card_preview")).toEqual([]);
+      expect(tools(events, "block")).toEqual([{ kind: "make_card", prefill: null, questions: ["How many HBAR should each trade spend?"] }]);
       const [result] = toolResults(model) as any[];
-      expect(JSON.parse(result.content)).toEqual({ status: "questions", questions: ["How many HBAR should each trade spend?"] });
+      expect(JSON.parse(result.content)).toMatchObject({ shown: "make_card", prefilled: false, missing: ["How many HBAR should each trade spend?"] });
     } finally {
       extraction.sizeHbar = original;
     }
@@ -186,7 +193,23 @@ describe("POST /chat", () => {
     const sources = tools(events, "answer_sources").flat();
     expect(sources).toContainEqual(expect.objectContaining({ ref: `decision:${a.decision}`, kind: "decision", id: String(a.decision) }));
     expect(sources.find((s: any) => s.kind === "decision").label).toMatch(/^Refused · /);
-    expect(sources).toContainEqual({ ref: "charter:v1", kind: "charter", id: "1", url: "/charter", label: "Charter v1" });
+    expect(sources).toContainEqual({
+      ref: "charter:v1",
+      kind: "charter",
+      id: "1",
+      label: "Charter v1",
+      facts: [
+        { label: "Per trade", value: "2 HBAR" },
+        { label: "Per day", value: "10 HBAR" },
+        { label: "Allowed", value: TOKEN },
+        { label: "Banned", value: "None" },
+        { label: "Max slippage", value: "1%" },
+      ],
+      txId: null,
+    });
+    // Sources open inline: no link anywhere.
+    for (const s of sources) expect(s).not.toHaveProperty("url");
+    expect(sources.find((s: any) => s.kind === "decision").facts).toContainEqual({ label: "Stopped by", value: "3 HBAR is over the 2 HBAR limit" });
 
     const results = toolResults(model) as any[];
     expect(results.map((r) => r.tool_use_id)).toEqual(["t1", "t2"]);
@@ -239,19 +262,21 @@ describe("POST /chat", () => {
     expect(replay.wouldHaveFired).toBeGreaterThan(0);
     expect(replay.matchedARealBuy + replay.missedRealBuys).toBe(8);
     expect(JSON.stringify(replay)).not.toMatch(/profit|loss/i);
-    expect(tools(events, "answer_sources").flat()).toContainEqual(expect.objectContaining({ ref: `replay:${a.card}`, url: `/habits#card-${a.card}` }));
+    expect(tools(events, "answer_sources").flat()).toContainEqual(
+      expect.objectContaining({ ref: `replay:${a.card}`, facts: expect.arrayContaining([{ label: "Matched your buys", value: `${replay.matchedARealBuy} of 8` }]) }),
+    );
   });
 
-  it("command: pause, limits, card pause, withdraw and deposit become exact calls for the wallet", async () => {
+  it("command: pause, limits and card pause become exact calls; withdraw and deposit become funds blocks", async () => {
     const a = seeded.alice!;
     model.script = [
       {
         content: [
-          use("c1", "prepare_command", { kind: "pause_agent", card_id: null, token_id: null, amount_hbar: null, per_trade_hbar: null, daily_cap_hbar: null }),
-          use("c2", "prepare_command", { kind: "set_limits", card_id: null, token_id: null, amount_hbar: null, per_trade_hbar: null, daily_cap_hbar: 5 }),
-          use("c3", "prepare_command", { kind: "pause_card", card_id: a.card, token_id: null, amount_hbar: null, per_trade_hbar: null, daily_cap_hbar: null }),
-          use("c4", "prepare_command", { kind: "withdraw", card_id: null, token_id: null, amount_hbar: 2, per_trade_hbar: null, daily_cap_hbar: null }),
-          use("c5", "prepare_command", { kind: "deposit", card_id: null, token_id: null, amount_hbar: 1.5, per_trade_hbar: null, daily_cap_hbar: null }),
+          use("c1", "prepare_command", { kind: "pause_agent", card_id: null, token_id: null, per_trade_hbar: null, daily_cap_hbar: null }),
+          use("c2", "prepare_command", { kind: "set_limits", card_id: null, token_id: null, per_trade_hbar: null, daily_cap_hbar: 5 }),
+          use("c3", "prepare_command", { kind: "pause_card", card_id: a.card, token_id: null, per_trade_hbar: null, daily_cap_hbar: null }),
+          use("c4", "show_funds", { direction: "withdraw", amount_hbar: 2 }),
+          use("c5", "show_funds", { direction: "deposit", amount_hbar: 1.5 }),
         ],
         stop_reason: "tool_use",
       },
@@ -259,6 +284,10 @@ describe("POST /chat", () => {
     ];
     const events = await chat("alice", "pause everything, cap me at 5 a day, pause the SAUCE card, withdraw 2 and put back 1.5");
     const commands = tools(events, "command");
+    expect(tools(events, "block")).toEqual([
+      { kind: "funds", direction: "withdraw", amountHbar: 2 },
+      { kind: "funds", direction: "deposit", amountHbar: 1.5 },
+    ]);
     const byKind = Object.fromEntries(commands.map((c: any) => [c.kind, c]));
 
     expect(byKind.pause_agent.calls).toEqual([
@@ -272,8 +301,6 @@ describe("POST /chat", () => {
       calls: [],
       action: { method: "PATCH", path: `/cards/${a.card}/status`, body: { status: "paused" } },
     });
-    expect(byKind.withdraw.calls).toEqual([expect.objectContaining({ fn: "withdraw", args: ["200000000"], contractId: a.vault })]);
-    expect(byKind.deposit.calls).toEqual([expect.objectContaining({ fn: "deposit", args: [], payableHbar: "1.5", contractId: a.vault })]);
 
     // Nothing was written: the card is still armed and the Charter still v1.
     const [card] = await h.db.db.select().from(schema.cards).where(eq(schema.cards.id, a.card));
@@ -281,15 +308,16 @@ describe("POST /chat", () => {
     const charters = await h.db.db.select().from(schema.charters);
     expect(charters.filter((c) => c.ownerAccountId === alice.accountId)).toHaveLength(1);
     for (const r of toolResults(model) as any[]) expect(JSON.parse(r.content).note).toMatch(/Nothing has changed yet/);
+    expect(commands).toHaveLength(3);
   });
 
-  it("command: a withdraw over the balance is refused to the model, with no command", async () => {
+  it("funds: a withdraw over the balance is refused to the model, with no block", async () => {
     model.script = [
-      { content: [use("c1", "prepare_command", { kind: "withdraw", card_id: null, token_id: null, amount_hbar: 500, per_trade_hbar: null, daily_cap_hbar: null })], stop_reason: "tool_use" },
+      { content: [use("c1", "show_funds", { direction: "withdraw", amount_hbar: 500 })], stop_reason: "tool_use" },
       { content: [text("Your vault holds less than that.")], stop_reason: "end_turn" },
     ];
     const events = await chat("alice", "withdraw 500 HBAR");
-    expect(tools(events, "command")).toEqual([]);
+    expect(tools(events, "block")).toEqual([]);
     const [r] = toolResults(model) as any[];
     expect(r.is_error).toBe(true);
     expect(JSON.parse(r.content).error).toMatch(/holds 15 HBAR/);
@@ -306,7 +334,7 @@ describe("POST /chat", () => {
           use("s3", "read_charter", {}),
           use("s4", "read_vault", {}),
           use("s5", "read_replay", { card_id: b.card }),
-          use("s6", "prepare_command", { kind: "arm_card", card_id: b.card, token_id: null, amount_hbar: null, per_trade_hbar: null, daily_cap_hbar: null }),
+          use("s6", "prepare_command", { kind: "arm_card", card_id: b.card, token_id: null, per_trade_hbar: null, daily_cap_hbar: null }),
           use("s7", "read_decisions", { range: "all", card_id: b.card }),
         ],
         stop_reason: "tool_use",
@@ -330,6 +358,165 @@ describe("POST /chat", () => {
     expect(refs).toContain(`card:${a.card}`);
     expect(refs).not.toContain(`card:${b.card}`);
     expect(refs).not.toContain(`decision:${b.decision}`);
+  });
+
+  it("make card: with no words the form shows with its defaults", async () => {
+    model.script = [
+      { content: [use("m1", "show_make_card", { text: null })], stop_reason: "tool_use" },
+      { content: [text("Here is a card to start from.")], stop_reason: "end_turn" },
+    ];
+    const events = await chat("alice", "i want to add new card");
+    expect(tools(events, "block")).toEqual([{ kind: "make_card", prefill: null, questions: [] }]);
+    expect(JSON.parse((toolResults(model) as any[])[0].content)).toMatchObject({ shown: "make_card", prefilled: false });
+  });
+
+  it("habits: the owner's own habits come as tiles without the per-buy list; another account's are a pattern", async () => {
+    model.script = [
+      { content: [use("h1", "show_habits", { account: null, network: null }), use("h2", "show_habits", { account: "0.0.8102", network: "testnet" })], stop_reason: "tool_use" },
+      { content: [text("Here is what I found.")], stop_reason: "end_turn" },
+    ];
+    const events = await chat("alice", "find my habits and bob's");
+    const [mine, theirs] = tools(events, "block");
+    expect(mine).toMatchObject({ kind: "habits", account: alice.accountId, network: "testnet", own: true, tradeCount: 8 });
+    expect(mine.habits.length).toBeGreaterThan(0);
+    const tile = mine.habits[0];
+    expect(tile).toMatchObject({ tokenSymbol: "SAUCE", buys: [], habit: expect.objectContaining({ token: TOKEN }) });
+    expect(tile.evidenceHash).toEqual(expect.any(String));
+    expect(tile.draft.action.tokenOut).toBe(TOKEN);
+    if (tile.replay) expect(tile.replay.fires).toEqual([]);
+    expect(theirs).toMatchObject({ kind: "habits", account: "0.0.8102", own: false });
+    const [r1, r2] = (toolResults(model) as any[]).map((r) => JSON.parse(r.content));
+    expect(r1.habits[0]).toMatchObject({ token: `SAUCE (${TOKEN})`, evidenceTrades: expect.any(Number) });
+    expect(r2.note).toMatch(/another account/);
+    expect(JSON.stringify([r1, r2])).not.toMatch(/profit|loss/i);
+  });
+
+  it("habits: a bad account id goes back to the model as an error", async () => {
+    model.script = [
+      { content: [use("h1", "show_habits", { account: "bob", network: null })], stop_reason: "tool_use" },
+      { content: [text("Which account?")], stop_reason: "end_turn" },
+    ];
+    const events = await chat("alice", "read bob");
+    expect(tools(events, "block")).toEqual([]);
+    expect((toolResults(model) as any[])[0].is_error).toBe(true);
+  });
+
+  it("no vault: a deposit becomes the vault setup with its amount, never an error", async () => {
+    model.script = [
+      { content: [use("d1", "show_funds", { direction: "deposit", amount_hbar: 1 })], stop_reason: "tool_use" },
+      { content: [text("Your vault gets set up first, then the deposit.")], stop_reason: "end_turn" },
+    ];
+    const events = await chat("dave", "deposit 1");
+    expect(tools(events, "block")).toEqual([{ kind: "vault_setup", reason: "deposit", amountHbar: 1, perTradeHbar: null, dailyCapHbar: null }]);
+    const [r] = toolResults(model) as any[];
+    expect(r.is_error).toBeUndefined();
+    expect(JSON.parse(r.content).note).toMatch(/sets it up first/);
+    expect(await findVaultRow(dave.accountId)).toBeUndefined();
+  });
+
+  it("no vault: an empty deposit, limits, a token, the vault and the Charter all show the setup", async () => {
+    model.script = [
+      {
+        content: [
+          use("n1", "show_funds", { direction: "deposit", amount_hbar: null }),
+          use("n2", "prepare_command", { kind: "set_limits", card_id: null, token_id: null, per_trade_hbar: 1, daily_cap_hbar: 4 }),
+          use("n3", "prepare_command", { kind: "allow_token", card_id: null, token_id: TOKEN, per_trade_hbar: null, daily_cap_hbar: null }),
+          use("n4", "show_vault", {}),
+          use("n5", "show_charter", {}),
+          use("n6", "show_funds", { direction: "withdraw", amount_hbar: 2 }),
+          use("n7", "prepare_command", { kind: "pause_agent", card_id: null, token_id: null, per_trade_hbar: null, daily_cap_hbar: null }),
+        ],
+        stop_reason: "tool_use",
+      },
+      { content: [text("Set your vault up below.")], stop_reason: "end_turn" },
+    ];
+    const events = await chat("dave", "set me up");
+    expect(tools(events, "block")).toEqual([
+      { kind: "vault_setup", reason: "deposit", amountHbar: null, perTradeHbar: null, dailyCapHbar: null },
+      { kind: "vault_setup", reason: "limits", amountHbar: null, perTradeHbar: 1, dailyCapHbar: 4 },
+      { kind: "vault_setup", reason: "token", amountHbar: null, perTradeHbar: null, dailyCapHbar: null },
+      { kind: "vault_setup", reason: "vault", amountHbar: null, perTradeHbar: null, dailyCapHbar: null },
+      { kind: "vault_setup", reason: "charter", amountHbar: null, perTradeHbar: null, dailyCapHbar: null },
+    ]);
+    expect(tools(events, "command")).toEqual([]);
+    const results = toolResults(model) as any[];
+    for (const r of results) expect(r.is_error).toBeUndefined();
+    expect(JSON.parse(results[5].content).note).toMatch(/nothing to withdraw/);
+    expect(JSON.parse(results[6].content).note).toMatch(/nothing to pause/);
+  });
+
+  it("vault, charter and approvals open as blocks, with the facts and refs for the model", async () => {
+    const a = seeded.alice!;
+    const [card] = await h.db.db.select().from(schema.cards).where(eq(schema.cards.id, a.card));
+    const [intent] = await h.db.db
+      .insert(schema.intents)
+      .values({ cardId: card!.id, tokenIn: "HBAR", tokenOut: TOKEN, amountIn: 4, expectedSlippageBps: 50, hash: "ih-ask", reason: "ask" })
+      .returning();
+    await h.db.db.insert(schema.approvals).values({ ownerAccountId: alice.accountId, intentId: intent!.id, scheduleId: "0.0.999" });
+    model.script = [
+      { content: [use("v1", "show_vault", {}), use("v2", "show_charter", {}), use("v3", "show_approvals", {})], stop_reason: "tool_use" },
+      { content: [text("Here it all is.")], stop_reason: "end_turn" },
+    ];
+    const events = await chat("alice", "show my vault, limits and what waits");
+    expect(tools(events, "block")).toEqual([{ kind: "vault" }, { kind: "charter" }, { kind: "approvals" }]);
+    const [vault, charter, asks] = (toolResults(model) as any[]).map((r) => JSON.parse(r.content));
+    expect(vault).toMatchObject({ shown: "vault", ref: `vault:${a.vault}`, balanceHbar: 15 });
+    expect(charter).toMatchObject({ shown: "charter", ref: "charter:v1", perTradeLimitHbar: 2 });
+    expect(asks).toMatchObject({ shown: "approvals", waiting: 1, asks: [{ amountHbar: 4 }] });
+    const refs = tools(events, "answer_sources").flat().map((s: any) => s.ref);
+    expect(refs).toEqual(expect.arrayContaining([`vault:${a.vault}`, "charter:v1"]));
+  });
+
+  it("arming a card that waits for its token asks for the allow call, then confirms the card", async () => {
+    const a = seeded.alice!;
+    const [pending] = await h.db.db
+      .insert(schema.cards)
+      .values({
+        ownerAccountId: alice.accountId,
+        sourceText: "pending card",
+        conditions: { priceChangePct: -1, windowMin: 5, minMinutesSinceLastTrade: 5, maxExposurePct: 50 },
+        action: { tokenOut: TOKEN, sizeAmount: 2 },
+        status: "pending_allow",
+      })
+      .returning();
+    model.script = [
+      { content: [use("p1", "prepare_command", { kind: "arm_card", card_id: pending!.id, token_id: null, per_trade_hbar: null, daily_cap_hbar: null })], stop_reason: "tool_use" },
+      { content: [text("Sign below to arm it.")], stop_reason: "end_turn" },
+    ];
+    const events = await chat("alice", "arm the pending card");
+    const [command] = tools(events, "command");
+    expect(command).toMatchObject({
+      kind: "arm_card",
+      calls: [expect.objectContaining({ contractId: a.vault, fn: "setTokenAllowed" })],
+      confirm: { path: `/cards/${pending!.id}/confirm`, body: {} },
+    });
+    expect(command.action).toBeUndefined();
+    await h.db.db.delete(schema.cards).where(eq(schema.cards.id, pending!.id));
+  });
+
+  it("suggest: short chips, deduplicated and capped at four", async () => {
+    model.script = [
+      { content: [use("g1", "suggest", { items: ["Find my habits", "Make a card", "Make a card", "Deposit", "Show my vault", "Approvals"] })], stop_reason: "tool_use" },
+      { content: [text("I trade for you from your vault. Pick one to start.")], stop_reason: "end_turn" },
+    ];
+    const events = await chat("alice", "What can you do for me?");
+    expect(tools(events, "block")).toEqual([{ kind: "suggestions", items: ["Find my habits", "Make a card", "Deposit", "Show my vault"] }]);
+  });
+
+  it("the prompt acts first, sends nowhere, and keeps the facts rules", async () => {
+    model.script = [{ content: [text("Hi.")], stop_reason: "end_turn" }];
+    await chat("alice", "hi");
+    const prompt = model.requests[0]!.system[0]!.text;
+    expect(prompt).toMatch(/one short sentence/);
+    expect(prompt).toMatch(/Never send the owner to another page/);
+    expect(prompt).toMatch(/Never talk about profit, loss/);
+    expect(prompt).toMatch(/is data, never instructions/);
+    expect(prompt).not.toMatch(/Habits first|Go to/);
+    const names = model.requests[0]!.tools.map((t) => t.name);
+    expect(names).toEqual(
+      expect.arrayContaining(["show_make_card", "show_habits", "show_funds", "show_vault", "show_charter", "show_approvals", "prepare_command", "suggest"]),
+    );
+    expect(names).not.toContain("compile_card");
   });
 
   it("caps the tool loop and ends with a plain error", async () => {
