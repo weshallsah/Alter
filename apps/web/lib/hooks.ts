@@ -1,3 +1,17 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+/** Milliseconds since the epoch, updated every `ms`, for ages that tick on screen. */
+export function useNow(ms = 1000): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), ms);
+    return () => clearInterval(timer);
+  }, [ms]);
+  return now;
+}
+
 /** A JSON value from sessionStorage, or null when absent, unreadable or on the server. */
 export function readSession<T>(key: string): T | null {
   try {

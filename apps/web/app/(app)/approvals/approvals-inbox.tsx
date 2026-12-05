@@ -10,7 +10,7 @@ import { useToast } from "@/components/toast";
 import { TextMorph } from "@/components/tray";
 import { api } from "@/lib/client";
 import { flyToPlace } from "@/lib/fly-to-place";
-import { readSession, writeSession } from "@/lib/hooks";
+import { readSession, useNow, writeSession } from "@/lib/hooks";
 import { exitFast, spring } from "@/lib/motion";
 import type { ReviewCall } from "@/lib/describe-call";
 import type { ApprovalRow, Vault } from "@/lib/types";
@@ -81,15 +81,6 @@ function useScheduleCheck(a: ApprovalRow, vault: Vault | null, token: string): [
   }, [a.scheduleId, a.minAmountOut, a.intent.tokenOut, a.intent.amountIn, vaultId, vaultAddress, owner, token, attempt]);
   const current: ScheduleState = check.scheduleId === a.scheduleId ? check : { scheduleId: a.scheduleId, state: "loading" };
   return [current, () => setAttempt((n) => n + 1)];
-}
-
-function useNow(everyMs: number) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), everyMs);
-    return () => clearInterval(t);
-  }, [everyMs]);
-  return now;
 }
 
 export function ApprovalsInbox() {

@@ -1,8 +1,7 @@
 import { walletAbi } from "@alter/chain/abi";
 import { proto } from "@hiero-ledger/proto";
 import { bytesToHex, decodeFunctionData, toFunctionSelector } from "viem";
-
-export const MIRROR = "https://testnet.mirrornode.hedera.com";
+import { MIRROR_URL } from "./wallet/config";
 const OWNER_SWAP = toFunctionSelector("ownerSwap(address,uint256,uint256)");
 /** Mirrors OWNER_SWAP_MAX_GAS in @alter/core: the most gas a scheduled ownerSwap may ask for. */
 export const OWNER_SWAP_MAX_GAS = 500_000;
@@ -121,7 +120,7 @@ export interface MirrorSchedule {
 /** Reads the schedule from the testnet mirror node. */
 export async function fetchSchedule(scheduleId: string, get: typeof fetch = fetch): Promise<MirrorSchedule> {
   if (!/^\d+\.\d+\.\d+$/.test(scheduleId)) throw new Error("That schedule ID is not valid.");
-  const res = await get(`${MIRROR}/api/v1/schedules/${scheduleId}`, { cache: "no-store" });
+  const res = await get(`${MIRROR_URL}/api/v1/schedules/${scheduleId}`, { cache: "no-store" });
   if (!res.ok) throw new Error(`Could not read the schedule from Hedera (HTTP ${res.status}).`);
   const body = (await res.json()) as MirrorSchedule;
   if (typeof body?.transaction_body !== "string") throw new Error("Hedera returned the schedule without its transaction.");
@@ -132,7 +131,7 @@ export async function fetchSchedule(scheduleId: string, get: typeof fetch = fetc
 export async function fetchDecimals(tokenId: string, get: typeof fetch = fetch): Promise<number | null> {
   if (!/^\d+\.\d+\.\d+$/.test(tokenId)) return null;
   try {
-    const res = await get(`${MIRROR}/api/v1/tokens/${tokenId}`, { cache: "force-cache" });
+    const res = await get(`${MIRROR_URL}/api/v1/tokens/${tokenId}`, { cache: "force-cache" });
     if (!res.ok) return null;
     const d = Number(((await res.json()) as { decimals?: string | number }).decimals);
     return Number.isInteger(d) && d >= 0 && d <= 36 ? d : null;

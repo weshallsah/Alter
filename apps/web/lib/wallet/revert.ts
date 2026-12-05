@@ -1,3 +1,5 @@
+import { MIRROR_URL } from "./config";
+
 /** AlterVault's custom errors (contracts/AlterVault.sol): selector, name, plain words. revert.test.ts checks the selectors. */
 export const VAULT_ERRORS: Record<string, { selector: string; words: string }> = {
   NotOwner: { selector: "0x30cd7471", words: "Only the vault's owner can do this." },
@@ -31,7 +33,7 @@ export async function fetchRevertData(txId: string, get: typeof fetch = fetch, t
   for (let i = 0; i < tries; i++) {
     if (i) await new Promise((r) => setTimeout(r, waitMs));
     try {
-      const res = await get(`https://testnet.mirrornode.hedera.com/api/v1/contracts/results/${mirrorTxId(txId)}`, { cache: "no-store" });
+      const res = await get(`${MIRROR_URL}/api/v1/contracts/results/${mirrorTxId(txId)}`, { cache: "no-store" });
       if (!res.ok) continue;
       const body = (await res.json()) as { error_message?: string | null };
       if (body.error_message) return body.error_message;
