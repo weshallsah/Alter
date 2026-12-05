@@ -187,12 +187,22 @@ test("7. charter: edit and save", async ({ page, baseURL }) => {
   clean(errors);
 });
 
-test("8. chat: a command, reviewed and signed", async ({ page, baseURL }) => {
-  const { state, errors } = await open(page, baseURL, { chat: [F.CHAT_COMMAND] });
+test("8. chat: an answer with its sources, then a command, reviewed and signed", async ({ page, baseURL }) => {
+  const { state, errors } = await open(page, baseURL, { chat: [F.CHAT_ASK, F.CHAT_COMMAND] });
   await page.goto("/chat");
   await expect(art(page, "chat")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Send" })).toBeDisabled();
+  await page.getByLabel("Message Alter").fill("Why did my SAUCE card not buy?");
+  await page.getByRole("button", { name: "Send" }).click();
+  // Sources read as words in the sentence, with one quiet line under the answer.
+  await expect(page.getByRole("link", { name: "4 Dec at 14:02" })).toHaveAttribute("href", /hashscan/);
+  await expect(page.getByRole("link", { name: "your Charter" })).toHaveAttribute("href", "/charter");
+  await expect(page.getByText("From decision #41 · Charter v3")).toBeVisible();
+  await expect(page.getByRole("button", { name: "New chat" })).toBeVisible();
+
   await page.getByLabel("Message Alter").fill("Deposit 1 HBAR");
   await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByText("your wallet signs once")).toBeVisible();
 
   await page.getByRole("button", { name: "Review: Deposit 1 HBAR into your vault" }).click();
   const d = dialog(page);

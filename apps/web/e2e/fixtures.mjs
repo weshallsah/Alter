@@ -320,6 +320,6 @@ export const CHAT_TEACH = sse([
       },
     },
   ],
-  ...words("Here is your card: it buys 2 HBAR of SAUCE after an 8% drop in a day, at most twice a week. Nothing is saved until you arm it."),
+  ...words("Here is your card. It buys 2 HBAR of SAUCE after an 8% drop in a day, at most twice a week."),
   ["done", { stopReason: "end_turn" }],
 ]);
