@@ -28,7 +28,7 @@ turn on advanced in the account menu to see the agent console, a step by step tr
 
 ![how alter works](docs/architecture.png)
 
-three things run. the web app on vercel is what you click. the api on railway logs you in, reads your history, deploys vaults and prepares owner actions. the worker on railway is the agent, it wakes up every 5 seconds.
+three things run. the web app is what you click. the api logs you in, reads your history, deploys vaults and prepares owner actions. the worker is the agent, it wakes up every 5 seconds.
 
 each pass the worker reads the pool price, checks every armed card against it, and when a card matches it asks one function, `evaluate()`, what to do. there are only three answers.
 
