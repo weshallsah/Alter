@@ -1,10 +1,10 @@
-import type { CardEvidence, Habit, ReplayReport, Trade, Verdict } from "@alter/core";
+import type { CardEvidence, DecisionEventName, Habit, ReplayReport, Trade, Verdict } from "@alter/core";
 
 /** One row of the decisions table, joined to its card. */
 export interface DecisionEvent {
   cardId: string;
   /** "settled" rows carry the late result of an "evaluated" trade stored as UNKNOWN. */
-  event: "evaluated" | "approved" | "rejected" | "settled";
+  event: DecisionEventName;
   verdict: Verdict;
   /** The trade's status when the row carries it; an allowed trade that did not succeed was refused by the vault. */
   txStatus?: string | null;

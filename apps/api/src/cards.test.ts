@@ -226,7 +226,9 @@ describe("card metrics and evidence", () => {
         .insert(schema.intents)
         .values({ cardId: card!.id, tokenIn: "HBAR", tokenOut: TOKEN, amountIn: 1, expectedSlippageBps: 1, hash: `${card!.id}-${n}`, reason: "r" })
         .returning();
-      await h.db.db.insert(schema.decisions).values({ intentId: intent!.id, verdict, checks: [], charterHash: "h", explanation: "e" });
+      // An allowed trade that went through carries its receipt status.
+      const txStatus = verdict === "allow" ? "SUCCESS" : null;
+      await h.db.db.insert(schema.decisions).values({ intentId: intent!.id, verdict, checks: [], charterHash: "h", explanation: "e", txStatus });
     }
     return card!.id;
   }
@@ -241,6 +243,26 @@ describe("card metrics and evidence", () => {
     const theirs = (await get("bob", "/cards")).json().cards;
     expect(theirs.map((c: { id: string }) => c.id)).toEqual([b]);
     expect(theirs[0].metrics).toMatchObject({ fires: 1, allowed: 1, asked: 0, refused: 0 });
+  });
+
+  it("applies settled rows: an UNKNOWN trade takes its later result and the settled row is not a fire", async () => {
+    const [card] = await h.db.db
+      .insert(schema.cards)
+      .values({ ownerAccountId: alice.accountId, ...chatCard, status: "armed", action: { tokenOut: TOKEN, sizeAmount: 1 } })
+      .returning();
+    const trade = async (n: number, settled: string) => {
+      const [intent] = await h.db.db
+        .insert(schema.intents)
+        .values({ cardId: card!.id, tokenIn: "HBAR", tokenOut: TOKEN, amountIn: 1, expectedSlippageBps: 1, hash: `s-${n}`, reason: "r" })
+        .returning();
+      const row = { intentId: intent!.id, verdict: "allow" as const, checks: [], charterHash: "h", explanation: "e", txId: `0.0.9@${n}.0` };
+      await h.db.db.insert(schema.decisions).values({ ...row, txStatus: "UNKNOWN" });
+      await h.db.db.insert(schema.decisions).values({ ...row, event: "settled", txStatus: settled });
+    };
+    await trade(1, "SUCCESS");
+    await trade(2, "CONTRACT_REVERT_EXECUTED");
+    const mine = (await get("alice", "/cards")).json().cards;
+    expect(mine[0].metrics).toMatchObject({ fires: 2, allowed: 1, refused: 1, asked: 0 });
   });
 
   it("stores the evidence a habit card was armed on, visible to its owner only", async () => {

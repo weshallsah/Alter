@@ -96,7 +96,14 @@ export const cardRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
         .where(and(eq(cards.ownerAccountId, accountId), ne(cards.status, "rejected")))
         .orderBy(desc(cards.createdAt)),
       db
-        .select({ cardId: intents.cardId, event: decisions.event, verdict: decisions.verdict, createdAt: decisions.createdAt })
+        .select({
+          cardId: intents.cardId,
+          intentId: decisions.intentId,
+          event: decisions.event,
+          verdict: decisions.verdict,
+          txStatus: decisions.txStatus,
+          createdAt: decisions.createdAt,
+        })
         .from(decisions)
         .innerJoin(intents, eq(decisions.intentId, intents.id))
         .innerJoin(cards, eq(intents.cardId, cards.id))
