@@ -2,9 +2,10 @@ import { idToAddress } from "@alter/chain";
 import { CallSchema, VaultResponseSchema } from "@alter/core";
 import { schema } from "@alter/db";
 import { eq } from "drizzle-orm";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { buildApp } from "./app.js";
 import { clearHabitCache } from "./routes/habits.js";
-import { harness, signIn, testAccount, TOKEN, type Harness } from "./test/helpers.js";
+import { giveVault, harness, SECRET, signIn, testAccount, TOKEN, type Harness } from "./test/helpers.js";
 
 const user = testAccount("0.0.9101", "ED25519");
 const OTHER_TOKEN = "0.0.2222";
@@ -75,6 +76,65 @@ describe("POST /vault", () => {
     const res = await makeVault();
     expect(res.statusCode).toBe(502);
     expect(await h.db.db.select().from(schema.vaults)).toEqual([]);
+  });
+
+  it("never deploys twice when two api processes get the same click", async () => {
+    const second = buildApp({ checkDb: h.db.ping, db: h.db.db, sessionSecret: SECRET, secureCookies: false, chain: h.chain.ops });
+    const deploy = h.chain.ops.deployVault!;
+    h.chain.ops.deployVault = async (input) => {
+      await new Promise((r) => setTimeout(r, 50));
+      return deploy(input);
+    };
+    const body = { perTradeLimit: 2, dailyCap: 10 };
+    const [a, b] = await Promise.all([makeVault(), second.inject({ method: "POST", url: "/vault", headers: { cookie }, payload: body })]);
+    expect([a.statusCode, b.statusCode].sort()).toEqual([201, 409]);
+    expect(h.chain.deploys).toHaveLength(1);
+    await second.close();
+  });
+
+  it("refuses with 429 once the daily deploy budget is spent, counted from the vaults table", async () => {
+    const other = testAccount("0.0.9102");
+    const h2 = await harness([user, other], { maxDeploysPerDay: 1 });
+    try {
+      await giveVault(h2, other);
+      const res = await h2.app.inject({ method: "POST", url: "/vault", headers: { cookie: await signIn(h2.app, user) }, payload: { perTradeLimit: 2, dailyCap: 10 } });
+      expect(res.statusCode).toBe(429);
+      expect(res.json().error).toMatch(/already made 1 vaults in the last 24 hours/);
+      expect(h2.chain.deploys).toHaveLength(0);
+      await h2.db.db.update(schema.vaults).set({ createdAt: new Date(Date.now() - 25 * 3_600_000) });
+      const later = await h2.app.inject({ method: "POST", url: "/vault", headers: { cookie: await signIn(h2.app, user) }, payload: { perTradeLimit: 2, dailyCap: 10 } });
+      expect(later.statusCode).toBe(201);
+    } finally {
+      await h2.close();
+    }
+  });
+
+  it("reads MAX_DEPLOYS_PER_DAY from the environment", async () => {
+    process.env.MAX_DEPLOYS_PER_DAY = "0";
+    try {
+      expect((await makeVault()).statusCode).toBe(429);
+    } finally {
+      delete process.env.MAX_DEPLOYS_PER_DAY;
+    }
+    expect((await makeVault()).statusCode).toBe(201);
+  });
+
+  it("logs the deployed vault before saving it, so a failed save can be recovered", async () => {
+    const lines: string[] = [];
+    const info = vi.spyOn(h.app.log, "info").mockImplementation((...args: unknown[]) => void lines.push(JSON.stringify(args)));
+    const error = vi.spyOn(h.app.log, "error").mockImplementation(() => {});
+    // Another row already holds this owner's EVM address, so the insert fails after the deploy.
+    await h.db.db.insert(schema.vaults).values({ ownerAccountId: "0.0.1", ownerEvm: idToAddress(user.accountId), contractId: "0.0.2", address: "0x2", deployTx: "0x3" });
+    const res = await makeVault();
+    info.mockRestore();
+    error.mockRestore();
+    expect(res.statusCode).toBe(500);
+    const deployed = h.chain.deploys.length;
+    expect(deployed).toBe(1);
+    const contractId = [...h.chain.vaults.values()][0]!.contractId;
+    expect(res.json().error).toContain(contractId);
+    expect(lines.some((l) => l.includes(contractId) && l.includes("vault deployed"))).toBe(true);
+    expect(await h.db.db.select().from(schema.vaults).where(eq(schema.vaults.ownerAccountId, user.accountId))).toEqual([]);
   });
 });
 

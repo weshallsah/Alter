@@ -32,6 +32,8 @@ export interface AppDeps {
   extract?: (ownerText: string) => Promise<Extraction>;
   /** The chat model (POST /chat). Absent when no LLM key is set. */
   chat?: ChatModel;
+  /** Vaults the api may deploy in any 24 hours, across all accounts. Defaults to MAX_DEPLOYS_PER_DAY, then 20. */
+  maxDeploysPerDay?: number;
   /** Overrides of the per-route rate limits (see DEFAULT_LIMITS). */
   rateLimits?: Partial<Record<LimitName, Limit>>;
   logger?: boolean;
