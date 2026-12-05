@@ -108,6 +108,20 @@ export function ApprovalsInbox() {
       />
     );
   }
+  if (!vault.pending && vault.pendingError) {
+    return (
+      <PlaceState
+        {...art}
+        title="Alter couldn't load what waits for your signature."
+        hint={vault.pendingError}
+        action={
+          <button type="button" className="btn btn-sm bg-chip text-ink hover:bg-chip-hi" onClick={() => void vault.refresh()}>
+            Try again
+          </button>
+        }
+      />
+    );
+  }
   if (!vault.pending) return <InboxSkeleton />;
 
   return (

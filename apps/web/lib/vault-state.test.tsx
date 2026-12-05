@@ -70,4 +70,27 @@ describe("VaultStateProvider", () => {
     await act(async () => view.rerender(tree()));
     expect(fetchFn).toHaveBeenCalledTimes(4);
   });
+
+  it("keeps the inbox error instead of loading forever", async () => {
+    w.current = fakeWallet();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url.includes("/approvals") ? new Response(JSON.stringify({ error: "Alter is down." }), { status: 502 }) : new Response(JSON.stringify({ wallet: { paused: false } })),
+      ),
+    );
+    const ref = { current: null as unknown as VaultState };
+    function Grab() {
+      ref.current = useVaultState();
+      return null;
+    }
+    render(
+      <VaultStateProvider>
+        <Grab />
+      </VaultStateProvider>,
+    );
+    await act(async () => {});
+    expect(ref.current.pending).toBeNull();
+    expect(ref.current.pendingError).toBe("Alter is down.");
+  });
 });

@@ -47,7 +47,7 @@ beforeEach(() => {
   sessionStorage.clear();
   fly.mockClear();
   w.wallet = fakeWallet();
-  w.vault = { checked: true, signedIn: true, hasVault: true, view: null, viewError: null, pending: [approval], refresh: vi.fn(), dropPending: vi.fn() };
+  w.vault = { checked: true, signedIn: true, hasVault: true, view: null, viewError: null, pending: [approval], pendingError: null, refresh: vi.fn(), dropPending: vi.fn() };
 });
 afterEach(() => {
   cleanup();
@@ -143,5 +143,15 @@ describe("ApprovalsInbox schedule check", () => {
     );
     expect(hold().getAttribute("aria-disabled")).toBe("true");
     expect(screen.getByLabelText("Reading the schedule from Hedera")).toBeTruthy();
+  });
+
+  it("says why the inbox didn't load and offers Try again", async () => {
+    serve(ownerSwapBody({ token: longZero(SAUCE_ID)! }));
+    w.vault = { ...w.vault, pending: null, pendingError: "The dashboard server took too long to answer. Try again." };
+    mount();
+    expect(screen.getByText("Alter couldn't load what waits for your signature.")).toBeTruthy();
+    expect(screen.queryByRole("status", { name: "Loading approvals" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(w.vault.refresh).toHaveBeenCalled();
   });
 });

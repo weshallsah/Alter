@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPollGate } from "./poll-gate";
 
 export const POLL_MS = 3000;
+/** A request with no answer by then fails, so a hung call never holds a poll forever. */
+export const REQUEST_TIMEOUT_MS = 15_000;
 
 /** Turn an API error body into one line the owner can read. */
 export function errorMessage(status: number, body: unknown): string {
@@ -22,9 +24,11 @@ export async function api<T>(path: string, method: "GET" | "POST" | "PATCH" = "G
     res = await fetch(`/api${path}`, {
       method,
       cache: "no-store",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       ...(method === "GET" ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) }),
     });
-  } catch {
+  } catch (err) {
+    if ((err as Error | null)?.name === "TimeoutError") throw new Error("The dashboard server took too long to answer. Try again.");
     throw new Error("The dashboard server is not reachable.");
   }
   const data = (await res.json().catch(() => null)) as unknown;
