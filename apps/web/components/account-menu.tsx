@@ -62,9 +62,9 @@ export function AccountMenu() {
       header={
         <ProfileHeader
           avatar={<Avatar accountId={me.accountId} size={40} />}
-          name={<span className="tabular-nums">{me.accountId}</span>}
+          name="You"
           action={<CopyButton text={me.accountId} />}
-          detail="Hedera testnet"
+          detail={<span className="tabular-nums">{me.accountId} · testnet</span>}
         >
           <p className="text-[13px] leading-[18px] text-sub">In your account</p>
           {hbar === undefined ? (
@@ -124,7 +124,10 @@ export function CopyButton({ text, label = "Copy account ID" }: { text: string; 
       className="inline-flex size-7 flex-none items-center justify-center rounded-full text-sub transition-colors duration-150 hover:bg-tile hover:text-ink"
       aria-label={done ? "Copied" : label}
       onClick={() => {
-        void navigator.clipboard?.writeText(text).then(() => setDone(true), () => {});
+        void navigator.clipboard?.writeText(text).then(
+          () => setDone(true),
+          () => {},
+        );
       }}
     >
       {done ? <Check size={16} weight="bold" /> : <Copy size={16} />}

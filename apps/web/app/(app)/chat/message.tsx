@@ -3,10 +3,12 @@
 import { motion } from "motion/react";
 import Link from "next/link";
 import { Fragment, memo, type ReactNode } from "react";
+import { AccountChip } from "@/components/account-chip";
 import { Avatar } from "@/components/avatar";
 import { TextMorph } from "@/components/tray";
 import { cx } from "@/lib/cx";
 import { spring } from "@/lib/motion";
+import { useWallet } from "@/lib/wallet";
 import { CardPreview } from "./card-preview";
 import { parseRich, type Block, type ChatMessage, type Inline, type Para, type Source } from "./chat-lib";
 import { CommandBlock } from "./command-block";
@@ -117,11 +119,30 @@ function Inlines({ parts, sources }: { parts: Inline[]; sources: Record<string, 
     <>
       {parts.map((part, i) => (
         <Fragment key={i}>
-          {part.t === "text" ? part.v : part.t === "bold" ? <strong className="font-medium">{part.v}</strong> : <SourceChip source={sources[part.ref]} />}
+          {part.t === "text" ? <Mentions text={part.v} /> : part.t === "bold" ? <strong className="font-medium">{part.v}</strong> : <SourceChip source={sources[part.ref]} />}
         </Fragment>
       ))}
     </>
   );
+}
+
+/** Your account and your vault, named in a reply, become chips: your face and "You", or "Your vault". */
+function Mentions({ text }: { text: string }) {
+  const wallet = useWallet();
+  const ids: [string, "account" | "vault"][] = [];
+  if (wallet.me) ids.push([wallet.me.accountId, "account"]);
+  if (wallet.me?.vault) ids.push([wallet.me.vault.contractId, "vault"]);
+  const known = ids.filter(([id]) => text.includes(id));
+  if (known.length === 0) return text;
+  const re = new RegExp(`(?<![\\d.])(${known.map(([id]) => id.replace(/\./g, "\\.")).join("|")})(?![\\d])`, "g");
+  return text.split(re).map((piece, i) => {
+    const hit = known.find(([id]) => id === piece);
+    return hit ? (
+      <AccountChip key={i} id={hit[0]} kind={hit[1]} actions={false} href={hit[1] === "vault" ? wallet.me?.vault?.url : undefined} className="mx-0.5 align-[-4px]" />
+    ) : (
+      piece
+    );
+  });
 }
 
 const VERDICT_DOT: Record<string, string> = { Allowed: "bg-allow", Asked: "bg-asked", Refused: "bg-refuse" };

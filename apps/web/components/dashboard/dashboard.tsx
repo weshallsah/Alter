@@ -5,6 +5,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { useLive, useNow } from "@/components/activity/use-live";
 import type { ActivityResponse } from "@/components/activity/types";
+import { AccountChip } from "@/components/account-chip";
 import { Avatar } from "@/components/avatar";
 import { ConnectTray } from "@/components/connect-tray";
 import { Illustration } from "@/components/illustration";
@@ -234,9 +235,7 @@ function TodayTile({ index, view, rate, activity, className }: { index: number; 
         <Chip>{Math.round(used * 100)}% of cap</Chip>
       </TileHead>
       <Money className="mt-5" usd={usdOf(view.spentToday, rate)} hbar={`${hbarText(view.spentToday)} of ${hbarText(view.dailyCap)} HBAR spent`} />
-      <div className="mt-6">
-        {bars ? <MiniBars values={bars.values} labels={bars.labels} /> : <MiniBars values={Array(12).fill(0)} labels={["12 hours ago", "Now"]} />}
-      </div>
+      <div className="mt-6">{bars ? <MiniBars values={bars.values} labels={bars.labels} /> : <MiniBars values={Array(12).fill(0)} labels={["12 hours ago", "Now"]} />}</div>
     </Tile>
   );
 }
@@ -393,7 +392,19 @@ function VaultCard({ children, className }: { children: ReactNode; className?: s
 
 /* ---------- Recent trades ---------- */
 
-function TradesTile({ index, decisions, error, rate, className }: { index: number; decisions: DecisionRow[] | null; error: string | null; rate: number | null; className?: string }) {
+function TradesTile({
+  index,
+  decisions,
+  error,
+  rate,
+  className,
+}: {
+  index: number;
+  decisions: DecisionRow[] | null;
+  error: string | null;
+  rate: number | null;
+  className?: string;
+}) {
   const rows = decisions?.slice(0, 6) ?? null;
   return (
     <Tile index={index} label="Recent trades" className={className}>
@@ -493,13 +504,12 @@ function KeysTile({ index, view, className }: { index: number; view: VaultView; 
     <Tile index={index} label="Keys" className={className}>
       <TileHead title="Keys" />
       <ul className="mt-4 flex flex-col gap-4">
-        <KeyRow avatar={<Avatar accountId={view.owner.accountId ?? view.owner.address} size={40} />} title="You" sub="Owner · can withdraw and change limits" id={ownerId} href={view.owner.url} />
+        <KeyRow id={ownerId} kind="account" href={view.owner.url} role="Owner · can withdraw and change limits" />
         <KeyRow
-          avatar={<Avatar agent size={40} />}
-          title="Alter"
-          sub={view.agent ? (view.agent.isWorkerAgent ? "Agent · trades inside your limits" : "Agent · not Alter's") : "Agent · key revoked"}
           id={agentId}
+          kind="agent"
           href={view.agent?.url ?? null}
+          role={view.agent ? (view.agent.isWorkerAgent ? "Agent · trades inside your limits" : "Agent · not Alter's") : "Agent · key revoked"}
         />
       </ul>
       {advanced ? (
@@ -513,30 +523,22 @@ function KeysTile({ index, view, className }: { index: number; view: VaultView; 
   );
 }
 
-function KeyRow({ avatar, title, sub, id, href }: { avatar: ReactNode; title: string; sub: string; id: string | null; href: string | null }) {
+/** A key holder as an account chip, with what the key may do. */
+function KeyRow({ id, kind, href, role }: { id: string | null; kind: "account" | "agent"; href: string | null; role: string }) {
   return (
-    <li className="flex items-center gap-3">
-      {avatar}
-      <div className="min-w-0 flex-1">
-        <p className="text-[16px] leading-5 font-medium text-ink">{title}</p>
-        <p className="truncate text-[13px] leading-[18px] text-sub">{sub}</p>
-      </div>
+    <li className="flex flex-col gap-1">
       {id ? (
-        href ? (
-          <a href={href} target="_blank" rel="noreferrer" className="flex-none text-[13px] text-ink tabular-nums hover:underline">
-            {shortId(id)}
-          </a>
-        ) : (
-          <span className="flex-none text-[13px] text-ink tabular-nums">{shortId(id)}</span>
-        )
+        <AccountChip id={id} kind={kind} size="md" href={href ?? undefined} />
       ) : (
-        <span className="flex-none text-[13px] text-sub">None</span>
+        <span className="inline-flex items-center gap-2">
+          <Avatar agent size={32} className="opacity-50" />
+          <span className="text-[16px] leading-5 font-medium text-sub">Alter agent</span>
+        </span>
       )}
+      <p className="pl-10 text-[13px] leading-[18px] text-sub">{role}</p>
     </li>
   );
 }
-
-const shortId = (id: string) => (id.startsWith("0x") ? `${id.slice(0, 6)}…${id.slice(-4)}` : id);
 
 /* ---------- Signed out and no vault ---------- */
 
@@ -547,8 +549,8 @@ function SignedOut() {
         <div className="flex max-w-[560px] flex-1 flex-col">
           <h2 className="money text-[40px] leading-[46px] text-ink md:text-[56px] md:leading-[62px]">Your habit, run for you.</h2>
           <p className="mt-5 text-[17px] leading-[1.45] text-sub">
-            Alter reads your SaucerSwap trades, finds a habit, proves it on your own history, and runs it from a vault only you own. Its agent trades inside limits you sign, and every
-            decision is written to Hedera.
+            Alter reads your SaucerSwap trades, finds a habit, proves it on your own history, and runs it from a vault only you own. Its agent trades inside limits you sign, and
+            every decision is written to Hedera.
           </p>
           <div className="mt-8 flex flex-col gap-3 sm:flex-row">
             <div className="sm:w-[220px]">
@@ -579,10 +581,7 @@ function NoVault() {
   return (
     <Grid>
       <Tile className="lg:col-span-2" label="Start">
-        <div className="flex items-center gap-3">
-          <Avatar accountId={wallet.me?.accountId} size={44} />
-          <p className="text-[15px] text-sub tabular-nums">{wallet.me?.accountId}</p>
-        </div>
+        {wallet.me ? <AccountChip id={wallet.me.accountId} size="md" /> : null}
         <h2 className="money mt-6 text-[40px] leading-[46px] text-ink md:text-[48px] md:leading-[54px]">Find a habit to start.</h2>
         <p className="mt-4 max-w-[520px] text-[17px] leading-[1.45] text-sub">
           Alter reads your SaucerSwap history and shows the habits it finds. Your vault is made when you arm the first one, and it is yours: Alter only holds a key you can revoke.
