@@ -32,3 +32,6 @@ ENV NEXT_PUBLIC_WC_PROJECT_ID=$NEXT_PUBLIC_WC_PROJECT_ID NEXT_PUBLIC_HEDERA_NETW
 RUN pnpm --filter "@alter/api..." --filter "@alter/worker..." --filter "@alter/web..." build
 
 ENV NODE_ENV=production
+
+COPY --chown=node:node deploy deploy
+CMD ["sh", "deploy/start.sh"]
