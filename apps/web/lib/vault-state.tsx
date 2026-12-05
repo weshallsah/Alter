@@ -71,6 +71,12 @@ export function VaultStateProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(t);
   }, [vaultId, load, gate]);
 
+  // The wallet signed after a Cancel: the vault may have changed, so read it again now.
+  const lateSigns = wallet.lateSigns ?? 0;
+  useEffect(() => {
+    if (lateSigns) void load();
+  }, [lateSigns, load]);
+
   const dropPending = useCallback((id: string) => {
     dropped.current.add(id);
     setPending((p) => p?.filter((x) => x.id !== id) ?? p);

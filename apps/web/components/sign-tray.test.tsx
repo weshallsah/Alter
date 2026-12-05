@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "@/components/toast";
 import { useTray } from "@/components/tray";
@@ -148,5 +148,29 @@ describe("SignTray", () => {
     await screen.findByText("Saved.");
     expect(w.current.signCall).not.toHaveBeenCalled();
     expect(commit).toHaveBeenCalledWith(["0.0.42@6.6", "0.0.42@7.7"]);
+  });
+
+  it("commits a signature the wallet sends after Cancel", async () => {
+    const plan = own("late").slice(0, 1);
+    let late!: (txId: string) => Promise<void> | void;
+    w.current.signCall = vi.fn(async (_call: Call, opts?: { onLate?: (txId: string) => Promise<void> | void }) => {
+      late = opts!.onLate!;
+      throw new Error("You cancelled.");
+    });
+    const commit = vi.fn(async () => {});
+    render(
+      <ToastProvider>
+        <Harness commit={commit} plan={plan} />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByText("Open"));
+    fireEvent.click(await button("Sign"));
+    await button("Sign");
+    await act(async () => {
+      await late("0.0.42@8.8");
+    });
+    expect(commit).toHaveBeenCalledWith(["0.0.42@8.8"]);
+    await screen.findByText("Saved.");
+    expect(sessionStorage.length).toBe(0);
   });
 });

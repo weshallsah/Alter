@@ -53,4 +53,21 @@ describe("VaultStateProvider", () => {
     });
     expect(ref.current.view).toEqual({ paused: true });
   });
+
+  it("reads the vault again when the wallet signs after a Cancel", async () => {
+    w.current = { ...fakeWallet(), lateSigns: 0 };
+    const fetchFn = vi.fn(async (url: string) => new Response(JSON.stringify(url.includes("/wallet") ? { wallet: { paused: false } } : { approvals: [] })));
+    vi.stubGlobal("fetch", fetchFn);
+    const tree = () => (
+      <VaultStateProvider>
+        <i />
+      </VaultStateProvider>
+    );
+    const view = render(tree());
+    await act(async () => {});
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+    w.current = { ...w.current, lateSigns: 1 };
+    await act(async () => view.rerender(tree()));
+    expect(fetchFn).toHaveBeenCalledTimes(4);
+  });
 });

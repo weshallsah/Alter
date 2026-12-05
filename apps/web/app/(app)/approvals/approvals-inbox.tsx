@@ -155,7 +155,7 @@ function ApprovalItem({ approval: a, now, limit }: { approval: ApprovalRow; now:
     setError(null);
     let txId: string;
     try {
-      txId = await wallet.signSchedule(scheduleId);
+      txId = await wallet.signSchedule(scheduleId, { onLate: (late) => keep(late) });
     } catch (err) {
       const words = (err as Error).message;
       const failed = txIdOf(err);
@@ -163,6 +163,10 @@ function ApprovalItem({ approval: a, now, limit }: { approval: ApprovalRow; now:
       toast({ title: words, tone: "error", view: failed ? { href: txUrl(failed) } : undefined });
       throw err;
     }
+    await keep(txId);
+  }
+
+  async function keep(txId: string) {
     writeSession(signedKey, txId);
     setSignedTxId(txId);
     await save(txId);

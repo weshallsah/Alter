@@ -87,7 +87,7 @@ describe("ApprovalsInbox schedule check", () => {
     await waitFor(() => expect(hold().getAttribute("aria-disabled")).toBe("false"));
     fireEvent.keyDown(hold(), { key: " " });
     await waitFor(() => expect(fly).toHaveBeenCalled(), { timeout: 4000 });
-    expect(w.wallet.signSchedule).toHaveBeenCalledWith("0.0.9999");
+    expect(w.wallet.signSchedule).toHaveBeenCalledWith("0.0.9999", expect.anything());
     expect(fly.mock.calls[0]![1]).toBe("/activity");
   });
 

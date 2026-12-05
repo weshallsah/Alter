@@ -117,7 +117,7 @@ export function SignTray({ tray, form, reviewTitle, reviewNote, emptyNote, plan,
     if (!hold) setPhase("signing");
     try {
       for (const call of calls.slice(ids.length)) {
-        ids.push(await wallet.signCall(call));
+        ids.push(await wallet.signCall(call, { onLate: signedLate(key, calls, ids.length) }));
         saveSigned(key, [...ids]);
         if (id === run.current) setTxIds([...ids]);
       }
@@ -148,6 +148,21 @@ export function SignTray({ tray, form, reviewTitle, reviewNote, emptyNote, plan,
       }
       if (hold) throw err;
     }
+  }
+
+  /** The wallet signed call `index` after Cancel: keep it, and commit once every call is signed. */
+  function signedLate(key: string, all: Call[], index: number) {
+    return async (txId: string) => {
+      const ids = loadSigned(key);
+      if (ids.length !== index) return;
+      ids.push(txId);
+      saveSigned(key, ids);
+      if (planKey.current === key) setTxIds([...ids]);
+      if (ids.length < all.length) return;
+      await commit(ids);
+      saveSigned(key, []);
+      if (planKey.current === key) setPhase("done");
+    };
   }
 
   const payer = wallet.me?.accountId ?? null;
