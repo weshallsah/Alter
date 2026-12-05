@@ -274,7 +274,7 @@ export function HabitsPlace() {
                     ? `No SaucerSwap trades found for ${data.account === mine ? "you" : data.account} yet.`
                     : `No habit in ${data.account === mine ? "your" : "these"} ${data.tradeCount} trade${data.tradeCount === 1 ? "" : "s"} yet.`
                 }
-                hint={emptyReason(data.tradeCount, data.account === mine)}
+                hint={emptyReason(data.tradeCount, data.account === mine, data.account === SAMPLE_ACCOUNT)}
                 action={
                   <div className="flex flex-wrap justify-center gap-2">
                     {data.account !== SAMPLE_ACCOUNT ? (
@@ -452,7 +452,7 @@ function NetworkChip({ network }: { network: Network }) {
   return <span className="inline-flex h-6 flex-none items-center rounded-full bg-bg px-2.5 text-[12px] leading-none text-sub">on {network}</span>;
 }
 
-function emptyReason(tradeCount: number, mine: boolean): string {
-  if (tradeCount === 0) return `${mine ? "You made" : "This account made"} no direct SaucerSwap swaps in the last year. A sample account shows what Alter finds.`;
+function emptyReason(tradeCount: number, mine: boolean, sample: boolean): string {
+  if (tradeCount === 0) return `${mine ? "You made" : "This account made"} no direct SaucerSwap swaps in the last year.${sample ? "" : " A sample account shows what Alter finds."}`;
   return "Alter looks for a token bought at least 5 times after a drop of 0.2% or more. None was, so there is no card to make yet.";
 }
