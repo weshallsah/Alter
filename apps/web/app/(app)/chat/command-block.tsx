@@ -1,12 +1,12 @@
 "use client";
 
+import { Wallet as WalletIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
-import { Art } from "@/components/art";
 import { useToast } from "@/components/toast";
 import { TextMorph, Tray, TrayTrigger, useTray, type TrayStep } from "@/components/tray";
+import { summarize, TxError, TxReview, TxSending, TxSuccess, TxWaiting, useTxMachine, type TxPhase } from "@/components/tx";
 import { api } from "@/lib/client";
 import { hashscanTx, useWallet } from "@/lib/wallet";
-import { CallReview } from "./call-review";
 import type { Command } from "./chat-lib";
 
 const ACTION_LABEL: Record<string, { verb: string; done: string }> = {
@@ -57,35 +57,36 @@ function CommandTray({ command, done, onDone }: { command: Command; done?: { txI
   const tray = useTray();
   const wallet = useWallet();
   const toast = useToast();
-  const [step, setStep] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const tx = useTxMachine();
   const [signed, setSigned] = useState<string[]>([]);
   const run = useRef(0);
 
+  const resetTx = tx.reset;
+  const phase = tx.phase;
   useEffect(() => {
     if (tray.open) return;
     run.current++;
     const t = setTimeout(() => {
-      setBusy(false);
-      setError(null);
+      if (phase !== "success") resetTx();
     }, 300);
     return () => clearTimeout(t);
-  }, [tray.open]);
+  }, [tray.open, phase, resetTx]);
 
   const calls = command.calls;
   const action = command.action;
 
+  /** Signs only the calls not yet signed, then confirms with Alter. */
   async function go() {
     const id = run.current;
-    setBusy(true);
-    setError(null);
     try {
       const txIds = [...signed];
+      if (txIds.length >= calls.length) tx.send();
       for (const call of calls.slice(txIds.length)) {
+        tx.sign(txIds.length + 1, calls.length);
         const txId = await wallet.signCall(call);
         txIds.push(txId);
         setSigned([...txIds]);
+        tx.signed(txId);
         toast({ title: call.label, view: { href: hashscanTx(txId) } });
       }
       if (txIds.length) await api("/wallet/refresh", "POST").catch(() => {});
@@ -96,59 +97,49 @@ function CommandTray({ command, done, onDone }: { command: Command; done?: { txI
       }
       if (id !== run.current) return;
       onDone(txIds);
-      setStep(1);
+      tx.succeed();
     } catch (err) {
-      if (id === run.current) setError((err as Error).message);
-    } finally {
-      if (id === run.current) setBusy(false);
+      if (id === run.current) tx.fail(err);
     }
   }
 
-  const signingLabel = calls.length > 1 ? `Signing ${Math.min(signed.length + 1, calls.length)} of ${calls.length}` : "Waiting for wallet";
   const primaryLabel = calls.length ? (signed.length ? "Sign the rest" : "Sign in wallet") : (ACTION_LABEL[command.kind]?.verb ?? "Confirm");
   const shownTx = done?.txIds ?? signed;
+  const sum = summarize(calls);
+  const partial = signed.length > 0 && signed.length < calls.length;
 
-  const steps: TrayStep[] = [
-    {
+  const steps: Record<TxPhase, TrayStep> = {
+    review: {
       key: "review",
       title: command.summary,
-      content: (
-        <div className="flex flex-col gap-2 pb-1">
-          {calls.length ? (
-            <>
-              <p className="text-[15px] leading-[1.4] tracking-[-0.01em] text-sub">
-                {calls.length === 1 ? "Your wallet signs exactly this:" : `Your wallet signs these ${calls.length} calls, one after another:`}
-              </p>
-              {calls.map((c, i) => (
-                <CallReview key={i} call={c} index={i} total={calls.length} />
-              ))}
-            </>
-          ) : (
-            <p className="text-[15px] leading-[1.4] tracking-[-0.01em] text-sub">This changes the card in Alter only. Nothing is signed and no funds move.</p>
-          )}
-        </div>
+      content: calls.length ? (
+        <TxReview
+          calls={calls}
+          payer={wallet.me?.accountId ?? null}
+          txIds={signed}
+          note={calls.length === 1 ? "Your wallet signs exactly this." : `Your wallet signs these ${calls.length} calls, one after another.`}
+        />
+      ) : (
+        <p className="text-[15px] leading-[1.4] text-[var(--tx-sub)]">This changes the card in Alter only. Nothing is signed and no funds move.</p>
       ),
-      primary: busy ? { label: calls.length ? signingLabel : "Saving", disabled: true } : { label: primaryLabel, onClick: go },
+      primary: { label: primaryLabel, onClick: () => void go(), icon: calls.length ? <WalletIcon weight="bold" /> : undefined },
     },
-    {
-      key: "done",
+    waiting: { key: "waiting", title: command.summary, content: <TxWaiting step={tx.step} total={tx.total} /> },
+    sending: { key: "sending", title: command.summary, content: <TxSending text={calls.length ? undefined : "Saving your change."} /> },
+    error: {
+      key: "error",
+      title: command.summary,
+      content: <TxError reason={tx.error ?? "Something went wrong."} txId={tx.failedTx} note={partial ? `${signed.length} of ${calls.length} signed. Try again asks only for the rest.` : undefined} />,
+      primary: { label: "Try again", onClick: () => void go() },
+    },
+    success: {
+      key: "success",
       title: calls.length ? "Signed" : "Done",
-      content: (
-        <div className="flex items-center gap-5 pb-1">
-          <Art name="seal" height={72} className="flex-none" />
-          <div className="min-w-0">
-            <p className="text-[15px] leading-[1.4] tracking-[-0.01em] text-ink">{DONE_WORDS[command.kind] ?? "Done."}</p>
-            {shownTx.map((tx) => (
-              <a key={tx} href={hashscanTx(tx)} target="_blank" rel="noreferrer" className="more mt-1 block text-[13px]">
-                View on HashScan <span aria-hidden="true">›</span>
-              </a>
-            ))}
-          </div>
-        </div>
-      ),
+      content: <TxSuccess title={calls.length ? "Signed" : "Done"} text={DONE_WORDS[command.kind] ?? "Done."} hbar={sum.spend?.hbar ?? sum.get?.hbar ?? null} txIds={shownTx} />,
       primary: { label: "Done", onClick: tray.close },
     },
-  ];
+  };
+  const order: TxPhase[] = ["review", "waiting", "sending", "error", "success"];
 
   return (
     <>
@@ -161,7 +152,13 @@ function CommandTray({ command, done, onDone }: { command: Command; done?: { txI
       >
         <TextMorph>{done ? (calls.length ? "Signed" : "Done") : "Review"}</TextMorph>
       </TrayTrigger>
-      <Tray tray={tray} steps={steps} step={step} onBack={tray.close} error={error} />
+      <Tray
+        tray={tray}
+        steps={order.map((k) => steps[k])}
+        step={order.indexOf(tx.phase)}
+        onBack={tx.phase === "error" ? tx.review : undefined}
+        locked={tx.phase === "sending"}
+      />
     </>
   );
 }

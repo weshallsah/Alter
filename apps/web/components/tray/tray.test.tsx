@@ -3,14 +3,14 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Wallet } from "@/lib/wallet";
 import { fakeWallet } from "@/test/fake-wallet";
-import { bloomClass, CONTENT_DELAY_S, Tray, TrayTrigger, WALLET_PATIENCE_MS } from "./tray";
+import { Tray, TrayTrigger, WALLET_PATIENCE_MS } from "./tray";
 import { useTray, type TrayHandle } from "./use-tray";
 
 const w = vi.hoisted(() => ({ current: null as unknown as Wallet }));
 vi.mock("@/lib/wallet", async (orig) => ({ ...(await orig<object>()), useWallet: () => w.current }));
 
 const tray: TrayHandle = { id: "t", open: true, opened: true, show: () => {}, close: vi.fn(), triggerRef: { current: null }, surfaceRef: { current: null } };
-const steps = [{ key: "s", title: "Confirm in your wallet", content: <p>Signing 1 of 1.</p>, primary: { label: "Signing", disabled: true } }];
+const steps = [{ key: "s", title: "Confirm in your wallet", content: <p>Signing 1 of 1.</p> }];
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
@@ -18,13 +18,14 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+const close = () => screen.getByLabelText("Close", { selector: "button" });
+
 describe("Tray while the wallet is signing", () => {
   it("stays locked, then after 90 s lets go and offers Cancel", () => {
     const cancelSigning = vi.fn();
     w.current = fakeWallet({ status: "signing", cancelSigning });
     render(<Tray tray={tray} steps={steps} step={0} />);
     act(() => vi.advanceTimersByTime(10));
-    const close = () => screen.getByLabelText("Close", { selector: "button" });
     expect(close().getAttribute("aria-hidden")).toBe("true");
     expect(screen.queryByText("Your wallet hasn't answered. Check it, or cancel.")).toBeNull();
 
@@ -44,49 +45,53 @@ describe("Tray while the wallet is signing", () => {
     rerender(<Tray tray={tray} steps={steps} step={0} />);
     expect(screen.queryByText(/hasn't answered/)).toBeNull();
   });
+
+  it("ignores Escape while locked", () => {
+    const shut = vi.fn();
+    w.current = fakeWallet({ status: "signing" });
+    render(<Tray tray={{ ...tray, close: shut }} steps={steps} step={0} />);
+    fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+    expect(shut).not.toHaveBeenCalled();
+  });
 });
 
-describe("Tray bloom", () => {
-  it("takes the trigger's resting colour, and none for a transparent trigger", () => {
-    expect(bloomClass("bg-accent group-hover:bg-accent-hi")).toBe("bg-accent");
-    expect(bloomClass("bg-chip group-hover:bg-chip-hi")).toBe("bg-chip");
-    expect(bloomClass("bg-transparent group-hover:bg-field")).toBeNull();
-    expect(bloomClass(null)).toBeNull();
-  });
-
-  it("waits for most of the surface's travel before showing the content", () => {
-    expect(CONTENT_DELAY_S).toBeGreaterThanOrEqual(0.16);
-  });
-
-  function Opened({ surface }: { surface?: string }) {
+describe("Tray as a modal", () => {
+  function Opened() {
     const t = useTray();
     return (
       <>
-        <TrayTrigger tray={t} surfaceClassName={surface}>
+        <TrayTrigger tray={t} surfaceClassName="bg-chip group-hover:bg-chip-hi">
           Open
         </TrayTrigger>
-        <Tray tray={t} steps={steps} step={0} />
+        <Tray tray={t} steps={[{ ...steps[0]!, primary: { label: "Sign", loading: true } }]} step={0} />
       </>
     );
   }
 
-  it("blooms from a chip trigger in chip, not coral", () => {
+  it("opens a dialog from a plain trigger, with no morphing surface", () => {
     w.current = fakeWallet();
-    render(<Opened surface="bg-chip group-hover:bg-chip-hi" />);
-    act(() => vi.advanceTimersByTime(10));
-    fireEvent.click(screen.getByText("Open"));
-    expect(screen.getByTestId("tray-bloom").className).toContain("bg-chip");
-    expect(screen.getByTestId("tray-bloom").className).not.toContain("bg-accent");
-    // Room below the clipped body for a focused field's outline.
-    expect(screen.getByText("Signing 1 of 1.").closest(".pb-1")).toBeTruthy();
+    render(<Opened />);
+    const trigger = screen.getByText("Open");
+    expect(trigger.className).toContain("hover:bg-chip-hi");
+    expect(trigger.className).not.toContain("group-hover");
+    fireEvent.click(trigger);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(screen.getByText("Signing 1 of 1.")).toBeTruthy();
   });
 
-  it("blooms from nothing for a transparent trigger", () => {
+  it("shows a busy primary as loading: aria-busy and clicks ignored", () => {
     w.current = fakeWallet();
-    render(<Opened surface="bg-transparent" />);
-    act(() => vi.advanceTimersByTime(10));
+    render(<Opened />);
     fireEvent.click(screen.getByText("Open"));
-    expect(screen.getByRole("dialog")).toBeTruthy();
-    expect(screen.queryByTestId("tray-bloom")).toBeNull();
+    const sign = screen.getByRole("button", { name: "Sign" });
+    expect(sign.getAttribute("aria-busy")).toBe("true");
+  });
+
+  it("closes on Escape when nothing is signing", () => {
+    const shut = vi.fn();
+    w.current = fakeWallet();
+    render(<Tray tray={{ ...tray, close: shut }} steps={steps} step={0} />);
+    fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+    expect(shut).toHaveBeenCalledTimes(1);
   });
 });

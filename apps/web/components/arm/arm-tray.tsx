@@ -1,11 +1,11 @@
 "use client";
 
+import { Key as KeyIcon, Vault as VaultIcon, Wallet as WalletIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Art } from "@/components/art";
-import { CallItem } from "@/components/call-review";
 import { SkeletonText } from "@/components/skeleton";
 import { useToast } from "@/components/toast";
 import { TextMorph, Tray, TrayTrigger, useTray, type TrayStep } from "@/components/tray";
+import { claimFirst, TxError, TxReview, TxSending, TxSuccess, TxWaiting } from "@/components/tx";
 import { api } from "@/lib/client";
 import { cx } from "@/lib/cx";
 import type { Call, Vault, VaultView } from "@/lib/types";
@@ -73,6 +73,9 @@ export function ArmTray({
   const [allowTxs, setAllowTxs] = useState<string[]>([]);
   const [fund, setFund] = useState("");
   const [fundTx, setFundTx] = useState<string | null>(null);
+  // UI only: the failed transaction for the error state, and first-time confetti.
+  const [failedTx, setFailedTx] = useState<string | null>(null);
+  const [celebrate, setCelebrate] = useState<{ vault: boolean; card: boolean }>({ vault: false, card: false });
   const run = useRef(0);
 
   const flow = FLOWS[kind].filter((k) => k !== "allow" || needsAllow !== false);
@@ -92,6 +95,8 @@ export function ArmTray({
       setVault(null);
       setAllowTxs([]);
       setFundTx(null);
+      setFailedTx(null);
+      setCelebrate({ vault: false, card: false });
       setFund(limits.daily);
       setView(null);
     }
@@ -115,6 +120,7 @@ export function ArmTray({
 
   const go = (k: Key) => {
     setError(null);
+    setFailedTx(null);
     setKey(k);
   };
 
@@ -122,12 +128,16 @@ export function ArmTray({
     const id = ++run.current;
     setBusy(label);
     setError(null);
+    setFailedTx(null);
     try {
       await fn(() => id === run.current);
     } catch (err) {
       const failed = txIdOf(err);
       if (failed) toast({ title: (err as Error).message, tone: "error", view: { href: hashscanTx(failed) } });
-      if (id === run.current) setError(err instanceof Error ? err.message : "That did not work.");
+      if (id === run.current) {
+        setError(err instanceof Error ? err.message : "That did not work.");
+        setFailedTx(failed ?? null);
+      }
     } finally {
       if (id === run.current) setBusy(null);
     }
@@ -140,6 +150,7 @@ export function ArmTray({
       const r = await api<{ vault: Vault; deployTx: string }>("/vault", "POST", parsed.value);
       if (!alive()) return;
       setVault(r.vault);
+      setCelebrate((c) => ({ ...c, vault: claimFirst(wallet.me?.accountId, "vault") }));
       toast({ title: `Vault ${r.vault.contractId} deployed`, view: { href: r.vault.url } });
       void wallet.refresh();
     });
@@ -170,6 +181,7 @@ export function ArmTray({
     });
 
   function markArmed(cardId: string) {
+    setCelebrate((c) => ({ ...c, card: claimFirst(wallet.me?.accountId, "card") }));
     onPending(null);
     onArmed(cardId);
     toast({ title: `${tokenSymbol} card armed`, view: theVault ? { href: theVault.url, label: "Vault" } : undefined });
@@ -203,6 +215,7 @@ export function ArmTray({
       if (!alive()) return;
       setFundTx(txId);
       toast({ title: `${amount.value} HBAR deposited in your vault`, view: { href: hashscanTx(txId) } });
+      setBusy("Confirming");
       await api("/wallet/refresh", "POST").catch(() => {});
       if (alive()) go("armed");
     });
@@ -220,26 +233,28 @@ export function ArmTray({
   const afterAllow: Key = kind === "new" ? "fund" : "armed";
   const deployed = Boolean(vault);
 
+  const signingView = (total: number, done: number) =>
+    busy === "Signing" ? <TxWaiting step={done + 1} total={total} /> : busy === "Confirming" ? <TxSending /> : null;
+  const allowTotal = arm?.calls.length ?? 1;
+  const allowDone = allowTxs.length >= allowTotal && Boolean(arm);
+  const fundCall = theVault ? depositCall(theVault.contractId, parseAmount(fund || "0").ok ? fund : "0") : null;
+
   const content: Record<Key, TrayStep> = {
     connect: {
       key: "connect",
       title: copy.title,
       content: (
-        <Lead art="key" artHeight={70}>
-          Cards trade from a vault that is yours. Connect your wallet to make one.
-        </Lead>
+        <Lead icon={<KeyIcon weight="bold" />}>Cards trade from a vault that is yours. Connect your wallet to make one.</Lead>
       ),
-      primary: { label: "Connect wallet", onClick: openConnect },
+      primary: { label: "Connect wallet", onClick: openConnect, icon: <WalletIcon weight="bold" /> },
     },
     explain: {
       key: "explain",
       title: copy.title,
       content: (
         <div>
-          <Lead art="pouch" artHeight={84}>
-            Your first card needs a vault: a contract you own that holds the HBAR the agent trades with.
-          </Lead>
-          <p className="mt-4 text-[14px] leading-[1.4] text-sub">
+          <Lead icon={<VaultIcon weight="bold" />}>Your first card needs a vault: a contract you own that holds the HBAR the agent trades with.</Lead>
+          <p className="mt-4 text-[14px] leading-[1.4] text-[var(--tx-sub)]">
             The agent cannot go past the limits you set in it. Alter pays the deploy, about 2.1 HBAR.
           </p>
         </div>
@@ -253,7 +268,7 @@ export function ArmTray({
         <div className="flex flex-col gap-2">
           <AmountField label="Per trade, at most" value={limits.perTrade} onChange={(v) => setLimits((l) => ({ ...l, perTrade: v }))} name="perTrade" />
           <AmountField label="Per day, at most" value={limits.daily} onChange={(v) => setLimits((l) => ({ ...l, daily: v }))} name="daily" />
-          <p className="min-h-[38px] pt-1 text-[13px] leading-[1.4] text-sub">
+          <p className="min-h-[38px] pt-1 text-[13px] leading-[1.4] text-[var(--tx-sub)]">
             {parsedLimits.ok && request.draft.action.sizeAmount > parsedLimits.value.perTradeLimit
               ? `This card buys with ${request.draft.action.sizeAmount} HBAR, above the per-trade limit, so each trade will wait for your signature.`
               : "Trades above the per-trade limit wait for your signature."}
@@ -263,25 +278,26 @@ export function ArmTray({
       primary: { label: "Deploy vault", onClick: () => (parsedLimits.ok ? (go("deploy"), deploy()) : setError(parsedLimits.error)) },
     },
     deploy: {
-      key: "deploy",
+      key: `deploy-${deployed ? "done" : busy ? "busy" : error ? "error" : "idle"}`,
       title: deployed ? "Vault deployed" : "Deploying your vault",
-      content: deployed && vault ? (
-        <Lead art="seal" artHeight={74}>
-          <span className="block">Your vault is on Hedera testnet.</span>
-          <IdLink href={vault.url} id={vault.contractId} />
-        </Lead>
-      ) : (
-        <Lead art="hourglass" artHeight={84}>
-          <span className="block">Deploying with your limits on Hedera testnet.</span>
-          <span className="mt-1 block text-[13px] text-sub">This takes about 15 seconds.</span>
-        </Lead>
-      ),
+      content:
+        deployed && vault ? (
+          <TxSuccess title="Your vault is on Hedera testnet" confetti={celebrate.vault}>
+            <span className="mt-3 block">
+              <IdLink href={vault.url} id={vault.contractId} />
+            </span>
+          </TxSuccess>
+        ) : error && !busy ? (
+          <TxError reason={error} title="The vault wasn't deployed" />
+        ) : (
+          <TxSending text="Deploying with your limits on Hedera testnet. About 15 seconds." />
+        ),
       primary: deployed
         ? busy
-          ? { label: busy, disabled: true }
+          ? { label: busy, loading: true }
           : { label: "Continue", onClick: () => prepare("fund") }
         : busy
-          ? { label: busy, disabled: true }
+          ? { label: busy, loading: true }
           : { label: "Try again", onClick: deploy },
     },
     review: {
@@ -289,80 +305,102 @@ export function ArmTray({
       title: copy.title,
       content: (
         <div>
-          <p className="text-[16px] leading-[1.4] tracking-[-0.01em] text-ink">{copy.sentence}</p>
-          {copy.source ? <p className="mt-2 text-[13px] leading-[1.4] text-sub">{copy.source}</p> : null}
-          <dl className="mt-4 flex flex-col">
-            <Row label="Vault">{me?.vault ? <IdLink href={me.vault.url} id={me.vault.contractId} /> : null}</Row>
-            <Row label="Limits">
-              {view === null ? (
-                <SkeletonText size={15} width={150} />
-              ) : view === "none" ? (
-                <span className="text-[15px] text-sub">Could not read them</span>
-              ) : (
-                <span className="text-[15px] text-ink tabular-nums">
-                  {view.perTradeLimit} HBAR a trade, {view.dailyCap} a day
-                </span>
-              )}
-            </Row>
+          <p className="text-[17px] leading-[1.4] tracking-[-0.01em] text-[var(--tx-ink)]">{copy.sentence}</p>
+          {copy.source ? <p className="mt-2 text-[13px] leading-[1.4] text-[var(--tx-sub)]">{copy.source}</p> : null}
+          <dl className="tx-rows mt-5">
+            <div className="tx-row">
+              <dt>Vault</dt>
+              <dd>{me?.vault ? <IdLink href={me.vault.url} id={me.vault.contractId} /> : null}</dd>
+            </div>
+            <div className="tx-row">
+              <dt>Limits</dt>
+              <dd>
+                {view === null ? (
+                  <SkeletonText size={15} width={150} />
+                ) : view === "none" ? (
+                  <span className="text-[var(--tx-sub)]">Could not read them</span>
+                ) : (
+                  <span>
+                    {view.perTradeLimit} HBAR a trade, {view.dailyCap} a day
+                  </span>
+                )}
+              </dd>
+            </div>
           </dl>
         </div>
       ),
-      primary: busy ? { label: busy, disabled: true } : { label: "Arm card", onClick: () => prepare("armed") },
+      primary: busy ? { label: busy, loading: true } : { label: "Arm card", onClick: () => prepare("armed") },
     },
     allow: {
-      key: "allow",
+      key: `allow-${busy ?? (error ? "error" : "review")}`,
       title: `Allow ${tokenSymbol}`,
       content: allowCall ? (
-        <div>
-          <p className="text-[15px] leading-[1.4] tracking-[-0.01em] text-sub">
-            {allowTxs.length >= (arm?.calls.length ?? 1)
-              ? "Signed. Your vault allows this token."
-              : `Your vault only trades tokens you allow. Your wallet signs this call and pays its fee.`}
-          </p>
-          <div className="mt-4">
-            <CallItem call={allowCall} payer={me?.accountId ?? null} notes={{ token: `${request.draft.action.tokenOut}, ${tokenSymbol}` }} txId={allowTxs[0] ?? null} />
-          </div>
-        </div>
+        (signingView(allowTotal, allowTxs.length) ??
+        (error ? (
+          <TxError reason={error} txId={failedTx} note={allowTxs.length > 0 && !allowDone ? `${allowTxs.length} of ${allowTotal} signed. Try again asks only for the rest.` : undefined} />
+        ) : (
+          <TxReview
+            calls={arm?.calls ?? [allowCall]}
+            payer={me?.accountId ?? null}
+            notes={{ token: `${request.draft.action.tokenOut}, ${tokenSymbol}` }}
+            txIds={allowTxs}
+            note={allowDone ? "Signed. Your vault allows this token." : "Your vault only trades tokens you allow. Your wallet signs this call and pays its fee."}
+          />
+        )))
       ) : (
         <div className="h-[220px]" />
       ),
       primary:
-        busy !== null
-          ? { label: busy, disabled: true }
-          : allowTxs.length >= (arm?.calls.length ?? 1) && arm
-            ? { label: "Continue", onClick: () => go(afterAllow) }
-            : { label: "Sign", onClick: () => signAllow(afterAllow) },
+        busy === "Signing" || busy === "Confirming"
+          ? undefined
+          : busy !== null
+            ? { label: busy, loading: true }
+            : allowDone
+              ? { label: "Continue", onClick: () => go(afterAllow) }
+              : { label: error ? "Try again" : "Sign", onClick: () => signAllow(afterAllow), icon: <WalletIcon weight="bold" /> },
     },
     fund: {
-      key: "fund",
+      key: `fund-${busy ?? (error ? "error" : "review")}`,
       title: "Fund your vault",
-      content: (
-        <div>
-          <AmountField label="Deposit" value={fund} onChange={setFund} name="deposit" />
-          {theVault ? (
-            <div className="mt-4">
-              <CallItem call={depositCall(theVault.contractId, parseAmount(fund || "0").ok ? fund : "0")} payer={me?.accountId ?? null} txId={fundTx} />
-            </div>
-          ) : null}
-          <button type="button" className="more mt-3 rounded text-[14px]" onClick={() => go("armed")}>
-            Skip for now <span aria-hidden="true">›</span>
-          </button>
-        </div>
-      ),
-      primary: busy ? { label: busy, disabled: true } : fundTx ? { label: "Continue", onClick: () => go("armed") } : { label: "Sign deposit", onClick: signFund, disabled: !parseAmount(fund).ok },
+      content:
+        signingView(1, 0) ??
+        (error && !fundTx ? (
+          <TxError reason={error} txId={failedTx} />
+        ) : (
+          <div className="flex flex-col gap-4">
+            <AmountField label="Deposit" value={fund} onChange={setFund} name="deposit" />
+            {fundCall ? <TxReview calls={[fundCall]} payer={me?.accountId ?? null} txIds={fundTx ? [fundTx] : []} /> : null}
+            <button type="button" className="tx-link self-start !text-[14px]" onClick={() => go("armed")}>
+              Skip for now
+            </button>
+          </div>
+        )),
+      primary:
+        busy === "Signing" || busy === "Confirming"
+          ? undefined
+          : busy
+            ? { label: busy, loading: true }
+            : fundTx
+              ? { label: "Continue", onClick: () => go("armed") }
+              : { label: error ? "Try again" : "Sign deposit", onClick: signFund, disabled: !parseAmount(fund).ok, icon: <WalletIcon weight="bold" /> },
     },
     armed: {
       key: "armed",
       title: "Armed",
       content: (
-        <Lead art="seal" artHeight={74}>
-          <span className="block">{copy.sentence}</span>
+        <TxSuccess
+          title={`${tokenSymbol} card armed`}
+          text={copy.sentence}
+          hbar={fundTx ? Number(parseAmount(fund).ok ? fund : 0) || null : null}
+          txIds={[...allowTxs, ...(fundTx ? [fundTx] : [])]}
+          confetti={celebrate.card}
+        >
           {theVault ? (
-            <span className="mt-1.5 block text-[13px] text-sub">
+            <span className="mt-3 block text-[13px] text-[var(--tx-sub)]">
               Trades from vault <IdLink href={theVault.url} id={theVault.contractId} small />
             </span>
           ) : null}
-        </Lead>
+        </TxSuccess>
       ),
       primary: { label: "Done", onClick: tray.close },
     },
@@ -380,8 +418,8 @@ export function ArmTray({
         tray={tray}
         disabled={armed || disabledReason !== null}
         radius={20}
-        surfaceClassName={armed || disabledReason ? "bg-chip" : "bg-primary group-hover:bg-primary-hi"}
-        className={cx("btn", armed || disabledReason ? "text-ink" : "text-on-primary", disabledReason && "opacity-60")}
+        surfaceClassName={armed || disabledReason ? "bg-chip" : "bg-accent group-hover:bg-accent-hi"}
+        className={cx("btn", armed || disabledReason ? "text-ink" : "text-on-accent", disabledReason && "opacity-60")}
         data-testid="arm-trigger"
       >
         <TextMorph>{armed ? "Armed" : "Arm card"}</TextMorph>
@@ -392,7 +430,15 @@ export function ArmTray({
           <span className="font-mono text-[13px]">{me.vault.contractId}</span> <span aria-hidden="true">›</span>
         </a>
       ) : null}
-      <Tray tray={tray} steps={flow.map((k) => content[k])} step={step} onBack={back} error={error} />
+      <Tray
+        tray={tray}
+        steps={flow.map((k) => content[k])}
+        step={step}
+        onBack={key === "armed" ? undefined : back}
+        locked={busy === "Confirming"}
+        // The signing steps show errors in their own error state.
+        error={key === "allow" || key === "fund" || (key === "deploy" && !deployed) ? null : error}
+      />
     </div>
   );
 }
@@ -401,45 +447,38 @@ function roundUp(n: number): number {
   return Math.ceil(n * 100) / 100;
 }
 
-function Lead({ art, artHeight, children }: { art: "key" | "pouch" | "hourglass" | "seal"; artHeight: number; children: ReactNode }) {
+function Lead({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   return (
-    <div className="flex items-center gap-5 pb-1">
-      <Art name={art} height={artHeight} className="flex-none" />
-      <div className="min-w-0 text-[15px] leading-[1.4] tracking-[-0.01em] text-ink">{children}</div>
+    <div className="flex items-center gap-4 pb-1">
+      <span className="grid size-14 flex-none place-items-center rounded-full bg-[var(--tx-primary)] text-[var(--tx-on-primary)] [&>svg]:size-6" aria-hidden="true">
+        {icon}
+      </span>
+      <div className="min-w-0 text-[16px] leading-[1.4] tracking-[-0.01em] text-[var(--tx-ink)]">{children}</div>
     </div>
   );
 }
 
 function IdLink({ href, id, small }: { href: string; id: string; small?: boolean }) {
   return (
-    <a href={href} target="_blank" rel="noreferrer" className={cx("font-mono text-ink underline-offset-2 hover:underline", small ? "text-[13px]" : "text-[14px]")}>
+    <a href={href} target="_blank" rel="noreferrer" className={cx("font-mono text-[var(--tx-ink)] underline-offset-4 hover:underline", small ? "text-[13px]" : "text-[14px]")}>
       {id}
     </a>
   );
 }
 
-function Row({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex min-h-[44px] items-center justify-between gap-6 border-b border-hair py-2 last:border-b-0">
-      <dt className="flex-none text-[13px] text-sub">{label}</dt>
-      <dd className="min-w-0 text-right">{children}</dd>
-    </div>
-  );
-}
-
 function AmountField({ label, value, onChange, name }: { label: string; value: string; onChange: (v: string) => void; name: string }) {
   return (
-    <label className="flex h-[64px] items-center gap-3 rounded-[16px] bg-field px-4 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink">
-      <span className="w-[112px] flex-none text-[13px] leading-[1.3] text-sub">{label}</span>
+    <label className="flex h-[72px] items-center gap-3 rounded-[20px] bg-[var(--tx-tile)] px-5 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--tx-ink)]">
+      <span className="w-[112px] flex-none text-[13px] leading-[1.3] text-[var(--tx-sub)]">{label}</span>
       <input
         name={name}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         inputMode="decimal"
         autoComplete="off"
-        className="w-0 min-w-0 flex-1 bg-transparent text-right text-[28px] font-medium tracking-[-0.02em] text-ink tabular-nums outline-none placeholder:text-grey"
+        className="tx-serif w-0 min-w-0 flex-1 bg-transparent text-right text-[32px] text-[var(--tx-ink)] outline-none placeholder:text-[var(--tx-sub)]"
       />
-      <span className="flex-none text-[15px] text-grey">HBAR</span>
+      <span className="flex-none text-[15px] text-[var(--tx-sub)]">HBAR</span>
     </label>
   );
 }

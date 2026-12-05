@@ -4,6 +4,7 @@ import { animate, motion, useMotionTemplate, useMotionValue, useReducedMotion, u
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { TextMorph } from "@/components/tray";
 import { cx } from "@/lib/cx";
+import "@/components/tx/tx.css";
 
 type Phase = "idle" | "busy" | "done";
 
@@ -25,6 +26,7 @@ interface HoldButtonProps {
 export const DRAIN = { duration: 0.2, ease: "easeOut" } as const;
 
 /**
+ * A black pill that fills with lime while held.
  * Press and hold: the pill fills linearly while held (time passing), drains fast with ease-out on release,
  * and fires `onComplete` only when full. Keyboard: hold Space or Enter.
  */
@@ -130,16 +132,13 @@ export function HoldButton({ label, busyLabel, doneLabel, onComplete, disabled, 
       onKeyUp={onKeyUp}
       onBlur={stop}
       onContextMenu={(e) => e.preventDefault()}
-      className={cx(
-        "relative isolate inline-flex h-11 min-w-[168px] flex-none touch-none items-center justify-center overflow-hidden rounded-full px-6 text-[15px] tracking-[-0.01em] text-ink shadow-[inset_0_0_0_1.5px_var(--ink)] transition-[transform,opacity] duration-150 ease-out select-none active:scale-[0.97] motion-reduce:active:scale-100",
-        disabled ? "cursor-default opacity-50" : phase === "idle" ? "cursor-pointer" : "cursor-default",
-        className,
-      )}
+      data-disabled={disabled || undefined}
+      className={cx("tx-hold", disabled ? "cursor-default" : phase === "idle" ? "cursor-pointer" : "cursor-default", className)}
     >
       <span aria-hidden="true" className="relative">
         <TextMorph>{text}</TextMorph>
       </span>
-      <motion.span aria-hidden="true" className="absolute inset-0 flex items-center justify-center bg-primary text-on-primary" style={fillStyle}>
+      <motion.span aria-hidden="true" className="tx-hold__fill" style={fillStyle}>
         <TextMorph>{text}</TextMorph>
       </motion.span>
     </button>

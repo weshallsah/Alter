@@ -1,13 +1,14 @@
 "use client";
 
+import { ShieldCheck, ShieldWarning } from "@phosphor-icons/react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
-import { CallItem } from "@/components/call-review";
 import { HoldButton } from "@/components/hold-button";
 import { PlaceState } from "@/components/place";
-import { Skeleton, SkeletonText } from "@/components/skeleton";
 import { useToast } from "@/components/toast";
-import { TextMorph } from "@/components/tray";
+import { claimFirst, HashScanLink, Money, SCHEDULE_SIGN_USD, TxError, TxReview, TxSending, TxSuccess, TxSwap, TxWaiting, useStalled } from "@/components/tx";
+import { Button } from "@/components/ui/button";
+import { Loading, Skeleton } from "@/components/ui/skeleton";
 import { useAdvanced } from "@/lib/advanced";
 import { api } from "@/lib/client";
 import { flyToPlace } from "@/lib/fly-to-place";
@@ -18,7 +19,8 @@ import type { ApprovalRow, Vault } from "@/lib/types";
 import { hbarText, txUrl } from "@/lib/vault-calls";
 import { useVaultState } from "@/lib/vault-state";
 import { useWallet } from "@/lib/wallet";
-import { txIdOf } from "@/lib/wallet/errors";
+import { plainWalletError, txIdOf } from "@/lib/wallet/errors";
+import "@/components/tx/tx.css";
 
 /** A schedule made without an explicit expiry lapses 30 minutes after creation (packages/chain schedule.ts). */
 const SCHEDULE_LIFE_MS = 30 * 60_000;
@@ -117,7 +119,7 @@ export function ApprovalsInbox() {
   if (!vault.pending) return <InboxSkeleton />;
 
   return (
-    <ul aria-label="Waiting for your signature">
+    <ul aria-label="Waiting for your signature" className="flex flex-col gap-4">
       <AnimatePresence initial={false} mode="popLayout">
         {vault.pending.map((a) => (
           <ApprovalItem key={a.id} approval={a} now={now} limit={vault.view?.perTradeLimit ?? null} />
@@ -126,6 +128,8 @@ export function ApprovalsInbox() {
     </ul>
   );
 }
+
+type Stage = "idle" | "waiting" | "sending" | "success" | "error";
 
 function ApprovalItem({ approval: a, now, limit }: { approval: ApprovalRow; now: number; limit: number | null }) {
   const wallet = useWallet();
@@ -136,11 +140,15 @@ function ApprovalItem({ approval: a, now, limit }: { approval: ApprovalRow; now:
   const advanced = useAdvanced();
   const [rejecting, setRejecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [failedTx, setFailedTx] = useState<string | null>(null);
   const [gone, setGone] = useState(false);
   // A ScheduleSign that landed but Alter didn't record: kept so a retry only saves, never signs twice.
   const signedKey = `alter.approval-signed:${a.id}`;
   const [signedTxId, setSignedTxId] = useState<string | null>(() => readSession<string>(signedKey));
   const [saving, setSaving] = useState(false);
+  const [stage, setStage] = useState<Stage>("idle");
+  const [celebrate, setCelebrate] = useState(false);
+  const stalled = useStalled(stage === "waiting" && wallet.status === "signing");
 
   const token = a.intent.tokenOutSymbol ?? a.intent.tokenOut;
   const leftMs = Date.parse(a.createdAt) + SCHEDULE_LIFE_MS - now;
@@ -160,13 +168,17 @@ function ApprovalItem({ approval: a, now, limit }: { approval: ApprovalRow; now:
     if (check.state !== "ok" || check.scheduleId !== scheduleId) throw new Error(REFUSAL);
     if (signedTxId) return save(signedTxId);
     setError(null);
+    setFailedTx(null);
+    setStage("waiting");
     let txId: string;
     try {
       txId = await wallet.signSchedule(scheduleId, { onLate: (late) => keep(late) });
     } catch (err) {
-      const words = (err as Error).message;
+      const words = plainWalletError(err);
       const failed = txIdOf(err);
       setError(words);
+      setFailedTx(failed ?? null);
+      setStage("error");
       toast({ title: words, tone: "error", view: failed ? { href: txUrl(failed) } : undefined });
       throw err;
     }
@@ -183,19 +195,23 @@ function ApprovalItem({ approval: a, now, limit }: { approval: ApprovalRow; now:
   async function save(txId: string) {
     setError(null);
     setSaving(true);
+    setStage("sending");
     try {
       await api(`/approvals/${a.id}`, "POST", { approved: true, txId });
     } catch (err) {
       const words = `Signed on Hedera, but Alter could not record it: ${(err as Error).message}`;
       setError(words);
+      setStage("error");
       toast({ title: words, tone: "error", view: { href: txUrl(txId) } });
       setSaving(false);
       return;
     }
     writeSession(signedKey, null);
+    setCelebrate(claimFirst(wallet.me?.accountId, "trade"));
+    setStage("success");
     toast({ title: `Signed. The ${token} buy runs when Hedera executes it.`, view: { href: txUrl(txId) } });
-    // A beat on "Signed" before the item leaves for the Log.
-    await new Promise((r) => setTimeout(r, 380));
+    // A beat on the success state before the item leaves for the Log.
+    await new Promise((r) => setTimeout(r, 1400));
     leave("Asked, you signed");
   }
 
@@ -204,7 +220,7 @@ function ApprovalItem({ approval: a, now, limit }: { approval: ApprovalRow; now:
     setError(null);
     try {
       await api(`/approvals/${a.id}`, "POST", { approved: false });
-      toast({ title: `Rejected. Alter won't buy ${token}.` });
+      toast({ title: `Declined. Alter won't buy ${token}.` });
       leave("Asked, you rejected");
     } catch (err) {
       setError((err as Error).message);
@@ -212,67 +228,103 @@ function ApprovalItem({ approval: a, now, limit }: { approval: ApprovalRow; now:
     }
   }
 
+  const checked = check.state === "ok" && check.scheduleId === a.scheduleId;
+
   return (
     <motion.li
       ref={ref}
       layout
-      initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.96 }}
+      initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.98 }}
       animate={{ opacity: gone ? 0 : 1, scale: 1, transition: gone ? { duration: 0.12 } : spring }}
       exit={{ opacity: 0, transition: exitFast }}
       data-approval={a.id}
-      className="border-b border-hair py-7 first:pt-0 last:border-b-0"
+      className="tx-ask"
     >
-      <div className="flex items-baseline justify-between gap-4">
-        <p className="text-[28px] leading-[34px] font-medium tracking-[-0.025em] text-ink tabular-nums">
-          {hbarText(a.intent.amountIn)} HBAR <span className="text-sub">→</span> {token}
-        </p>
-        <p className={expired ? "flex-none text-[13px] text-refuse" : "flex-none text-[13px] text-sub tabular-nums"}>
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-[15px] font-medium">Buy {token}</p>
+          <Money hbar={a.intent.amountIn} className="mt-2" />
+        </div>
+        <span className={expired ? "tx-chip flex-none tx-ask-danger" : "tx-chip flex-none"}>
           {expired ? "Expired" : `Expires in ${Math.max(1, Math.ceil(leftMs / 60_000))} min`}
-        </p>
+        </span>
       </div>
-      <p className="mt-2 text-[15px] leading-[1.4] tracking-[-0.01em] text-text2">
+      <p className="tx-sub mt-4 text-[15px] leading-[1.4]">
         {`From your ${token} card · over your ${limit !== null ? `${hbarText(limit)} HBAR` : "per-trade"} limit`}
         {advanced && a.scheduleId ? (
           <>
             {" · schedule "}
-            <a href={a.scheduleUrl ?? undefined} target="_blank" rel="noreferrer" className="font-mono text-[13px] text-ink underline-offset-2 hover:underline">
+            <a href={a.scheduleUrl ?? undefined} target="_blank" rel="noreferrer" className="font-mono text-[13px] underline-offset-4 hover:underline">
               {a.scheduleId}
             </a>
           </>
         ) : null}
       </p>
 
-      {a.scheduleId ? <ScheduleReview check={check} payer={wallet.me?.accountId ?? null} onRetry={recheck} /> : null}
-
-      <div className="mt-5 flex items-center gap-5">
-        {signedTxId ? (
-          <>
-            <button type="button" className="btn btn-fill h-11 min-w-[168px] px-6 disabled:opacity-60" onClick={() => void save(signedTxId)} disabled={busy}>
-              <TextMorph>{saving || gone ? "Saving" : "Save again"}</TextMorph>
-            </button>
-            <a href={txUrl(signedTxId)} target="_blank" rel="noreferrer" className="more text-[15px]">
-              View <span aria-hidden="true">›</span>
-            </a>
-          </>
+      <TxSwap state={stage === "idle" || (stage === "error" && !error) ? "idle" : stage} className="mt-5">
+        {stage === "waiting" ? (
+          <TxWaiting stalled={stalled} onCancel={wallet.cancelSigning} />
+        ) : stage === "sending" ? (
+          <TxSending text="Saving your signature with Alter. Hedera runs the buy once it has it." />
+        ) : stage === "success" ? (
+          <TxSuccess title={`The ${token} buy is signed`} text="Hedera runs it from your vault." hbar={a.intent.amountIn} txIds={signedTxId ? [signedTxId] : []} confetti={celebrate} />
+        ) : stage === "error" && error ? (
+          <TxError reason={error} txId={signedTxId ?? failedTx}>
+            <div className="mt-5 flex w-full flex-col gap-2 sm:flex-row sm:justify-center">
+              {signedTxId ? (
+                <Button size="lg" loading={saving || gone} onClick={() => void save(signedTxId)} className="sm:min-w-[200px]">
+                  Save again
+                </Button>
+              ) : (
+                <Button
+                  size="lg"
+                  onClick={() => {
+                    setError(null);
+                    setStage("idle");
+                  }}
+                  className="sm:min-w-[200px]"
+                >
+                  Try again
+                </Button>
+              )}
+            </div>
+          </TxError>
         ) : (
-          <>
-            <HoldButton
-              label="Hold to sign"
-              busyLabel="Signing"
-              doneLabel="Signed"
-              description={`Press and hold to sign schedule ${a.scheduleId ?? ""}: buy ${token} with ${hbarText(a.intent.amountIn)} HBAR.`}
-              disabled={expired || busy || !a.scheduleId || check.state !== "ok" || check.scheduleId !== a.scheduleId}
-              onComplete={sign}
-            />
-            <button type="button" className="more rounded px-1 text-[15px] disabled:opacity-50" onClick={reject} disabled={busy}>
-              <TextMorph>{rejecting ? "Rejecting" : "Reject"}</TextMorph>
-            </button>
-          </>
+          <div>
+            {a.scheduleId ? <ScheduleReview check={check} payer={wallet.me?.accountId ?? null} onRetry={recheck} /> : null}
+            <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:items-center">
+              {signedTxId ? (
+                <>
+                  <Button size="lg" loading={saving || gone} onClick={() => void save(signedTxId)} className="sm:min-w-[200px]">
+                    Save again
+                  </Button>
+                  <div className="flex justify-center px-3">
+                    <HashScanLink txId={signedTxId} label="View" />
+                  </div>
+                </>
+              ) : (
+                <>
+                  <HoldButton
+                    label="Hold to sign"
+                    busyLabel="Signing"
+                    doneLabel="Signed"
+                    description={`Press and hold to sign schedule ${a.scheduleId ?? ""}: buy ${token} with ${hbarText(a.intent.amountIn)} HBAR.`}
+                    disabled={expired || busy || !a.scheduleId || !checked}
+                    onComplete={sign}
+                    className="sm:min-w-[220px]"
+                  />
+                  <Button variant="secondary" size="lg" loading={rejecting} disabled={busy && !rejecting} onClick={() => void reject()}>
+                    Decline
+                  </Button>
+                </>
+              )}
+            </div>
+            <p aria-live="polite" className="mt-2 min-h-[18px] text-[13px] leading-[18px] tx-ask-danger">
+              {stage === "idle" ? (error ?? "") : ""}
+            </p>
+          </div>
         )}
-      </div>
-      <p aria-live="polite" className="mt-2 min-h-[18px] text-[13px] leading-[18px] text-refuse">
-        {error ?? ""}
-      </p>
+      </TxSwap>
     </motion.li>
   );
 }
@@ -280,35 +332,41 @@ function ApprovalItem({ approval: a, now, limit }: { approval: ApprovalRow; now:
 function ScheduleReview({ check, payer, onRetry }: { check: ScheduleState; payer: string | null; onRetry: () => void }) {
   if (check.state === "ok") {
     return (
-      <div className="mt-4">
-        <CallItem call={check.call} payer={payer} notes={check.notes} />
+      <div className="flex flex-col gap-3">
+        <p className="tx-checked">
+          <ShieldCheck weight="fill" aria-hidden="true" />
+          Checked against Hedera
+        </p>
+        <TxReview calls={[check.call]} payer={payer} notes={check.notes} note={check.call.label} feeUsd={SCHEDULE_SIGN_USD} amountShown />
       </div>
     );
   }
   if (check.state === "loading") {
     return (
-      <div aria-busy="true" aria-label="Reading the schedule from Hedera" className="mt-4 rounded-[14px] bg-field px-4 py-3">
-        <SkeletonText size={15} width="70%" />
-        <SkeletonText size={13} width="90%" />
-        <SkeletonText size={13} width="60%" />
-        <SkeletonText size={13} width="50%" />
-      </div>
+      <Loading label="Reading the schedule from Hedera" className="flex flex-col gap-3">
+        <Skeleton width={170} height={14} />
+        <Skeleton height={124} radius={20} />
+      </Loading>
     );
   }
   if (check.state === "refused") {
     return (
-      <div role="alert" className="mt-4 rounded-[14px] bg-field px-4 py-3">
-        <p className="text-[15px] leading-[1.4] tracking-[-0.01em] text-refuse">{REFUSAL}</p>
-        <p className="mt-1 text-[13px] leading-[1.4] text-sub">{check.problems.join(" ")}</p>
+      <div role="alert" className="flex flex-col gap-2 tx-ask-panel">
+        <p className="tx-checked tx-ask-danger">
+          <ShieldWarning weight="fill" aria-hidden="true" />
+          Checked against Hedera
+        </p>
+        <p className="text-[15px] leading-[1.4] font-medium">{REFUSAL}</p>
+        <p className="tx-sub text-[13px] leading-[1.4]">{check.problems.join(" ")}</p>
       </div>
     );
   }
   return (
-    <div className="mt-4 rounded-[14px] bg-field px-4 py-3">
-      <p className="text-[15px] leading-[1.4] tracking-[-0.01em] text-ink">Alter couldn't read this request from Hedera, so it can't be signed yet.</p>
-      <p className="mt-1 text-[13px] leading-[1.4] text-sub">{check.message}</p>
-      <button type="button" className="more mt-1 text-[13px]" onClick={onRetry}>
-        Try again <span aria-hidden="true">›</span>
+    <div className="flex flex-col gap-1 tx-ask-panel">
+      <p className="text-[15px] leading-[1.4]">Alter couldn't read this request from Hedera, so it can't be signed yet.</p>
+      <p className="tx-sub text-[13px] leading-[1.4]">{check.message}</p>
+      <button type="button" className="tx-link mt-1 self-start !text-[13px]" onClick={onRetry}>
+        Try again
       </button>
     </div>
   );
@@ -316,22 +374,23 @@ function ScheduleReview({ check, payer, onRetry }: { check: ScheduleState; payer
 
 function InboxSkeleton() {
   return (
-    <div role="status" aria-label="Loading approvals">
+    <Loading label="Loading approvals" className="flex flex-col gap-4">
       {Array.from({ length: 2 }, (_, i) => (
-        <div key={i} className="border-b border-hair py-7 first:pt-0 last:border-b-0">
-          <span className="flex h-[34px] items-center">
-            <Skeleton className="h-[24px] w-[200px]" radius={6} />
-          </span>
-          <div className="mt-2">
-            <SkeletonText size={15} width="80%" />
-            <SkeletonText size={13} width="50%" />
+        <div key={i} className="rounded-[28px] bg-[var(--tx-tile)] p-7">
+          <div className="flex items-start justify-between">
+            <div className="flex flex-col gap-3">
+              <Skeleton width={90} height={14} />
+              <Skeleton width={160} height={40} radius={10} />
+            </div>
+            <Skeleton width={130} height={32} radius={999} />
           </div>
-          <div className="mt-5 flex items-center gap-5">
-            <Skeleton className="h-11 w-[168px]" radius={22} />
+          <Skeleton className="mt-5" width="60%" height={14} />
+          <div className="mt-6 flex gap-2">
+            <Skeleton width={220} height={56} radius={999} />
+            <Skeleton width={120} height={56} radius={999} />
           </div>
-          <div className="mt-2 h-[18px]" />
         </div>
       ))}
-    </div>
+    </Loading>
   );
 }
