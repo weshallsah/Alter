@@ -29,6 +29,7 @@ import {
 import { schema, type Db } from "@alter/db";
 import { and, asc, desc, eq, gte, inArray, isNull, lt, ne } from "drizzle-orm";
 import { backingOff, refusalBackoff } from "./backoff.js";
+import { revertWords } from "./revert-words.js";
 import type { WorkerConfig } from "./config.js";
 import { sha256, submitHcsMessage } from "./hcs.js";
 import { buildIntent, expectedSlippageBps, exposurePct, fromTinybar, minOutFor, spotOut, toTinybar } from "./intent.js";
@@ -268,7 +269,7 @@ async function runCard(
     state.spentTodayAmount += intent.amountIn;
     deps.log(`traded ${intent.amountIn} HBAR -> ${safeTokenSymbol(pool.token.symbol, tokenId)} from ${ctx.vault}: ${acted.tx.txId}`);
   } else if (acted.tx) {
-    explanation += ` The wallet contract rejected the trade on-chain: ${acted.tx.revert ?? acted.tx.status}.`;
+    explanation += ` ${revertWords(acted.tx.revert, acted.tx.status)}`;
   }
 
   const intentHash = sha256(intentHashInput(intent));
