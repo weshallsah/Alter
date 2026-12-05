@@ -2,6 +2,7 @@
 
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
+import { CallItem } from "@/components/call-review";
 import { HoldButton } from "@/components/hold-button";
 import { PlaceState } from "@/components/place";
 import { Skeleton, SkeletonText } from "@/components/skeleton";
@@ -10,7 +11,8 @@ import { TextMorph } from "@/components/tray";
 import { api } from "@/lib/client";
 import { flyToPlace } from "@/lib/fly-to-place";
 import { exitFast, spring } from "@/lib/motion";
-import type { ApprovalRow } from "@/lib/types";
+import type { ReviewCall } from "@/lib/describe-call";
+import type { ApprovalRow, Vault } from "@/lib/types";
 import { hbarText, txUrl } from "@/lib/vault-calls";
 import { useVaultState } from "@/lib/vault-state";
 import { useWallet } from "@/lib/wallet";
@@ -18,6 +20,60 @@ import { txIdOf } from "@/lib/wallet/errors";
 
 /** A schedule made without an explicit expiry lapses 30 minutes after creation (packages/chain schedule.ts). */
 const SCHEDULE_LIFE_MS = 30 * 60_000;
+
+type ScheduleState =
+  | { state: "loading" }
+  | { state: "ok"; call: ReviewCall; notes: { token: string; minOut: string } }
+  | { state: "refused"; problems: string[] }
+  | { state: "unread"; message: string };
+
+const REFUSAL = "This request doesn't match what Alter showed you, so it can't be signed.";
+
+/** Reads the schedule from Hedera and checks it is the ownerSwap the ask shows, before anything can be signed. */
+function useScheduleCheck(a: ApprovalRow, vault: Vault | null, token: string): [ScheduleState, () => void] {
+  const [check, setCheck] = useState<ScheduleState>({ state: "loading" });
+  const [attempt, setAttempt] = useState(0);
+  const vaultId = vault?.contractId ?? null;
+  const vaultAddress = vault?.address ?? null;
+  useEffect(() => {
+    if (!a.scheduleId || !vaultId || !vaultAddress) return;
+    const scheduleId = a.scheduleId;
+    let alive = true;
+    setCheck({ state: "loading" });
+    (async (): Promise<ScheduleState> => {
+      const m = await import("@/lib/schedule-check");
+      const decoded = m.decodeSchedule((await m.fetchSchedule(scheduleId)).transaction_body);
+      const minAmountOut = a.minAmountOut && /^\d+$/.test(a.minAmountOut) ? BigInt(a.minAmountOut) : null;
+      const problems = m.checkSchedule(decoded, {
+        vault: { contractId: vaultId, address: vaultAddress },
+        tokenOut: a.intent.tokenOut,
+        amountInTinybar: m.toTinybar(a.intent.amountIn),
+        minAmountOut,
+      });
+      if (problems.length) return { state: "refused", problems };
+      const decimals = await m.fetchDecimals(a.intent.tokenOut);
+      const min = decoded.minAmountOut!;
+      return {
+        state: "ok",
+        call: {
+          label: `Buy ${token} with ${hbarText(a.intent.amountIn)} HBAR from your vault`,
+          contractId: decoded.contractNum ?? vaultId,
+          fn: "ownerSwap",
+          args: [decoded.tokenOut!, decoded.amountIn!.toString(), min.toString()],
+          gas: decoded.gas,
+        },
+        notes: { token, minOut: decimals === null ? `${min} of the smallest unit` : `${m.unitsText(min, decimals)} ${token}` },
+      };
+    })().then(
+      (next) => alive && setCheck(next),
+      (err: unknown) => alive && setCheck({ state: "unread", message: err instanceof Error ? err.message : "Could not read the schedule." }),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [a.scheduleId, a.minAmountOut, a.intent.tokenOut, a.intent.amountIn, vaultId, vaultAddress, token, attempt]);
+  return [check, () => setAttempt((n) => n + 1)];
+}
 
 function useNow(everyMs: number) {
   const [now, setNow] = useState(() => Date.now());
@@ -71,6 +127,7 @@ function ApprovalItem({ approval: a, now, limit }: { approval: ApprovalRow; now:
   const leftMs = Date.parse(a.createdAt) + SCHEDULE_LIFE_MS - now;
   const expired = leftMs <= 0;
   const busy = rejecting || gone;
+  const [check, recheck] = useScheduleCheck(a, wallet.me?.vault ?? null, token);
 
   function leave(label: string) {
     setGone(true);
@@ -80,6 +137,7 @@ function ApprovalItem({ approval: a, now, limit }: { approval: ApprovalRow; now:
 
   async function sign() {
     if (!a.scheduleId) throw new Error("This ask has no scheduled transaction.");
+    if (check.state !== "ok") throw new Error(REFUSAL);
     setError(null);
     let txId: string;
     try {
@@ -149,13 +207,15 @@ function ApprovalItem({ approval: a, now, limit }: { approval: ApprovalRow; now:
         ) : null}
       </p>
 
+      {a.scheduleId ? <ScheduleReview check={check} payer={wallet.me?.accountId ?? null} onRetry={recheck} /> : null}
+
       <div className="mt-5 flex items-center gap-5">
         <HoldButton
           label="Hold to sign"
           busyLabel="Signing"
           doneLabel="Signed"
           description={`Press and hold to sign schedule ${a.scheduleId ?? ""}: buy ${token} with ${hbarText(a.intent.amountIn)} HBAR.`}
-          disabled={expired || busy || !a.scheduleId}
+          disabled={expired || busy || !a.scheduleId || check.state !== "ok"}
           onComplete={sign}
         />
         <button type="button" className="more rounded px-1 text-[15px] disabled:opacity-50" onClick={reject} disabled={busy}>
@@ -166,6 +226,43 @@ function ApprovalItem({ approval: a, now, limit }: { approval: ApprovalRow; now:
         {error ?? ""}
       </p>
     </motion.li>
+  );
+}
+
+function ScheduleReview({ check, payer, onRetry }: { check: ScheduleState; payer: string | null; onRetry: () => void }) {
+  if (check.state === "ok") {
+    return (
+      <div className="mt-4">
+        <CallItem call={check.call} payer={payer} notes={check.notes} />
+      </div>
+    );
+  }
+  if (check.state === "loading") {
+    return (
+      <div aria-busy="true" aria-label="Reading the schedule from Hedera" className="mt-4 rounded-[14px] bg-field px-4 py-3">
+        <SkeletonText size={15} width="70%" />
+        <SkeletonText size={13} width="90%" />
+        <SkeletonText size={13} width="60%" />
+        <SkeletonText size={13} width="50%" />
+      </div>
+    );
+  }
+  if (check.state === "refused") {
+    return (
+      <div role="alert" className="mt-4 rounded-[14px] bg-field px-4 py-3">
+        <p className="text-[15px] leading-[1.4] tracking-[-0.01em] text-refuse">{REFUSAL}</p>
+        <p className="mt-1 text-[13px] leading-[1.4] text-sub">{check.problems.join(" ")}</p>
+      </div>
+    );
+  }
+  return (
+    <div className="mt-4 rounded-[14px] bg-field px-4 py-3">
+      <p className="text-[15px] leading-[1.4] tracking-[-0.01em] text-ink">Alter couldn't read this request from Hedera, so it can't be signed yet.</p>
+      <p className="mt-1 text-[13px] leading-[1.4] text-sub">{check.message}</p>
+      <button type="button" className="more mt-1 text-[13px]" onClick={onRetry}>
+        Try again <span aria-hidden="true">›</span>
+      </button>
+    </div>
   );
 }
 
