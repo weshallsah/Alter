@@ -3,6 +3,7 @@ import type { Habit, Network, PricePoint, Trade } from "@alter/core";
 import type { FastifyRequest } from "fastify";
 import type { ChainOps } from "./chain.js";
 import type { Extraction } from "./compile.js";
+import type { ChatModel } from "./llm/chat.js";
 
 export interface AppDeps {
   /** Resolves true when the database answers. Must not throw. */
@@ -24,6 +25,8 @@ export interface AppDeps {
   word?: (habit: Habit, tokenSymbol: string, sentence: string) => Promise<string>;
   /** Ask the LLM to read the owner's card text into CardInput fields. Absent when no LLM key is set. */
   extract?: (ownerText: string) => Promise<Extraction>;
+  /** The chat model (POST /chat). Absent when no LLM key is set. */
+  chat?: ChatModel;
   logger?: boolean;
 }
 
