@@ -10,6 +10,7 @@ import { useToast } from "@/components/toast";
 import { TextMorph } from "@/components/tray";
 import { api } from "@/lib/client";
 import { flyToPlace } from "@/lib/fly-to-place";
+import { readSession, writeSession } from "@/lib/hooks";
 import { exitFast, spring } from "@/lib/motion";
 import type { ReviewCall } from "@/lib/describe-call";
 import type { ApprovalRow, Vault } from "@/lib/types";
@@ -21,17 +22,19 @@ import { txIdOf } from "@/lib/wallet/errors";
 /** A schedule made without an explicit expiry lapses 30 minutes after creation (packages/chain schedule.ts). */
 const SCHEDULE_LIFE_MS = 30 * 60_000;
 
-type ScheduleState =
+/** Every answer names the schedule it checked, so a check never vouches for a different schedule. */
+type ScheduleState = { scheduleId: string | null } & (
   | { state: "loading" }
   | { state: "ok"; call: ReviewCall; notes: { token: string; minOut: string } }
   | { state: "refused"; problems: string[] }
-  | { state: "unread"; message: string };
+  | { state: "unread"; message: string }
+);
 
 const REFUSAL = "This request doesn't match what Alter showed you, so it can't be signed.";
 
 /** Reads the schedule from Hedera and checks it is the ownerSwap the ask shows, before anything can be signed. */
 function useScheduleCheck(a: ApprovalRow, vault: Vault | null, token: string): [ScheduleState, () => void] {
-  const [check, setCheck] = useState<ScheduleState>({ state: "loading" });
+  const [check, setCheck] = useState<ScheduleState>({ scheduleId: null, state: "loading" });
   const [attempt, setAttempt] = useState(0);
   const vaultId = vault?.contractId ?? null;
   const vaultAddress = vault?.address ?? null;
@@ -40,7 +43,7 @@ function useScheduleCheck(a: ApprovalRow, vault: Vault | null, token: string): [
     if (!a.scheduleId || !vaultId || !vaultAddress || !owner) return;
     const scheduleId = a.scheduleId;
     let alive = true;
-    setCheck({ state: "loading" });
+    setCheck({ scheduleId, state: "loading" });
     (async (): Promise<ScheduleState> => {
       const m = await import("@/lib/schedule-check");
       const schedule = await m.fetchSchedule(scheduleId);
@@ -53,10 +56,11 @@ function useScheduleCheck(a: ApprovalRow, vault: Vault | null, token: string): [
         amountInTinybar: m.toTinybar(a.intent.amountIn),
         minAmountOut,
       }, schedule);
-      if (problems.length) return { state: "refused", problems };
+      if (problems.length) return { scheduleId, state: "refused", problems };
       const decimals = await m.fetchDecimals(a.intent.tokenOut);
       const min = decoded.minAmountOut!;
       return {
+        scheduleId,
         state: "ok",
         call: {
           label: `Buy ${token} with ${hbarText(a.intent.amountIn)} HBAR from your vault`,
@@ -69,13 +73,14 @@ function useScheduleCheck(a: ApprovalRow, vault: Vault | null, token: string): [
       };
     })().then(
       (next) => alive && setCheck(next),
-      (err: unknown) => alive && setCheck({ state: "unread", message: err instanceof Error ? err.message : "Could not read the schedule." }),
+      (err: unknown) => alive && setCheck({ scheduleId, state: "unread", message: err instanceof Error ? err.message : "Could not read the schedule." }),
     );
     return () => {
       alive = false;
     };
   }, [a.scheduleId, a.minAmountOut, a.intent.tokenOut, a.intent.amountIn, vaultId, vaultAddress, owner, token, attempt]);
-  return [check, () => setAttempt((n) => n + 1)];
+  const current: ScheduleState = check.scheduleId === a.scheduleId ? check : { scheduleId: a.scheduleId, state: "loading" };
+  return [current, () => setAttempt((n) => n + 1)];
 }
 
 function useNow(everyMs: number) {
@@ -125,11 +130,15 @@ function ApprovalItem({ approval: a, now, limit }: { approval: ApprovalRow; now:
   const [rejecting, setRejecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [gone, setGone] = useState(false);
+  // A ScheduleSign that landed but Alter didn't record: kept so a retry only saves, never signs twice.
+  const signedKey = `alter.approval-signed:${a.id}`;
+  const [signedTxId, setSignedTxId] = useState<string | null>(() => readSession<string>(signedKey));
+  const [saving, setSaving] = useState(false);
 
   const token = a.intent.tokenOutSymbol ?? a.intent.tokenOut;
   const leftMs = Date.parse(a.createdAt) + SCHEDULE_LIFE_MS - now;
   const expired = leftMs <= 0;
-  const busy = rejecting || gone;
+  const busy = rejecting || gone || saving;
   const [check, recheck] = useScheduleCheck(a, wallet.me?.vault ?? null, token);
 
   function leave(label: string) {
@@ -139,12 +148,14 @@ function ApprovalItem({ approval: a, now, limit }: { approval: ApprovalRow; now:
   }
 
   async function sign() {
-    if (!a.scheduleId) throw new Error("This ask has no scheduled transaction.");
-    if (check.state !== "ok") throw new Error(REFUSAL);
+    const scheduleId = a.scheduleId;
+    if (!scheduleId) throw new Error("This ask has no scheduled transaction.");
+    if (check.state !== "ok" || check.scheduleId !== scheduleId) throw new Error(REFUSAL);
+    if (signedTxId) return save(signedTxId);
     setError(null);
     let txId: string;
     try {
-      txId = await wallet.signSchedule(a.scheduleId);
+      txId = await wallet.signSchedule(scheduleId);
     } catch (err) {
       const words = (err as Error).message;
       const failed = txIdOf(err);
@@ -152,14 +163,25 @@ function ApprovalItem({ approval: a, now, limit }: { approval: ApprovalRow; now:
       toast({ title: words, tone: "error", view: failed ? { href: txUrl(failed) } : undefined });
       throw err;
     }
+    writeSession(signedKey, txId);
+    setSignedTxId(txId);
+    await save(txId);
+  }
+
+  /** Tells Alter about a ScheduleSign the wallet sent. Never asks the wallet again. */
+  async function save(txId: string) {
+    setError(null);
+    setSaving(true);
     try {
       await api(`/approvals/${a.id}`, "POST", { approved: true, txId });
     } catch (err) {
       const words = `Signed on Hedera, but Alter could not record it: ${(err as Error).message}`;
       setError(words);
       toast({ title: words, tone: "error", view: { href: txUrl(txId) } });
+      setSaving(false);
       return;
     }
+    writeSession(signedKey, null);
     toast({ title: `Signed. The ${token} buy runs when Hedera executes it.`, view: { href: txUrl(txId) } });
     // A beat on "Signed" before the item leaves for the Log.
     await new Promise((r) => setTimeout(r, 380));
@@ -213,17 +235,30 @@ function ApprovalItem({ approval: a, now, limit }: { approval: ApprovalRow; now:
       {a.scheduleId ? <ScheduleReview check={check} payer={wallet.me?.accountId ?? null} onRetry={recheck} /> : null}
 
       <div className="mt-5 flex items-center gap-5">
-        <HoldButton
-          label="Hold to sign"
-          busyLabel="Signing"
-          doneLabel="Signed"
-          description={`Press and hold to sign schedule ${a.scheduleId ?? ""}: buy ${token} with ${hbarText(a.intent.amountIn)} HBAR.`}
-          disabled={expired || busy || !a.scheduleId || check.state !== "ok"}
-          onComplete={sign}
-        />
-        <button type="button" className="more rounded px-1 text-[15px] disabled:opacity-50" onClick={reject} disabled={busy}>
-          <TextMorph>{rejecting ? "Rejecting" : "Reject"}</TextMorph>
-        </button>
+        {signedTxId ? (
+          <>
+            <button type="button" className="btn btn-fill h-11 min-w-[168px] px-6 disabled:opacity-60" onClick={() => void save(signedTxId)} disabled={busy}>
+              <TextMorph>{saving || gone ? "Saving" : "Save again"}</TextMorph>
+            </button>
+            <a href={txUrl(signedTxId)} target="_blank" rel="noreferrer" className="more text-[15px]">
+              View <span aria-hidden="true">›</span>
+            </a>
+          </>
+        ) : (
+          <>
+            <HoldButton
+              label="Hold to sign"
+              busyLabel="Signing"
+              doneLabel="Signed"
+              description={`Press and hold to sign schedule ${a.scheduleId ?? ""}: buy ${token} with ${hbarText(a.intent.amountIn)} HBAR.`}
+              disabled={expired || busy || !a.scheduleId || check.state !== "ok" || check.scheduleId !== a.scheduleId}
+              onComplete={sign}
+            />
+            <button type="button" className="more rounded px-1 text-[15px] disabled:opacity-50" onClick={reject} disabled={busy}>
+              <TextMorph>{rejecting ? "Rejecting" : "Reject"}</TextMorph>
+            </button>
+          </>
+        )}
       </div>
       <p aria-live="polite" className="mt-2 min-h-[18px] text-[13px] leading-[18px] text-refuse">
         {error ?? ""}
