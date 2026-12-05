@@ -94,11 +94,12 @@ export const statusRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
       llmConfigured: Boolean(deps.extract ?? deps.word),
       chainError,
       ...(chainState ?? { wallet: null, agent: null, topic: null }),
+      // The worker's detail covers every vault (errors, counts), so only these fields leave the server.
       worker: worker
         ? {
             lastTickAt: worker.lastTickAt,
             secondsAgo: Math.round((Date.now() - worker.lastTickAt.getTime()) / 1000),
-            ...worker.detail,
+            ...(typeof worker.detail.configured === "boolean" ? { configured: worker.detail.configured } : {}),
           }
         : null,
       charter,
