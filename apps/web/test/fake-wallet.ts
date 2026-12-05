@@ -16,6 +16,7 @@ export function fakeWallet(over: Partial<Wallet> = {}): Wallet {
     signIn: vi.fn(),
     signCall: vi.fn(),
     signSchedule: vi.fn(),
+    cancelSigning: vi.fn(),
     refresh: vi.fn(),
     ...over,
   } as Wallet;

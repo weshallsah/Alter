@@ -7,7 +7,7 @@ const backend = vi.hoisted(() => ({ execute: vi.fn(), restore: vi.fn(async () =>
 vi.mock("./config", async (orig) => ({ ...(await orig<object>()), walletConfigured: true }));
 vi.mock("./walletconnect", () => ({ createWalletConnectBackend: async () => backend as unknown as WalletBackend }));
 
-import { WalletProvider, useWallet, type Wallet } from "./provider";
+import { CANCELLED, WalletProvider, useWallet, type Wallet } from "./provider";
 
 const me = { accountId: "0.0.42", evmAddress: "0x00000000000000000000000000000000000000aa", vault: { contractId: "0.0.7001", address: "0x1234567890abcdef1234567890abcdef12345678", ownerAccountId: "0.0.42", ownerEvm: "0x00000000000000000000000000000000000000aa", deployTx: "0x", url: "" } };
 const pause = { contractId: "0.0.7001", fn: "setPaused" as const, args: [true], gas: 100_000, label: "Pause" };
@@ -59,5 +59,21 @@ describe("WalletProvider.signCall", () => {
       await expect(w.current.signCall(fresh)).rejects.toThrow(/not your vault/);
       expect(await w.current.signCall(fresh, { vault: "0.0.8000" })).toBe("0.0.42@1.1");
     });
+  });
+
+  it("Cancel rejects a signature the wallet never answers and resets the status", async () => {
+    backend.execute.mockReturnValue(new Promise(() => {}));
+    const w = await mount();
+    let settled!: Promise<unknown>;
+    await act(async () => {
+      settled = w.current.signCall(pause).catch((e: Error) => e);
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(w.current.status).toBe("signing");
+    await act(async () => {
+      w.current.cancelSigning();
+      expect(((await settled) as Error).message).toBe(CANCELLED);
+    });
+    expect(w.current.status).toBe("ready");
   });
 });

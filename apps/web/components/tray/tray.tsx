@@ -92,8 +92,25 @@ export function TrayTrigger({
   );
 }
 
+/** After this long without an answer the wallet is likely stuck, so the tray lets go. */
+export const WALLET_PATIENCE_MS = 90_000;
+const STALLED = "Your wallet hasn't answered. Check it, or cancel.";
+
+function useStalled(active: boolean, ms: number): boolean {
+  const [stalled, setStalled] = useState(false);
+  useEffect(() => {
+    setStalled(false);
+    if (!active) return;
+    const t = setTimeout(() => setStalled(true), ms);
+    return () => clearTimeout(t);
+  }, [active, ms]);
+  return active && stalled;
+}
+
 export function Tray({ tray, steps, step, onBack, error, locked }: TrayProps) {
-  const signing = useWallet().status === "signing";
+  const wallet = useWallet();
+  const signing = wallet.status === "signing";
+  const stalled = useStalled(signing && tray.open, WALLET_PATIENCE_MS);
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
 
@@ -106,7 +123,16 @@ export function Tray({ tray, steps, step, onBack, error, locked }: TrayProps) {
 
   if (!mounted) return null;
   return createPortal(
-    <AnimatePresence>{tray.open ? <TrayPanel key="tray" tray={tray} steps={steps} step={step} onBack={onBack} error={error} locked={locked || signing} /> : null}</AnimatePresence>,
+    <AnimatePresence>{tray.open ? <TrayPanel
+          key="tray"
+          tray={tray}
+          steps={steps}
+          step={step}
+          onBack={onBack}
+          error={error}
+          locked={locked || (signing && !stalled)}
+          stalled={stalled ? wallet.cancelSigning : undefined}
+        /> : null}</AnimatePresence>,
     document.body,
   );
 }
@@ -119,7 +145,7 @@ const stepVariants: Variants = {
 
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
-function TrayPanel({ tray, steps, step, onBack, error, locked }: TrayProps) {
+function TrayPanel({ tray, steps, step, onBack, error, locked, stalled }: TrayProps & { stalled?: () => void }) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const current = steps[Math.min(step, steps.length - 1)];
@@ -254,9 +280,16 @@ function TrayPanel({ tray, steps, step, onBack, error, locked }: TrayProps) {
             </motion.div>
 
             <div className="px-6 pb-6">
-              <p aria-live="polite" className="flex min-h-[38px] items-center text-[13px] leading-[1.35] text-refuse">
-                {error ?? ""}
-              </p>
+              <div className="flex min-h-[38px] items-center justify-between gap-3">
+                <p aria-live="polite" className={cx("text-[13px] leading-[1.35]", stalled ? "text-sub" : "text-refuse")}>
+                  {stalled ? STALLED : (error ?? "")}
+                </p>
+                {stalled ? (
+                  <button type="button" className="more flex-none rounded text-[13px]" onClick={stalled}>
+                    Cancel
+                  </button>
+                ) : null}
+              </div>
               {current.primary ? (
                 <button
                   type="button"
