@@ -31,6 +31,28 @@ Tick an item when its commit lands. One commit each, tests after each.
   - Before and after screenshots in `docs/ui/`.
 - [x] After 7: rebuild the containers and confirm every panel loads against the live vault without sending a transaction. Then stop and report: what passed, what failed, what was not verified.
 
+- [ ] 6b. Assistant chat as a pop-up:
+  - A floating button at the bottom right of every page. Clicking it opens a chat box above it; it can be minimised and keeps its conversation while the owner moves between pages. On a phone it opens full width from the bottom.
+  - It must never cover the Approve and Reject buttons or a confirm dialog.
+  - When empty: a short greeting and four suggested questions ("What did my agent do today?", "Why was my last trade refused?", "How much of my daily limit is left?", "How do I teach a new habit?").
+  - It answers three kinds of question: (a) about the owner's agent (trades, cards, rules, limits, metrics) with a link to the trade or card it refers to, and "no record" when there is none; (b) about using the app (fund the wallet, set limits, arm or pause a card, approve a request, revoke the agent); (c) general market questions, plain explanations only, no price predictions and no advice on what to buy.
+  - Teaching a new card from the chat goes through the existing compile and confirm step, shown inside the chat box. The chat cannot change rules, approve requests or send transactions; for those it points to the right button.
+  - A typing state, a clear error with a retry when the LLM call fails, and a clear message when no LLM key is set.
+  - Keeps the citation and no-record rules.
+- [ ] 7b. Consumer-ready UI and UX, for a person who has never used a trading bot and does not know Hedera terms:
+  - Plain language on screen, labels only (code names stay): "Rules" for Charter, "Habits" for cards, "Needs your approval" for asks, "Spending limit" for cap; a one-line explanation or tooltip wherever a technical term stays.
+  - First-run guide: a short checklist at the top until done (fund the wallet, set your limits, turn on a habit), each step linking to the right place.
+  - Summary row kept: spent today against the daily limit as a bar, agent status in words (Active, Paused, Stopped).
+  - A pending approval written as a sentence: what the agent wants to buy, how much, why, and when the request expires.
+  - Confirm dialogs say in plain words what will happen and what it costs.
+  - Activity as a readable timeline ("Bought 0.5 HBAR of SAUCE because the price fell 0.6% in a minute"), the HashScan link a secondary detail.
+  - Friendly loading, empty and error states; errors say what to do next.
+  - Amounts always show their unit; times relative, with the exact time on hover.
+  - Phone and laptop widths, readable contrast, visible keyboard focus, tap-sized buttons.
+  - "Demo data" badge and the operational-metrics labels kept; no profit figures.
+  - Before and after screenshots at phone and laptop widths in `docs/ui/`.
+- [ ] After 7b: rebuild the containers, confirm every page and the chat load against the live vault without sending a transaction, confirm no card is armed. Then stop and report, with the transactions and HBAR needed for one final live rehearsal.
+
 ## Final check (2026-12-05, 13:09 UTC)
 
 `docker compose up -d --build` at 6f41f67. Every endpoint behind a panel answered 200 against the live vault 0.0.11740560: health, config, status, wallet, wallet/history, decisions, approvals, proposals, cards, metrics, habits; the web app answered 200 and every panel rendered (docs/ui/after-live-containers.png). One chat question was asked (an LLM call, no Hedera transaction); it answered with citations to decisions #38, #39, #40 and the metrics. Last decision (#40) and last vault transaction (0.0.11733148@1796471661.304004001) were the same before and after: nothing was sent.
