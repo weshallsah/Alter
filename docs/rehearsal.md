@@ -65,3 +65,20 @@ The fix `4832d91` puts the one-armed-card-per-token rule in one shared function 
 - Cards: none armed (b4ee44a6, 2c26d38e and 9f0382e8 paused; 9f0382e8 paused by hand after the stop, database only).
 - Agent: 0.0.11733148 (set). Vault not paused. Charter v17. Agent spend today: 2.5 of 10 HBAR.
 - Vault balance (mirror node, after the last change at 1796466130.469009787): **6.5 HBAR, 475.361304 SAUCE**. Agent account: 6.597 HBAR.
+
+---
+
+# Step 10 re-run and condition 5 (2026-12-05, 11:54 UTC)
+
+Approved by the owner after the stop above. The 4-minute backoff had ended about 85 minutes earlier. **Result: PASS. The rehearsal is complete.**
+
+| # | Step | Result | Transactions |
+|---|---|---|---|
+| 10 | Trade again | PASS. Chat card 9f0382e8 re-armed (the database showed it as the only armed card). Mover −0.65%; verdict allow; agent `swap()` 0.5 HBAR → SAUCE, **SUCCESS** (decision 40, HCS #60). Mover +0.65%. | mover https://hashscan.io/testnet/transaction/0.0.11733146@1796471659.348666014 · agent https://hashscan.io/testnet/transaction/0.0.11733148@1796471661.304004001 · mover https://hashscan.io/testnet/transaction/0.0.11733146@1796471676.968533469 · HCS #60 |
+| cond. 5 | Restore the habit card and leave everything paused | PASS (database only). Chat card 9f0382e8 paused. Habit card b4ee44a6 (−0.4%, 1 HBAR, matching its evidence) re-armed, then paused, so the Habits panel shows it as the current card. Armed cards: 0. | none |
+
+## Final state
+
+- Cards: none armed. Habit card b4ee44a6 is current at −0.4% / 1 HBAR (paused). 2c26d38e (−0.64% / 3 HBAR) and chat card 9f0382e8 paused.
+- Agent: 0.0.11733148 (set, the worker's account). Vault not paused. Charter v17. Agent spend today: 3 of 10 HBAR.
+- Vault balance (mirror node, consensus 1796471673.496943104): **6 HBAR, 503.28969 SAUCE**. Agent account: 6.26004003 HBAR.
