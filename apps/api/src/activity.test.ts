@@ -149,7 +149,7 @@ describe("GET /activity", () => {
   // The allowed trade that reverted on-chain (mins 4) counts as refused, by the vault.
   it("shows alice only her own decisions, cards, fires and spend", async () => {
     const body = (await get("/activity?range=1h", "alice")).json();
-    const sum = (k: "allow" | "ask" | "refuse") => body.decisions.reduce((n: number, b: Record<string, number>) => n + b[k], 0);
+    const sum = (k: "allow" | "ask" | "refuse") => body.decisions.reduce((n: number, b: Record<"allow" | "ask" | "refuse", number>) => n + b[k], 0);
     expect({ allow: sum("allow"), ask: sum("ask"), refuse: sum("refuse") }).toEqual({ allow: 1, ask: 0, refuse: 2 });
 
     expect(body.cards.map((c: { id: string }) => c.id).sort()).toEqual([seeded.alice.card, seeded.alice.pausedCard].sort());
@@ -180,7 +180,7 @@ describe("GET /activity", () => {
 
   it("shows bob only his", async () => {
     const body = (await get("/activity?range=1h", "bob")).json();
-    const total = body.decisions.reduce((n: number, b: Record<string, number>) => n + b.allow + b.ask + b.refuse, 0);
+    const total = body.decisions.reduce((n: number, b: Record<"allow" | "ask" | "refuse", number>) => n + b.allow + b.ask + b.refuse, 0);
     expect(total).toBe(3);
     expect(body.cards.map((c: { id: string }) => c.id).sort()).toEqual([seeded.bob.card, seeded.bob.pausedCard].sort());
     expect(body.prices[0].fires.map((f: { verdict: string }) => f.verdict)).toEqual(["refuse", "ask", "ask"]);
@@ -289,7 +289,7 @@ describe("GET /activity with trades whose receipt was lost", () => {
 
   it("counts an unsettled trade as pending, not refused, and a settled one by its real status", async () => {
     const body = (await get("/activity?range=1h", "carol")).json();
-    const sum = (k: "allow" | "ask" | "refuse") => body.decisions.reduce((n: number, b: Record<string, number>) => n + b[k], 0);
+    const sum = (k: "allow" | "ask" | "refuse") => body.decisions.reduce((n: number, b: Record<"allow" | "ask" | "refuse", number>) => n + b[k], 0);
     expect({ allow: sum("allow"), ask: sum("ask"), refuse: sum("refuse") }).toEqual({ allow: 2, ask: 0, refuse: 1 });
     const armed = body.cards.find((c: { id: string }) => c.id === seeded.carol.card);
     expect(armed.metrics).toMatchObject({ fires: 3, allowed: 2, refused: 1 });

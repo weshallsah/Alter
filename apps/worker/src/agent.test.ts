@@ -209,8 +209,8 @@ describe("worker tick with per-user vaults", () => {
 
     const [approval] = await db.db.select().from(schema.approvals);
     expect(approval).toMatchObject({ ownerAccountId: B.owner, scheduleId: null, status: "rejected" });
-    expect(approval.note).toMatch(/could not be created/);
-    expect(approval.decidedAt).not.toBeNull();
+    expect(approval!.note).toMatch(/could not be created/);
+    expect(approval!.decidedAt).not.toBeNull();
     expect(calls.deleted).toEqual([]);
     await tick(deps(ops)); // owner answers are logged at the start of the next tick
     expect(calls.deleted).toEqual([]);

@@ -1,5 +1,5 @@
 import { HASHSCAN, type ScheduleSignProblem } from "@alter/chain";
-import { ApprovalInputSchema, renderCard } from "@alter/core";
+import { ApprovalInputSchema, renderCard, SIGNED_NOT_YET_EXECUTED } from "@alter/core";
 import { schema } from "@alter/db";
 import { and, desc, eq } from "drizzle-orm";
 import type { FastifyPluginAsync } from "fastify";
@@ -11,8 +11,6 @@ import { clearStatusCache } from "./status.js";
 const { approvals, cards, intents } = schema;
 const ParamsSchema = z.object({ id: z.uuid() });
 const QuerySchema = z.object({ status: z.enum(["pending", "approved", "rejected", "all"]).default("pending") });
-/** Signed and checked on the mirror node; the worker fills in the real result once the scheduled swap has run (apps/worker agent.ts). */
-const SIGNED_NOT_YET_EXECUTED = "SIGNED_NOT_YET_EXECUTED";
 /** Mirror reads while the node catches up with a signature the browser just sent. */
 const SIGN_CHECKS = 6;
 const SIGN_CHECK_GAP_MS = 1500;

@@ -7,6 +7,7 @@ import {
   ScheduleSignTransaction,
   type Client,
 } from "@hashgraph/sdk";
+import { SCHEDULE_LIFE_MS } from "@alter/core";
 import { encodeFunctionData, hexToBytes } from "viem";
 import { walletAbi } from "./abi.js";
 import { MirrorError, mirrorGet, type Address } from "./mirror.js";
@@ -64,8 +65,7 @@ export interface ScheduleInfo {
   consensus_timestamp?: string | null;
 }
 
-/** A schedule created without an explicit expiry lapses 30 minutes after it was created. */
-const DEFAULT_SCHEDULE_LIFE_S = 30 * 60;
+const DEFAULT_SCHEDULE_LIFE_S = SCHEDULE_LIFE_MS / 1000;
 /** Slack before an unsigned schedule is called expired, so a last-second signature is not missed. */
 const EXPIRY_MARGIN_S = 60;
 
