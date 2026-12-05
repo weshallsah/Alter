@@ -37,9 +37,6 @@
   --scrim: rgba(10, 10, 10, 0.24);
   --lift: 0 1px 2px rgba(10, 10, 10, 0.05), 0 18px 48px rgba(10, 10, 10, 0.1);
   --asked: var(--ask);
-  --accent: var(--primary);
-  --accent-hi: var(--primary-hi);
-  --on-accent: var(--on-primary);
   color-scheme: light;
 }
 
@@ -98,11 +95,10 @@
   --color-field: var(--field);
   --color-scrim: var(--scrim);
   --color-asked: var(--asked);
-  --color-accent: var(--accent);
-  --color-accent-hi: var(--accent-hi);
-  --color-on-accent: var(--on-accent);
   --font-sans: var(--font-inter), system-ui, sans-serif;
   --font-serif: var(--font-playfair), Georgia, serif;
+  /* Playfair's default figures are old-style ("$o.08"); money wants full-height, even-width digits. */
+  --font-serif--font-feature-settings: "lnum" 1, "tnum" 1;
   --font-mono: var(--font-plex-mono), ui-monospace, monospace;
   --shadow-lift: var(--lift);
   --shadow-menu: var(--menu-lift);
@@ -166,11 +162,14 @@
     line-height: 36px;
     font-weight: 400;
     letter-spacing: -0.01em;
+    font-variant-numeric: lining-nums tabular-nums;
+    font-feature-settings: "lnum" 1, "tnum" 1;
   }
   .money {
     font-family: var(--font-serif);
     font-weight: 400;
-    font-variant-numeric: tabular-nums lining-nums;
+    font-variant-numeric: lining-nums tabular-nums;
+    font-feature-settings: "lnum" 1, "tnum" 1;
     letter-spacing: -0.02em;
   }
   /* "+ 12%" and "77% used": an outlined pill at a tile's top right. */
