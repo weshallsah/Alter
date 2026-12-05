@@ -417,6 +417,36 @@ describe("worker tick with per-user vaults", () => {
     expect(logged).toMatchObject({ txId: "0.0.9@5.0" });
   });
 
+  it("closes a signed ask whose schedule expired before it ran and logs it once", async () => {
+    await addVault(B);
+    await addCharter(B.owner, 0.5);
+    const cardB = await addCard(B.owner);
+    await seedRise();
+    const wallets = new Map([[B.vault, wallet(B.vault)]]);
+    await tick(deps(fakeChain(wallets).ops));
+    const [ask] = await db.db.select().from(schema.approvals);
+    // What the API stores when the owner signs in the dashboard.
+    await db.db
+      .update(schema.approvals)
+      .set({ status: "approved", txId: "0.0.9101@1.2", txStatus: "SIGNED_NOT_YET_EXECUTED", note: "ok", decidedAt: new Date() })
+      .where(eq(schema.approvals.id, ask!.id));
+
+    const later = fakeChain(wallets, { [ask!.scheduleId!]: { executedAt: null, result: null, gone: "expired" } });
+    await tick(deps(later.ops));
+    await tick(deps(later.ops));
+
+    const [closed] = await db.db.select().from(schema.approvals);
+    expect(closed).toMatchObject({ status: "approved", txStatus: "SCHEDULE_EXPIRED" });
+    expect(closed!.note).toMatch(/expired before it ran.*Your note: ok/);
+    expect(closed!.loggedAt).not.toBeNull();
+    const answers = later.calls.hcs.filter((m) => m.type === "decision" && m.cardId === cardB.id && m.event);
+    expect(answers).toEqual([expect.objectContaining({ event: "approved", txId: "0.0.9101@1.2" })]);
+    expect(later.calls.deleted).toEqual([]);
+    const logged = await db.db.select().from(schema.decisions).where(eq(schema.decisions.event, "approved"));
+    expect(logged).toHaveLength(1);
+    expect(logged[0]!.explanation).toMatch(/schedule is gone \(expired\).*nothing was bought/);
+  });
+
   it("reconciles each owner's asks from the mirror node and logs them with owner and vault", async () => {
     await addVault(A);
     await addVault(B);

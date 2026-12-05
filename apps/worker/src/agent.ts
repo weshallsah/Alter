@@ -358,9 +358,19 @@ async function syncSignedSchedules(deps: AgentDeps): Promise<void> {
     .from(approvals)
     .where(and(eq(approvals.status, "approved"), eq(approvals.txStatus, SIGNED_NOT_YET_EXECUTED)));
   for (const a of unsettled) {
-    if (!a.scheduleId) continue;
     try {
-      const run = await ops(deps).getScheduleExecution(a.scheduleId);
+      const run = a.scheduleId ? await ops(deps).getScheduleExecution(a.scheduleId) : { executedAt: null, result: null, gone: "missing" as const };
+      if (run.gone) {
+        // Signed, but the schedule is gone without running: close it so it is logged once instead of waiting forever.
+        const note = `${SCHEDULE_GONE_NOTE} (${run.gone} before it ran)${a.note ? `. Your note: ${a.note}` : ""}`;
+        const closed = await deps.db
+          .update(approvals)
+          .set({ txStatus: `SCHEDULE_${run.gone.toUpperCase()}`, note })
+          .where(and(eq(approvals.id, a.id), eq(approvals.txStatus, SIGNED_NOT_YET_EXECUTED)))
+          .returning({ id: approvals.id });
+        if (closed.length) deps.log(`schedule ${a.scheduleId ?? "(none)"} ${run.gone} after it was signed; the ask is closed`);
+        continue;
+      }
       if (!run.executedAt || !run.result) continue;
       await deps.db.update(approvals).set({ txId: run.executedAt, txStatus: run.result }).where(eq(approvals.id, a.id));
     } catch (err) {
@@ -454,6 +464,8 @@ async function logOwnerAnswers(deps: AgentDeps): Promise<void> {
     const explanation = approved
       ? approval.txStatus === "SUCCESS"
         ? `You signed ${what}, and it went through.`
+        : approval.txStatus?.startsWith("SCHEDULE_")
+          ? `You signed ${what}, but its schedule is gone (${approval.txStatus.slice(9).toLowerCase()}) and never ran, so nothing was bought.`
         : `You signed ${what}, but it failed on-chain and nothing was bought (${approval.txStatus}).`
       : gone
         ? `${approval.note}. You did not sign it, so nothing was traded.`
