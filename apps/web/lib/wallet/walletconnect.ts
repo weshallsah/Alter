@@ -15,7 +15,7 @@ export async function createWalletConnectBackend(projectId: string): Promise<Wal
     {
       name: "Alter",
       description: "Alter learns how you trade, then trades like you, inside rules you sign.",
-      url: "https://altrego.org",
+      url: window.location.origin,
       icons: [new URL("/icon.svg", window.location.origin).href],
     },
     LedgerId.TESTNET,
