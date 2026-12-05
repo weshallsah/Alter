@@ -28,6 +28,37 @@ export function mirrorUrl(): string {
   return (process.env.HEDERA_MIRROR_NODE_URL || "https://testnet.mirrornode.hedera.com").replace(/\/$/, "");
 }
 
+const KNOWN_NETWORKS = ["testnet", "mainnet", "previewnet"] as const;
+
+/**
+ * HEDERA_NETWORK and HEDERA_MIRROR_NODE_URL must name the same network, or the app would sign on one
+ * network and read balances, prices and history from another. The mirror URL's host must name exactly
+ * one network (testnet.mirrornode.hedera.com, mainnet-public.mirrornode.hedera.com, ...); a host that
+ * names none cannot be checked and is refused too. Returns the error to show, or null when they agree.
+ */
+export function networkConfigError(env: NodeJS.ProcessEnv = process.env): string | null {
+  const network = (env.HEDERA_NETWORK || "testnet").trim();
+  const rawMirror = (env.HEDERA_MIRROR_NODE_URL || "https://testnet.mirrornode.hedera.com").trim();
+  const fix = "Set HEDERA_NETWORK and HEDERA_MIRROR_NODE_URL in .env to the same network, e.g. HEDERA_NETWORK=testnet with HEDERA_MIRROR_NODE_URL=https://testnet.mirrornode.hedera.com.";
+  if (!(KNOWN_NETWORKS as readonly string[]).includes(network)) return `HEDERA_NETWORK is "${network}", which is not one of ${KNOWN_NETWORKS.join(", ")}. ${fix}`;
+  let host: string;
+  try {
+    host = new URL(rawMirror).hostname.toLowerCase();
+  } catch {
+    return `HEDERA_MIRROR_NODE_URL "${rawMirror}" is not a URL. ${fix}`;
+  }
+  const named = KNOWN_NETWORKS.filter((n) => host.split(/[.-]/).includes(n));
+  if (named.length !== 1) return `HEDERA_MIRROR_NODE_URL "${rawMirror}" does not name one network in its host, so it cannot be checked against HEDERA_NETWORK="${network}". ${fix}`;
+  if (named[0] !== network) return `HEDERA_NETWORK is "${network}" but HEDERA_MIRROR_NODE_URL "${rawMirror}" is a ${named[0]} mirror node. ${fix}`;
+  return null;
+}
+
+/** Stop a process at startup when the network and the mirror node disagree (see networkConfigError). */
+export function assertNetworkConfig(env: NodeJS.ProcessEnv = process.env): void {
+  const error = networkConfigError(env);
+  if (error) throw new Error(error);
+}
+
 /** The configured network name (HEDERA_NETWORK). Signing still requires testnet (assertTestnet). */
 export const networkName = (): string => (process.env.HEDERA_NETWORK || "testnet").trim();
 

@@ -1,4 +1,4 @@
-import { getHistory, loadRootEnv as loadChainEnv } from "@alter/chain";
+import { getHistory, loadRootEnv as loadChainEnv, networkConfigError } from "@alter/chain";
 import { createDb, loadRootEnv, requireDatabaseUrl } from "@alter/db";
 import { buildApp } from "./app.js";
 import { ExtractionSchema, compilePrompt } from "./compile.js";
@@ -8,6 +8,13 @@ import { createOwnerOps } from "./owner.js";
 
 loadRootEnv();
 loadChainEnv();
+
+// Refuse to start when HEDERA_NETWORK and the mirror node URL name different networks.
+const networkError = networkConfigError();
+if (networkError) {
+  console.error(`api: refusing to start. ${networkError}`);
+  process.exit(1);
+}
 
 const port = Number(process.env.API_PORT ?? 3001);
 const host = process.env.API_HOST ?? "127.0.0.1";

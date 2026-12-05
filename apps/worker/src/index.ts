@@ -1,4 +1,4 @@
-import { loadRootEnv as loadChainEnv, makeClient } from "@alter/chain";
+import { loadRootEnv as loadChainEnv, makeClient, networkConfigError } from "@alter/chain";
 import { createDb, loadRootEnv, requireDatabaseUrl, schema } from "@alter/db";
 import { tick } from "./agent.js";
 import { readConfig } from "./config.js";
@@ -6,6 +6,13 @@ import { parseIntervalMs, startLoop, type Loop } from "./loop.js";
 
 loadRootEnv();
 loadChainEnv();
+
+// Refuse to start when HEDERA_NETWORK and the mirror node URL name different networks.
+const networkError = networkConfigError();
+if (networkError) {
+  console.error(`worker: refusing to start. ${networkError}`);
+  process.exit(1);
+}
 
 const intervalMs = parseIntervalMs(process.env.WORKER_INTERVAL_MS);
 const db = createDb(requireDatabaseUrl());

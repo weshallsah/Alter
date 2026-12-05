@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { demoMode, hashscanSchedule, hashscanTx, networkName, requireDemoMode } from "./env.js";
+import { assertNetworkConfig, demoMode, hashscanSchedule, hashscanTx, networkConfigError, networkName, requireDemoMode } from "./env.js";
 
 const saved = { ...process.env };
 afterEach(() => {
@@ -30,6 +30,23 @@ describe("links and flags from config", () => {
     }
     process.env.ALTER_DEMO = "0";
     expect(demoMode()).toBe(false);
+  });
+
+  it("the network and the mirror node must name the same network", () => {
+    const check = (network: string | undefined, mirror: string | undefined) => networkConfigError({ HEDERA_NETWORK: network, HEDERA_MIRROR_NODE_URL: mirror });
+    expect(check(undefined, undefined)).toBeNull();
+    expect(check("testnet", "https://testnet.mirrornode.hedera.com/")).toBeNull();
+    expect(check("mainnet", "https://mainnet-public.mirrornode.hedera.com")).toBeNull();
+    expect(check("mainnet", "https://mainnet.mirrornode.hedera.com")).toBeNull();
+    expect(check("testnet", "https://mainnet-public.mirrornode.hedera.com")).toMatch(/HEDERA_NETWORK is "testnet" but .* is a mainnet mirror node/);
+    expect(check("mainnet", "https://testnet.mirrornode.hedera.com")).toMatch(/is a testnet mirror node/);
+    expect(check("mainnet", undefined)).toMatch(/is a testnet mirror node/);
+    expect(check("previewnet", "https://testnet.mirrornode.hedera.com")).toMatch(/is a testnet mirror node/);
+    expect(check("testnet", "http://localhost:5551")).toMatch(/does not name one network/);
+    expect(check("testnet", "https://mytestnetmirror.example")).toMatch(/does not name one network/);
+    expect(check("testnet", "not a url")).toMatch(/is not a URL/);
+    expect(check("devnet", "https://testnet.mirrornode.hedera.com")).toMatch(/not one of testnet, mainnet, previewnet/);
+    expect(() => assertNetworkConfig({ HEDERA_NETWORK: "testnet", HEDERA_MIRROR_NODE_URL: "https://mainnet-public.mirrornode.hedera.com" })).toThrow(/mainnet mirror node/);
   });
 
   it("a demo-only script stops with the line to add when demo mode is off", () => {
