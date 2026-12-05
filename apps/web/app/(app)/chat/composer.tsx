@@ -93,6 +93,7 @@ export const Composer = forwardRef<
           placeholder="Message Alter"
           aria-label="Message Alter"
           enterKeyHint="send"
+          data-autofocus=""
           className="block min-h-[24px] flex-1 resize-none bg-transparent py-[8px] text-[16px] leading-6 tracking-[-0.01em] text-ink outline-none placeholder:text-sub disabled:cursor-not-allowed"
         />
         <SendStop streaming={streaming} canSend={canSend} onStop={onStop} />

@@ -51,7 +51,7 @@ export function CommandBlock({ command, done, onDone }: { command: Command; done
   const signs = n ? (n === 1 ? "your wallet signs once" : `your wallet signs ${n} times`) : "nothing to sign";
   const line = [usd, usd ? signs : signs.charAt(0).toUpperCase() + signs.slice(1)].filter(Boolean).join(" · ");
   return (
-    <div className="tile flex flex-col gap-4 sm:flex-row sm:items-center">
+    <div className="tile flex flex-col gap-4 p-5 md:p-5">
       <div className="flex min-w-0 flex-1 items-center gap-4">
         <Illustration name={ART[command.kind] ?? "ask"} size={56} className="flex-none" />
         <div className="min-w-0">
@@ -177,7 +177,7 @@ function CommandTray({ command, done, onDone }: { command: Command; done?: { txI
         tray={tray}
         radius={999}
         surfaceClassName={done ? "bg-tile-hi" : "bg-primary group-hover:bg-primary-hi"}
-        className={done ? "pill h-12 flex-none px-6 text-sub" : "pill h-12 flex-none px-6 text-on-primary"}
+        className={done ? "pill h-12 w-full px-6 text-sub" : "pill h-12 w-full px-6 text-on-primary"}
         disabled={Boolean(done)}
         aria-label={done ? `${command.summary}: done` : `Review: ${command.summary}`}
       >

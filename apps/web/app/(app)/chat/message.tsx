@@ -24,7 +24,7 @@ export const MessageView = memo(function MessageView({
   message: ChatMessage;
   /** False for messages restored from this device: they are already there, so they do not enter. */
   fresh: boolean;
-  /** Alter's face shows on the first reply of a group only. On a phone, tiles take the full width under it. */
+  /** Alter's face shows on the first reply of a group only; tiles take the full width under it. */
   showAvatar: boolean;
   onBlock: (messageId: string, blockId: string, fn: (b: Block) => Block) => void;
   /** Puts a card's words back in the composer to change. */
@@ -32,8 +32,8 @@ export const MessageView = memo(function MessageView({
 }) {
   if (message.role === "user") {
     return (
-      <motion.div {...(fresh ? enter : { initial: false })} className="flex justify-end pl-10">
-        <p className="rounded-[24px] bg-bubble px-5 py-3 text-[16px] leading-6 tracking-[-0.01em] whitespace-pre-wrap text-ink [overflow-wrap:anywhere]">
+      <motion.div {...(fresh ? enter : { initial: false })} className="flex justify-end pl-8">
+        <p className="rounded-[22px] bg-bubble px-4 py-2.5 text-[15px] leading-[22px] tracking-[-0.01em] whitespace-pre-wrap text-ink [overflow-wrap:anywhere]">
           <span className="sr-only">You: </span>
           {message.text}
         </p>
@@ -53,7 +53,7 @@ export const MessageView = memo(function MessageView({
         {waiting || (streaming && message.step) ? <Step label={message.step ?? "Thinking"} /> : null}
         {message.text ? <RichText text={message.text} streaming={streaming} sources={message.sources} /> : null}
         {message.blocks.map((b) => (
-          <motion.div key={b.id} {...(fresh ? enter : { initial: false })} style={{ transformOrigin: "50% 0%" }} className="-ml-10 sm:ml-0">
+          <motion.div key={b.id} {...(fresh ? enter : { initial: false })} style={{ transformOrigin: "50% 0%" }} className="-ml-10">
             {b.type === "card" ? (
               <CardPreview
                 result={b.result}
@@ -89,7 +89,7 @@ type Part = Inline | { t: "refs"; refs: string[] };
 function RichText({ text, streaming, sources }: { text: string; streaming: boolean; sources: Record<string, Source> }) {
   const paras = onceEach(parseRich(text, streaming));
   return (
-    <div className="flex flex-col gap-3 text-[16px] leading-[1.6] tracking-[-0.01em] text-pretty text-ink [overflow-wrap:anywhere]">
+    <div className="flex flex-col gap-3 text-[15px] leading-[1.55] tracking-[-0.01em] text-pretty text-ink [overflow-wrap:anywhere]">
       {paras.map((p, i) =>
         p.t === "p" ? (
           <p key={i} className="whitespace-pre-line">

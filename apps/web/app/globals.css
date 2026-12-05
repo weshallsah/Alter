@@ -403,3 +403,8 @@
     transform: none;
   }
 }
+
+/* The chat on a phone: a full-height sheet from the Dialog. */
+.chat-sheet .ui-dlg__panel {
+  height: 100%;
+}

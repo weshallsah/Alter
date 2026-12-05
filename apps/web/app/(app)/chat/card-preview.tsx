@@ -29,24 +29,24 @@ export function CardPreview({
   // With no exposure limit the default applies, which is not worth a line; anything else Alter assumed is.
   const notes = result.assumptions.filter((a) => !(result.card.conditions.maxExposurePct >= 100 && /exposure/i.test(a)));
   return (
-    <article className="tile" aria-label={`${armed ? "Armed" : "Draft"} card: ${result.sentence}`}>
+    <article className="tile p-5 md:p-5" aria-label={`${armed ? "Armed" : "Draft"} card: ${result.sentence}`}>
       <div className="flex items-center gap-3">
         <TokenMark symbol={result.tokenSymbol} />
         <p className="min-w-0 flex-1 truncate text-[17px] leading-6 font-medium tracking-[-0.01em] text-ink">{result.tokenSymbol} card</p>
         <Chip>{armed ? "Armed" : "Draft"}</Chip>
       </div>
-      <p className="mt-5 text-[17px] leading-[1.5] tracking-[-0.01em] text-pretty text-ink">{result.sentence}</p>
-      <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-4">
+      <p className="mt-4 text-[17px] leading-[1.45] tracking-[-0.01em] text-pretty text-ink">{result.sentence}</p>
+      <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-4">
         {figures.map((f) => (
           <Figure key={f.label} label={f.label} value={f.value} />
         ))}
       </dl>
       {notes.length ? <p className="mt-5 text-[13px] leading-[1.45] text-sub">{notes.join(" ")}</p> : null}
-      <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:items-center">
-        <p className="flex-1 text-[13px] leading-[1.4] text-sub">{armed ? "Armed. The agent is watching it." : "Nothing is saved until you arm it."}</p>
+      <div className="mt-5 flex flex-col gap-3">
+        <p className="text-[13px] leading-[1.4] text-sub">{armed ? "Armed. The agent is watching it." : "Nothing is saved until you arm it."}</p>
         <div className="flex gap-2">
           {armed ? null : (
-            <button type="button" onClick={onEdit} className="pill pill-secondary h-12 flex-1 px-6 sm:flex-none">
+            <button type="button" onClick={onEdit} className="pill pill-secondary h-12 flex-1 px-6">
               Edit
             </button>
           )}
@@ -202,7 +202,7 @@ function ArmTray({ result, armed, onArmed }: { result: CompiledCard; armed?: { c
         tray={tray}
         radius={999}
         surfaceClassName={armed ? "bg-tile-hi" : "bg-primary group-hover:bg-primary-hi"}
-        className={armed ? "pill h-12 flex-1 px-6 text-sub sm:flex-none" : "pill h-12 flex-1 px-6 text-on-primary sm:flex-none"}
+        className={armed ? "pill h-12 flex-[2] px-6 text-sub" : "pill h-12 flex-[2] px-6 text-on-primary"}
         disabled={Boolean(armed)}
         aria-label={armed ? "Card armed" : "Arm card"}
       >

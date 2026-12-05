@@ -79,6 +79,8 @@ export type DialogProps = Shared & {
   locked?: boolean;
   /** Shows ← in the corner instead of ×, for later steps of a flow */
   onBack?: () => void;
+  /** Small buttons in the header, before the × */
+  actions?: ReactNode;
 };
 
 export function Dialog({
@@ -99,6 +101,7 @@ export function Dialog({
   closeLabel = "Close",
   locked,
   onBack,
+  actions,
   ...rest
 }: DialogProps) {
   const [isOpen, setOpen, opener] = useOpenState(open, defaultOpen, onOpenChange);
@@ -119,13 +122,10 @@ export function Dialog({
         busy={locked}
         opener={opener}
         close={
-          closeButton
-            ? onBack
-              ? { label: "Back", onClick: onBack, back: true, hidden: locked }
-              : { label: closeLabel, onClick: () => setOpen(false), hidden: locked }
-            : undefined
+          closeButton ? (onBack ? { label: "Back", onClick: onBack, back: true, hidden: locked } : { label: closeLabel, onClick: () => setOpen(false), hidden: locked }) : undefined
         }
         footer={footer}
+        actions={actions}
       >
         {children}
       </Layer>
@@ -243,9 +243,9 @@ type LayerProps = Omit<Shared, "defaultOpen" | "onOpenChange" | "trigger"> & {
   busy?: boolean;
   close?: { label: string; onClick: () => void; back?: boolean; hidden?: boolean };
   footer?: ReactNode;
+  actions?: ReactNode;
   children?: ReactNode;
 };
-
 
 /** Fired on window with detail true/false when a wallet's own modal opens or closes. */
 export const WALLET_MODAL_EVENT = "alter:wallet-modal";
@@ -270,6 +270,7 @@ function Layer({
   busy,
   close,
   footer,
+  actions,
   children,
   className,
   style,
@@ -301,10 +302,13 @@ function Layer({
   }
   useEffect(() => {
     if (!leaving) return;
-    const t = window.setTimeout(() => {
-      setShown(false);
-      setLeaving(false);
-    }, reduced() ? 0 : EXIT_MS);
+    const t = window.setTimeout(
+      () => {
+        setShown(false);
+        setLeaving(false);
+      },
+      reduced() ? 0 : EXIT_MS,
+    );
     return () => window.clearTimeout(t);
   }, [leaving]);
 
@@ -460,33 +464,34 @@ function Layer({
         <div className="ui-dlg__card">
           <div className="ui-dlg__grab" onPointerDown={onGrabDown} onPointerMove={onGrabMove} onPointerUp={onGrabUp} onPointerCancel={onGrabUp}>
             <span className="ui-dlg__handle" aria-hidden="true" />
-          <div className="ui-dlg__head" data-media={shows(media) || undefined}>
-            <div className="ui-dlg__heading">
-              {shows(media) && <div className="ui-dlg__media">{media}</div>}
-              <h2 className="ui-dlg__title" id={titleId}>
-                {title}
-              </h2>
-              {shows(description) && (
-                <p className="ui-dlg__desc" id={descId}>
-                  {description}
-                </p>
+            <div className="ui-dlg__head" data-media={shows(media) || undefined}>
+              <div className="ui-dlg__heading">
+                {shows(media) && <div className="ui-dlg__media">{media}</div>}
+                <h2 className="ui-dlg__title" id={titleId}>
+                  {title}
+                </h2>
+                {shows(description) && (
+                  <p className="ui-dlg__desc" id={descId}>
+                    {description}
+                  </p>
+                )}
+              </div>
+              {shows(actions) && <div className="ui-dlg__actions">{actions}</div>}
+              {close && (
+                <button
+                  type="button"
+                  className="ui-dlg__close"
+                  aria-label={close.label}
+                  title={close.hidden ? undefined : close.label}
+                  aria-hidden={close.hidden || undefined}
+                  tabIndex={close.hidden ? -1 : undefined}
+                  data-hidden={close.hidden || undefined}
+                  onClick={close.onClick}
+                >
+                  {close.back ? <ArrowLeft weight="bold" aria-hidden="true" /> : <X weight="bold" aria-hidden="true" />}
+                </button>
               )}
             </div>
-            {close && (
-              <button
-                type="button"
-                className="ui-dlg__close"
-                aria-label={close.label}
-                title={close.hidden ? undefined : close.label}
-                aria-hidden={close.hidden || undefined}
-                tabIndex={close.hidden ? -1 : undefined}
-                data-hidden={close.hidden || undefined}
-                onClick={close.onClick}
-              >
-                {close.back ? <ArrowLeft weight="bold" aria-hidden="true" /> : <X weight="bold" aria-hidden="true" />}
-              </button>
-            )}
-          </div>
           </div>
           {shows(children) && <div className="ui-dlg__body">{children}</div>}
         </div>
@@ -536,11 +541,7 @@ const FOCUSABLE = "input, textarea, select, button, [href], [tabindex], [content
 
 /** The controls inside that are shown and reachable by Tab */
 const controls = (root: Element | null) =>
-  root
-    ? [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
-        (el) => el.tabIndex >= 0 && !(el as HTMLButtonElement).disabled && el.getClientRects().length > 0,
-      )
-    : [];
+  root ? [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.tabIndex >= 0 && !(el as HTMLButtonElement).disabled && el.getClientRects().length > 0) : [];
 const firstControl = (root: Element | null) => controls(root)[0] ?? null;
 
 /** Contained: Tab and Shift+Tab go round inside, like the browser does for a modal */
@@ -674,6 +675,7 @@ const css = /* css */ `
   padding: 24px 20px 0 28px;
 }
 .ui-dlg__head:not(:has(.ui-dlg__close)) { padding-inline-end: 28px; }
+.ui-dlg__actions { display: flex; flex: none; align-items: center; gap: 8px; margin: -8px 0; }
 .ui-dlg__head:last-child { padding-bottom: 24px; }
 .ui-dlg__heading { display: grid; flex: 1; gap: 4px; min-width: 0; }
 .ui-dlg__title { margin: 0; font-size: 18px; line-height: 26px; font-weight: 500; letter-spacing: -0.015em; color: var(--ui-dlg-ink); overflow-wrap: anywhere; }
