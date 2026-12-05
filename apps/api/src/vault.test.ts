@@ -94,7 +94,7 @@ describe("arming a habit", () => {
     expect(card.ownerAccountId).toBe(user.accountId);
     expect(card.action).toEqual({ tokenOut: TOKEN, sizeAmount: 1.5 });
     expect(calls).toEqual([
-      { contractId: vault.contractId, fn: "setTokenAllowed", args: [idToAddress(TOKEN), true], gas: 1_000_000, label: `Allow SAUCE (${TOKEN}) in your vault` },
+      { contractId: vault.contractId, fn: "setTokenAllowed", args: [idToAddress(TOKEN), true], gas: 900_000, label: `Allow SAUCE (${TOKEN}) in your vault` },
     ]);
     calls.forEach((c: unknown) => CallSchema.parse(c));
 
@@ -163,7 +163,7 @@ describe("charter: prepare, sign in the browser, confirm", () => {
     expect(prepared.statusCode).toBe(200);
     expect(prepared.json().calls).toEqual([
       { contractId: vault.contractId, fn: "setLimits", args: ["300000000", "1000000000"], gas: 150_000, label: "Set limits: 3 HBAR per trade, 10 HBAR per day" },
-      { contractId: vault.contractId, fn: "setTokenAllowed", args: [idToAddress(TOKEN), true], gas: 1_000_000, label: `Allow SAUCE (${TOKEN}) in your vault` },
+      { contractId: vault.contractId, fn: "setTokenAllowed", args: [idToAddress(TOKEN), true], gas: 900_000, label: `Allow SAUCE (${TOKEN}) in your vault` },
     ]);
 
     const tooEarly = await post("/charter", { ...charterBody, txIds: ["0.0.9101@1.1"] });

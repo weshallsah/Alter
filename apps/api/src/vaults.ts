@@ -83,6 +83,6 @@ export const setTokenAllowedCall = (vault: VaultRow, token: TokenRef, allowed: b
   fn: "setTokenAllowed",
   args: [idToAddress(token.tokenId), allowed],
   // Allowing also associates the vault with the token, which costs far more gas.
-  gas: allowed ? 1_000_000 : 150_000,
+  gas: allowed ? 900_000 : 150_000, // allowing associates the token: measured 756k gas
   label: allowed ? `Allow ${token.symbol} (${token.tokenId}) in your vault` : `Stop allowing ${token.symbol} (${token.tokenId}) in your vault`,
 });

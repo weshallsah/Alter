@@ -115,7 +115,7 @@ describe("chat-taught cards", () => {
     const { card, calls } = res.json();
     expect(card).toMatchObject({ status: "pending_allow", ownerAccountId: alice.accountId, habit: null, evidence: null });
     expect(calls).toEqual([
-      { contractId: vault.contractId, fn: "setTokenAllowed", args: [idToAddress(TOKEN), true], gas: 1_000_000, label: `Allow SAUCE (${TOKEN}) in your vault` },
+      { contractId: vault.contractId, fn: "setTokenAllowed", args: [idToAddress(TOKEN), true], gas: 900_000, label: `Allow SAUCE (${TOKEN}) in your vault` },
     ]);
     h.chain.allow(vault.address, TOKEN);
     const confirmed = await post("alice", `/cards/${card.id}/confirm`, { txIds: ["0.0.8201@1.1"] });
