@@ -86,7 +86,7 @@ export function MakeCardBody({
             !narrow && "sm:col-span-2",
           )}
         >
-          <span className="w-[112px] flex-none text-[13px] leading-[1.3] text-sub">Token</span>
+          <span className={cx(narrow ? "w-[64px]" : "w-[112px]", "flex-none text-[13px] leading-[1.3] text-sub")}>Token</span>
           <input
             name="token"
             value={form.token}

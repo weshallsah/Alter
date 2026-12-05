@@ -1,7 +1,7 @@
 "use client";
 
 import { Wallet as WalletIcon } from "@phosphor-icons/react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useToast } from "@/components/toast";
 import { TextMorph, Tray, TrayTrigger, useTray, type TrayStep } from "@/components/tray";
 import { claimFirst, TxError, TxSending, TxSuccess, TxWaiting } from "@/components/tx";
@@ -28,6 +28,7 @@ export function VaultSetupTray({
   label = "Set up vault",
   disabled,
   onDone,
+  onOpenChange,
 }: {
   amount: string;
   perTrade: number | null;
@@ -37,6 +38,8 @@ export function VaultSetupTray({
   label?: string;
   disabled?: boolean;
   onDone: (txIds: string[]) => void;
+  /** The caller keeps this tray mounted while it is open, even once the vault exists. */
+  onOpenChange?: (open: boolean) => void;
 }) {
   const wallet = useWallet();
   const vaultState = useVaultState();
@@ -66,6 +69,8 @@ export function VaultSetupTray({
       setFailedTx(null);
     } else run.current++;
   }
+
+  useEffect(() => onOpenChange?.(tray.open), [tray.open, onOpenChange]);
 
   const go = (k: Key) => {
     setError(null);
