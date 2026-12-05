@@ -1,5 +1,6 @@
 import {
   DAppConnector,
+  extensionQuery,
   HederaChainId,
   HederaJsonRpcMethod,
   HederaSessionEvent,
@@ -48,7 +49,14 @@ export async function createWalletConnectBackend(projectId: string): Promise<Wal
     async connect(preferred: Preferred) {
       const existing = current();
       if (existing) return existing;
-      const hashpack = connector.extensions.find((e) => e.available && /hashpack/i.test(e.name ?? ""));
+      const find = () => connector.extensions.find((e) => e.available && /hashpack/i.test(e.name ?? ""));
+      let hashpack = find();
+      // The library asks extensions once, 200 ms after load; HashPack may not have been listening yet, so ask again
+      for (let i = 0; preferred === "hashpack" && !hashpack && i < 8; i++) {
+        extensionQuery();
+        await new Promise((r) => setTimeout(r, 200));
+        hashpack = find();
+      }
       if (preferred === "hashpack" && hashpack) await connector.connectExtension(hashpack.id);
       else await connector.openModal(undefined, true);
       const account = current();
