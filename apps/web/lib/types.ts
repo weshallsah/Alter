@@ -26,6 +26,30 @@ export interface Charter {
   hcsSequence: number | null;
 }
 
+/** GET /wallet: the agent's smart wallet (AlterVault), read from the contract and the mirror node. */
+export interface Party {
+  address: string;
+  accountId: string | null;
+  url: string | null;
+}
+
+export interface VaultView {
+  vaultId: string;
+  address: string;
+  url: string;
+  owner: Party;
+  /** Null when the owner has revoked the agent. */
+  agent: (Party & { isWorkerAgent: boolean }) | null;
+  balanceHbar: number;
+  tokens: { tokenId: string; symbol: string; amount: number }[];
+  perTradeLimit: number;
+  dailyCap: number;
+  spentToday: number;
+  remainingToday: number;
+  allowlist: { tokenId: string; symbol: string }[];
+  paused: boolean;
+}
+
 export interface Status {
   network: string;
   enforcement: string;

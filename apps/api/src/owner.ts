@@ -45,6 +45,8 @@ export interface OwnerOps {
    */
   syncCharter(next: CharterInput): Promise<SyncStep[]>;
   setPaused(paused: boolean): Promise<TxOutcome>;
+  /** Give the agent key to another address, or take it away with the zero address. */
+  setAgent(agent: Address): Promise<TxOutcome>;
   deposit(amountHbar: number): Promise<TxOutcome>;
   withdraw(amountHbar: number): Promise<TxOutcome>;
   approve(a: { scheduleId: string | null; tokenId: string; amountInHbar: number; minAmountOut: bigint }): Promise<ApprovalExecution>;
@@ -91,6 +93,7 @@ export function createOwnerOps(env: NodeJS.ProcessEnv = process.env): OwnerOps |
     },
 
     setPaused: (paused) => sendWalletTx(client(), wallet, "setPaused", [paused], { gas: 100_000 }),
+    setAgent: (agent) => sendWalletTx(client(), wallet, "setAgent", [agent], { gas: 100_000 }),
     deposit: (amountHbar) =>
       sendWalletTx(client(), wallet, "deposit", [], { gas: 100_000, payableTinybar: toTinybar(amountHbar) }),
     withdraw: (amountHbar) => sendWalletTx(client(), wallet, "withdraw", [toTinybar(amountHbar)], { gas: 150_000 }),
