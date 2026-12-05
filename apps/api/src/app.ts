@@ -4,6 +4,7 @@ import { z } from "zod";
 import { deployEnvWarnings } from "./chain.js";
 import { HttpError, type AppDeps } from "./deps.js";
 import { activityRoutes } from "./routes/activity.js";
+import { agentEventRoutes } from "./routes/agent-events.js";
 import { approvalRoutes } from "./routes/approvals.js";
 import { authRoutes } from "./routes/auth.js";
 import { cardRoutes } from "./routes/cards.js";
@@ -54,6 +55,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.register(approvalRoutes, deps);
   app.register(walletRoutes, deps);
   app.register(activityRoutes, deps);
+  app.register(agentEventRoutes, deps);
   app.register(chatRoutes, deps);
 
   return app;

@@ -1,4 +1,4 @@
-import { renderCard, safeTokenSymbol, type Verdict } from "@alter/core";
+import { errorCategory, renderCard, safeTokenSymbol, type ErrorCategory, type Verdict } from "@alter/core";
 import type { Address } from "@alter/chain";
 import { schema, type Db } from "@alter/db";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
@@ -46,15 +46,8 @@ export function windowFor(range: RangeKey, now: number): Window {
 const iso = (ms: number) => new Date(ms).toISOString();
 const bucketOf = (col: unknown, ms: number) => sql<number>`(floor(extract(epoch from ${col}) * 1000 / ${ms}) * ${ms})::float8`;
 
-export type ErrorCategory = "mirror" | "hcs" | "swap" | "other";
-
-/** Worker errors are shared by everyone who opens Activity and may be about another owner's vault, so only their kind is shown. */
-export function errorCategory(text: string): ErrorCategory {
-  if (/\bhcs\b|topic/i.test(text)) return "hcs";
-  if (/swap|revert|router|slippage|CONTRACT_|INSUFFICIENT_/i.test(text)) return "swap";
-  if (/mirror|\bHTTP \d{3}\b|fetch failed|timed? ?out|ECONN|ETIMEDOUT/i.test(text)) return "mirror";
-  return "other";
-}
+// Worker errors are shared by everyone who opens Activity and may be about another owner's vault, so only their kind is shown.
+export { errorCategory, type ErrorCategory };
 
 const rowsOf = async <T>(db: Db, query: ReturnType<typeof sql>) => (await db.execute(query)).rows as T[];
 

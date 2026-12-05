@@ -39,6 +39,10 @@ export interface AppDeps {
   /** Overrides of the per-route rate limits (see DEFAULT_LIMITS). */
   rateLimits?: Partial<Record<LimitName, Limit>>;
   logger?: boolean;
+  /** GET /agent/stream: how often it polls agent_events, its heartbeat, and when it ends so the browser reconnects. */
+  agentStreamPollMs?: number;
+  agentStreamHeartbeatMs?: number;
+  agentStreamMaxMs?: number;
 }
 
 /** What the history reader returns (see getHistory in @alter/chain). */
