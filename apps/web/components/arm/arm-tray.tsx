@@ -2,13 +2,14 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Art } from "@/components/art";
+import { CallItem } from "@/components/call-review";
 import { SkeletonText } from "@/components/skeleton";
 import { useToast } from "@/components/toast";
 import { TextMorph, Tray, TrayTrigger, useTray, type TrayStep } from "@/components/tray";
 import { api } from "@/lib/client";
 import { cx } from "@/lib/cx";
 import type { Call, Vault, VaultView } from "@/lib/types";
-import { hashscanAccount, hashscanTx, useWallet } from "@/lib/wallet";
+import { hashscanTx, useWallet } from "@/lib/wallet";
 import { armCopy, depositCall, parseAmount, parseLimits, type ArmRequest, type ArmResult } from "./model";
 
 type Kind = "signin" | "new" | "existing";
@@ -314,7 +315,9 @@ export function ArmTray({
               ? "Signed. Your vault allows this token."
               : `Your vault only trades tokens you allow. Your wallet signs this call and pays its fee.`}
           </p>
-          <CallReview call={allowCall} from={me?.accountId ?? ""} tokenNote={`${request.draft.action.tokenOut}, ${tokenSymbol}`} txId={allowTxs[0] ?? null} />
+          <div className="mt-4">
+            <CallItem call={allowCall} payer={me?.accountId ?? null} notes={{ token: `${request.draft.action.tokenOut}, ${tokenSymbol}` }} txId={allowTxs[0] ?? null} />
+          </div>
         </div>
       ) : (
         <div className="h-[220px]" />
@@ -333,11 +336,9 @@ export function ArmTray({
         <div>
           <AmountField label="Deposit" value={fund} onChange={setFund} name="deposit" />
           {theVault ? (
-            <CallReview
-              call={depositCall(theVault.contractId, parseAmount(fund || "0").ok ? fund : "0")}
-              from={me?.accountId ?? ""}
-              txId={fundTx}
-            />
+            <div className="mt-4">
+              <CallItem call={depositCall(theVault.contractId, parseAmount(fund || "0").ok ? fund : "0")} payer={me?.accountId ?? null} txId={fundTx} />
+            </div>
           ) : null}
           <button type="button" className="more mt-3 rounded text-[14px]" onClick={() => go("armed")}>
             Skip for now <span aria-hidden="true">›</span>
@@ -418,62 +419,6 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
     <div className="flex min-h-[44px] items-center justify-between gap-6 border-b border-hair py-2 last:border-b-0">
       <dt className="flex-none text-[13px] text-sub">{label}</dt>
       <dd className="min-w-0 text-right">{children}</dd>
-    </div>
-  );
-}
-
-/** The exact call the wallet will sign (spec D5): contract, function, every argument, gas, HBAR sent. */
-function CallReview({ call, from, tokenNote, txId }: { call: Call; from: string; tokenNote?: string; txId: string | null }) {
-  const args: [string, ReactNode][] =
-    call.fn === "setTokenAllowed"
-      ? [
-          ["token", <span key="t" className="font-mono text-[12px] break-all">{String(call.args[0])}{tokenNote ? <span className="text-sub"> ({tokenNote})</span> : null}</span>],
-          ["allowed", <span key="a" className="font-mono text-[13px]">{String(call.args[1])}</span>],
-        ]
-      : call.args.map((a, i) => [`arg ${i + 1}`, <span key={i} className="font-mono text-[13px]">{String(a)}</span>]);
-  return (
-    <div className="mt-4 rounded-[14px] bg-field px-4 py-1" data-testid="call-review">
-      <dl className="flex flex-col">
-        <ReviewRow label="Contract">
-          <a href={`https://hashscan.io/testnet/contract/${call.contractId}`} target="_blank" rel="noreferrer" className="font-mono text-[13px] text-ink underline-offset-2 hover:underline">
-            {call.contractId}
-          </a>
-        </ReviewRow>
-        <ReviewRow label="Function">
-          <span className="font-mono text-[13px]">{call.fn}</span>
-        </ReviewRow>
-        {args.map(([k, v]) => (
-          <ReviewRow key={k} label={k}>
-            {v}
-          </ReviewRow>
-        ))}
-        <ReviewRow label="HBAR sent">
-          <span className="font-mono text-[13px]">{call.payableHbar ?? "0"}</span>
-        </ReviewRow>
-        <ReviewRow label="Gas limit">
-          <span className="font-mono text-[13px]">{call.gas.toLocaleString("en-US")}</span>
-        </ReviewRow>
-        <ReviewRow label={txId ? "Signed by" : "Signer"}>
-          {txId ? (
-            <a href={hashscanTx(txId)} target="_blank" rel="noreferrer" className="font-mono text-[12px] break-all text-ink underline-offset-2 hover:underline">
-              {txId}
-            </a>
-          ) : (
-            <a href={hashscanAccount(from)} target="_blank" rel="noreferrer" className="font-mono text-[13px] text-ink underline-offset-2 hover:underline">
-              {from}
-            </a>
-          )}
-        </ReviewRow>
-      </dl>
-    </div>
-  );
-}
-
-function ReviewRow({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex min-h-[34px] items-start justify-between gap-4 border-b border-hair py-[7px] last:border-b-0">
-      <dt className="flex-none text-[13px] leading-5 text-sub">{label}</dt>
-      <dd className="min-w-0 text-right leading-5 text-ink">{children}</dd>
     </div>
   );
 }

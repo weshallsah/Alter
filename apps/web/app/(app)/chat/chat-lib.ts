@@ -163,37 +163,7 @@ export function starterPrompts(cards: Pick<CardRow, "status" | "tokenSymbol">[])
   return ["Buy SAUCE when it drops 8% in a day, 2 HBAR, at most twice a week", "What can you do for me?", "What's in my vault?"];
 }
 
-const TINYBAR = 1e8;
-const hbar = (tinybar: string) => `${Number(BigInt(tinybar)) / TINYBAR} HBAR`;
-const grouped = (n: number) => n.toLocaleString("en-US");
-
-/** The exact values a call signs, as rows for the review tray (spec D5). */
-export function describeCall(call: Call): { rows: { label: string; value: string; mono?: boolean }[]; signature: string } {
-  const a = call.args;
-  const rows: { label: string; value: string; mono?: boolean }[] = [];
-  switch (call.fn) {
-    case "setPaused":
-      rows.push({ label: "Paused", value: a[0] === true ? "Yes" : "No" });
-      break;
-    case "setLimits":
-      rows.push({ label: "Per trade", value: hbar(String(a[0])) }, { label: "Per day", value: hbar(String(a[1])) });
-      break;
-    case "setTokenAllowed":
-      rows.push({ label: "Token", value: String(a[0]), mono: true }, { label: "Allowed", value: a[1] === true ? "Yes" : "No" });
-      break;
-    case "withdraw":
-      rows.push({ label: "Amount", value: hbar(String(a[0])) });
-      break;
-    case "deposit":
-      rows.push({ label: "Sends", value: `${call.payableHbar ?? "0"} HBAR` });
-      break;
-    case "setAgent":
-      rows.push({ label: "Agent", value: String(a[0]), mono: true });
-      break;
-  }
-  rows.push({ label: "Gas limit", value: grouped(call.gas) });
-  return { rows, signature: `${call.fn}(${a.map(String).join(", ")})` };
-}
+export { describeCall } from "../../../lib/describe-call";
 
 /** The card's numbers as label/value pairs, the same words the Habits place uses. */
 export function cardFigures(card: CompiledCard["card"]): { label: string; value: string }[] {
