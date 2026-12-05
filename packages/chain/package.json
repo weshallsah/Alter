@@ -11,6 +11,10 @@
     "./abi": {
       "types": "./dist/abi.d.ts",
       "default": "./dist/abi.js"
+    },
+    "./node-env": {
+      "types": "./dist/node-env.d.ts",
+      "default": "./dist/node-env.js"
     }
   },
   "scripts": {

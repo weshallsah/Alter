@@ -23,7 +23,6 @@ import {
   getTokenBalance,
   hashscanTx,
   hbarInForPriceRise,
-  loadRootEnv,
   makeClient,
   minOutForSlippage,
   quoteHbarToToken,
@@ -37,6 +36,7 @@ import {
   type Address,
   type PoolState,
 } from "@alter/chain";
+import { loadRootEnv } from "@alter/chain/node-env";
 import { createDb, schema } from "@alter/db";
 import { eq } from "drizzle-orm";
 import { fail } from "./env-file.js";

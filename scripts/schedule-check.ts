@@ -18,7 +18,6 @@ import { encodeFunctionData, hexToBytes } from "viem";
 import {
   getPool,
   hashscanTx,
-  loadRootEnv,
   makeClient,
   mirrorGet,
   readWallet,
@@ -26,6 +25,7 @@ import {
   walletAbi,
   type Address,
 } from "@alter/chain";
+import { loadRootEnv } from "@alter/chain/node-env";
 
 loadRootEnv();
 const wallet = requireEnv("SMART_WALLET_ADDRESS") as Address;

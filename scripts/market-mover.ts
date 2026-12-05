@@ -15,7 +15,6 @@ import {
   getTokenBalance,
   hashscanTx,
   hbarInForPriceRise,
-  loadRootEnv,
   makeClient,
   requireEnv,
   routerAbi,
@@ -24,6 +23,7 @@ import {
   tokenInForPriceDrop,
   whbarAddress,
 } from "@alter/chain";
+import { loadRootEnv } from "@alter/chain/node-env";
 import { fail } from "./env-file.js";
 
 loadRootEnv();

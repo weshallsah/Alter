@@ -1,9 +1,13 @@
 import { createDb } from "./client.js";
-import { loadRootEnv, requireDatabaseUrl } from "./env.js";
 import { runMigrations, seedLegacyVault } from "./migrations.js";
+import { loadRootEnv } from "./node-env.js";
 
 loadRootEnv();
-const url = requireDatabaseUrl();
+const url = process.env.DATABASE_URL;
+if (!url) {
+  console.error("migrate: DATABASE_URL is not set. Copy .env.example to .env, or set it on the service.");
+  process.exit(1);
+}
 const { OWNER_ACCOUNT_ID: legacyOwner, SMART_WALLET_ADDRESS: legacyVault } = process.env;
 await runMigrations(url, { legacyOwnerAccountId: legacyOwner });
 console.log("migrations applied");

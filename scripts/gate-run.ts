@@ -15,7 +15,8 @@
 // The Charter is restored at the end and the card is left paused.
 import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { assertTestnet, getPool, getScheduleExecution, hashscanTx, loadRootEnv, mirrorGet, requireEnv } from "@alter/chain";
+import { assertTestnet, getPool, getScheduleExecution, hashscanTx, mirrorGet, requireEnv } from "@alter/chain";
+import { loadRootEnv } from "@alter/chain/node-env";
 import { createMover, sleep, type Mover } from "./mover-lib.js";
 
 loadRootEnv();

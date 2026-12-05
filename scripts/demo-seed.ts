@@ -10,7 +10,8 @@
 // Everything this script writes is synthetic demo configuration, not trading history.
 import { createHash } from "node:crypto";
 import { charterHashInput, renderCard, type CharterInput } from "@alter/core";
-import { createDb, loadRootEnv, requireDatabaseUrl, schema, seedLegacyVault } from "@alter/db";
+import { createDb, requireDatabaseUrl, schema, seedLegacyVault } from "@alter/db";
+import { loadRootEnv } from "@alter/chain/node-env";
 import { desc, eq } from "drizzle-orm";
 
 loadRootEnv();

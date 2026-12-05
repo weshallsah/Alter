@@ -7,7 +7,8 @@ import { execSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { getHistory, loadRootEnv, mirrorUrl } from "@alter/chain";
+import { getHistory, mirrorUrl } from "@alter/chain";
+import { loadRootEnv } from "@alter/chain/node-env";
 import { HcsDecisionMessageSchema, extractHabits, habitToCard, replayCard, type PricePoint, type Trade } from "@alter/core";
 
 loadRootEnv();

@@ -7,7 +7,8 @@
 // only the agent can write to it. There is no admin key: the topic and its
 // messages cannot be changed or deleted by anyone.
 import { PublicKey, TopicCreateTransaction } from "@hashgraph/sdk";
-import { hashscanTopic, loadRootEnv, makeClient, mirrorGet, requireEnv } from "@alter/chain";
+import { hashscanTopic, makeClient, mirrorGet, requireEnv } from "@alter/chain";
+import { loadRootEnv } from "@alter/chain/node-env";
 import { fail, saveEnvValue } from "./env-file.js";
 
 loadRootEnv();

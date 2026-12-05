@@ -6,7 +6,6 @@
 import {
   getToken,
   hashscanTx,
-  loadRootEnv,
   makeClient,
   minOutForSlippage,
   quoteHbarToToken,
@@ -15,6 +14,7 @@ import {
   sendWalletTx,
   type Address,
 } from "@alter/chain";
+import { loadRootEnv } from "@alter/chain/node-env";
 
 loadRootEnv();
 const wallet = requireEnv("SMART_WALLET_ADDRESS") as Address;

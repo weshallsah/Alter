@@ -11,12 +11,12 @@ import {
   hashscanContract,
   hashscanTx,
   idToAddress,
-  loadRootEnv,
   makeClient,
   requireEnv,
   sendWalletTx,
   type Address,
 } from "@alter/chain";
+import { loadRootEnv } from "@alter/chain/node-env";
 import { deployWallet } from "@alter/chain";
 import { fail, saveEnvValue } from "./env-file.js";
 

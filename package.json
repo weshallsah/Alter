@@ -14,6 +14,7 @@
     "db:migrate": "pnpm --filter @alter/db migrate",
     "dev:api": "pnpm --filter @alter/api dev",
     "dev:worker": "pnpm --filter @alter/worker dev",
-    "dev:web": "pnpm --filter @alter/web dev"
+    "dev:web": "pnpm --filter @alter/web dev",
+    "check:web-bundle": "node deploy/check-web-bundle.mjs"
   }
 }

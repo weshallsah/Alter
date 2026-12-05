@@ -7,6 +7,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./node-env": {
+      "types": "./dist/node-env.d.ts",
+      "default": "./dist/node-env.js"
     }
   },
   "scripts": {
