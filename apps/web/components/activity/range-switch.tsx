@@ -48,7 +48,7 @@ export function RangeSwitch({ value, onChange }: { value: Range; onChange: (r: R
               <motion.span
                 layoutId="range-pill"
                 transition={spring}
-                className="absolute inset-0 rounded-full bg-tray shadow-[0_1px_2px_rgba(20,20,20,0.08)]"
+                className="absolute inset-0 rounded-full bg-tray shadow-[0_1px_2px_rgba(20,20,20,0.08)] dark:bg-chip-hi dark:shadow-none"
                 style={{ borderRadius: 999 }}
               />
             ) : null}

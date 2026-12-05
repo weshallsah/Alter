@@ -40,6 +40,8 @@
   display: inline-block;
   height: 1.25em;
   overflow: hidden;
+  -webkit-mask-image: linear-gradient(transparent, #000 14%, #000 86%, transparent);
+  mask-image: linear-gradient(transparent, #000 14%, #000 86%, transparent);
 }
 .odo-strip {
   position: absolute;
@@ -47,7 +49,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  transition: transform 0.5s cubic-bezier(0.19, 1, 0.22, 1);
+  transition: transform 0.4s cubic-bezier(0.19, 1, 0.22, 1);
 }
 .odo-strip > span,
 .odo-ghost {
