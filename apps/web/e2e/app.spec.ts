@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { fileURLToPath } from "node:url";
 import * as F from "./fixtures.mjs";
 import { createState, mock, watchConsole } from "./mock.mjs";
 
@@ -280,7 +281,7 @@ test("9. revoke the agent key", async ({ page, baseURL }) => {
   clean(errors);
 });
 
-const SHOTS = new URL("../out/shots/chat-agent/", import.meta.url).pathname;
+const SHOTS = fileURLToPath(new URL("../out/shots/chat-agent/", import.meta.url));
 
 /** The chat popover, opened from the launcher. */
 async function openChat(page: Page) {
