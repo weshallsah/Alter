@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { idToAddress, type Address } from "@alter/chain";
 import {
+  AccountIdSchema,
   CardConditionsSchema,
   NetworkSchema,
   safeTokenSymbol,
@@ -30,7 +31,6 @@ import { armCard } from "./cards.js";
 
 const { cards } = schema;
 
-const AccountIdSchema = z.string().regex(/^0\.0\.\d+$/, "expected a Hedera account ID like 0.0.1234");
 const QuerySchema = z.object({
   account: AccountIdSchema,
   network: NetworkSchema.default("testnet"),

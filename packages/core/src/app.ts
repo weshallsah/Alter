@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const AccountIdSchema = z.string().regex(/^0\.0\.\d+$/, "expected a Hedera account ID like 0.0.1234");
+export const AccountIdSchema = z.string().regex(/^0\.0\.(0|[1-9]\d*)$/, "expected a Hedera account ID like 0.0.1234");
 export const EvmAddressSchema = z.string().regex(/^0x[0-9a-fA-F]{40}$/).transform((v) => v.toLowerCase() as `0x${string}`);
 
 export const VaultSchema = z.object({

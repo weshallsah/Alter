@@ -60,9 +60,11 @@ export const authRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     }
     if (!ok) throw new HttpError(401, `The signature does not match the key of account ${accountId}.`);
 
-    await startSession(deps, db, reply, accountId);
-    const vault = await findVault(db, accountId);
-    return { accountId, vault: vault ? presentVault(vault) : null };
+    // The session is the account as the mirror node names it, never the client's spelling.
+    const owner = identity.accountId;
+    await startSession(deps, db, reply, owner);
+    const vault = await findVault(db, owner);
+    return { accountId: owner, vault: vault ? presentVault(vault) : null };
   });
 
   app.post("/auth/logout", async (req, reply) => {

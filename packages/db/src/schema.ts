@@ -38,7 +38,7 @@ export const vaults = pgTable("vaults", {
   address: text("address").notNull(),
   deployTx: text("deploy_tx").notNull(),
   createdAt: createdAt(),
-});
+}, (t) => [uniqueIndex("vaults_owner_evm_unique").on(t.ownerEvm)]);
 
 /** A signed-in wallet. The cookie carries the id plus an HMAC of it. */
 export const sessions = pgTable("sessions", {

@@ -111,6 +111,29 @@ describe("POST /auth/verify", () => {
     expect(res2.json().error).toMatch(/not found/);
   });
 
+  it("rejects an account ID with a leading zero", async () => {
+    const res = await h.app.inject({ method: "POST", url: "/auth/nonce", payload: { accountId: "0.0.07001" } });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it("starts the session with the account ID the mirror node returns", async () => {
+    const alias = testAccount("0.0.7010", "ED25519");
+    alias.mirror.account = "0.0.7011";
+    const h2 = await harness([alias]);
+    try {
+      const { nonce, message } = (await h2.app.inject({ method: "POST", url: "/auth/nonce", payload: { accountId: alias.accountId } })).json();
+      const res = await h2.app.inject({
+        method: "POST",
+        url: "/auth/verify",
+        payload: { accountId: alias.accountId, nonce, signatureMap: signMessageAsWallet(alias.key, message) },
+      });
+      expect(res.json().accountId).toBe("0.0.7011");
+      expect(await h2.db.db.select({ accountId: schema.sessions.accountId }).from(schema.sessions)).toEqual([{ accountId: "0.0.7011" }]);
+    } finally {
+      await h2.close();
+    }
+  });
+
   it("rejects garbage signature maps with 401", async () => {
     const { nonce } = await nonceFor(ed.accountId);
     expect((await verify(ed.accountId, nonce, "bm90IGEgc2lnbmF0dXJl")).statusCode).toBe(401);
