@@ -313,12 +313,45 @@ describe("approvals are record-only", () => {
     return approval!.id;
   }
 
-  it("approve records the browser's ScheduleSign for the worker to reconcile", async () => {
+  it("approve records the browser's ScheduleSign once the mirror node shows it, for the worker to reconcile", async () => {
     const id = await ask("0.0.5555");
+    h.chain.signSchedule("0.0.9101@1796450000.000000002", "0.0.5555");
     const res = await post(`/approvals/${id}`, { approved: true, txId: "0.0.9101@1796450000.000000002", note: "ok" });
     expect(res.statusCode).toBe(200);
     expect(res.json().approval).toMatchObject({ status: "approved", txId: "0.0.9101@1796450000.000000002", txStatus: "SIGNED_NOT_YET_EXECUTED", note: "ok" });
     expect((await post(`/approvals/${id}`, { approved: false })).statusCode).toBe(409);
+  });
+
+  it("refuses an approval whose signature the mirror node does not show as the owner's ScheduleSign of this schedule", async () => {
+    const id = await ask("0.0.5560");
+    const status = async () => (await h.db.db.select().from(schema.approvals).where(eq(schema.approvals.id, id)))[0]!.status;
+    const tryWith = (txId?: string) => post(`/approvals/${id}`, { approved: true, ...(txId ? { txId } : {}) });
+
+    expect((await tryWith()).statusCode).toBe(400);
+    const unseen = await tryWith("0.0.9101@1796450001.000000001");
+    expect(unseen.statusCode).toBe(409);
+    expect(unseen.json().error).toMatch(/does not show that signature yet/);
+    h.chain.signSchedule("0.0.9101@1796450002.000000001", "0.0.5561");
+    expect((await tryWith("0.0.9101@1796450002.000000001")).json().error).toMatch(/different scheduled transaction/);
+    h.chain.signSchedule("0.0.4242@1796450003.000000001", "0.0.5560");
+    expect((await tryWith("0.0.4242@1796450003.000000001")).json().error).toMatch(/not sent from your account/);
+    h.chain.signSchedule("0.0.9101@1796450004.000000001", "0.0.5560", "INVALID_SIGNATURE");
+    expect((await tryWith("0.0.9101@1796450004.000000001")).json().error).toMatch(/did not accept/);
+    expect((await tryWith("not a tx")).statusCode).toBe(409);
+    expect(await status()).toBe("pending");
+  });
+
+  it("waits for the mirror node to catch up with a fresh signature", async () => {
+    const id = await ask("0.0.5562");
+    const real = h.chain.ops.scheduleSignProblem!;
+    let reads = 0;
+    h.chain.ops.scheduleSignProblem = async (...args) => {
+      if (++reads === 3) h.chain.signSchedule("0.0.9101@1796450005.000000001", "0.0.5562");
+      return real(...args);
+    };
+    const res = await post(`/approvals/${id}`, { approved: true, txId: "0.0.9101@1796450005.000000001" });
+    expect(res.statusCode).toBe(200);
+    expect(reads).toBe(3);
   });
 
   it("reject only writes the database", async () => {

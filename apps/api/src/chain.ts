@@ -9,7 +9,9 @@ import {
   mirrorGet,
   missingDeployEnv,
   readWallet,
+  verifyScheduleSign,
   type AccountIdentity,
+  type ScheduleSignProblem,
   type Address,
   type TokenInfo,
   type VaultDeployInput,
@@ -33,6 +35,8 @@ export interface ChainOps {
   vaultAllowlist(vault: Address): Promise<string[]>;
   /** An account (0.0.x or EVM address) as the mirror node knows it, or null when it does not. */
   lookupAccount(idOrAddress: string): Promise<{ accountId: string; evmAddress: Address } | null>;
+  /** Null when `txId` is `ownerId`'s successful ScheduleSign of `scheduleId` on the mirror node, else what is wrong. */
+  scheduleSignProblem(txId: string, scheduleId: string, ownerId: string): Promise<ScheduleSignProblem | null>;
   /** Messages on an HCS topic so far (the newest message's sequence number), 0 when it has none. */
   topicMessageCount(topicId: string): Promise<number>;
 }
@@ -57,6 +61,7 @@ export const liveChain: ChainOps = {
     getAccount(idOrAddress)
       .then((a) => ({ accountId: a.account, evmAddress: a.evm_address.toLowerCase() as Address }))
       .catch(() => null),
+  scheduleSignProblem: verifyScheduleSign,
   topicMessageCount: async (topicId) =>
     (await mirrorGet<{ messages: { sequence_number: number }[] }>(`/api/v1/topics/${topicId}/messages?order=desc&limit=1`)).messages[0]
       ?.sequence_number ?? 0,

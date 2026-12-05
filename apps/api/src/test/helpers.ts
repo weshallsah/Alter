@@ -1,5 +1,16 @@
 import { readFileSync } from "node:fs";
-import { addressToId, identityFromMirror, idToAddress, MirrorError, signMessageAsWallet, type Address, type WalletState } from "@alter/chain";
+import {
+  addressToId,
+  identityFromMirror,
+  idToAddress,
+  mirrorTransactionId,
+  MirrorError,
+  scheduleSignProblem,
+  signMessageAsWallet,
+  type Address,
+  type MirrorTransaction,
+  type WalletState,
+} from "@alter/chain";
 import type { PricePoint, Trade } from "@alter/core";
 import { createTestDatabase, schema, type TestDatabase } from "@alter/db";
 import { PrivateKey } from "@hashgraph/sdk";
@@ -57,6 +68,8 @@ export const FAKE_AGENT = "0x00000000000000000000000000000000000000aa" as Addres
 export function fakeChain(accounts: TestAccount[]) {
   const vaults = new Map<string, FakeVault>();
   const deploys: { owner: Address; perTradeLimit: bigint; dailyCap: bigint }[] = [];
+  /** Transactions the fake mirror node knows, shaped like /api/v1/transactions/{id}. */
+  const transactions: MirrorTransaction[] = [];
   let next = 9_000_000;
   const vault = (address: string) => {
     const v = vaults.get(address.toLowerCase());
@@ -102,6 +115,9 @@ export function fakeChain(accounts: TestAccount[]) {
     async vaultAllowlist(address) {
       return [...vault(address).allowed].map((a) => addressToId(a) ?? a);
     },
+    async scheduleSignProblem(txId, scheduleId, ownerId) {
+      return scheduleSignProblem(transactions.filter((t) => t.transaction_id === mirrorTransactionId(txId)), txId, scheduleId, ownerId);
+    },
     async lookupAccount(idOrAddress) {
       const key = idOrAddress.toLowerCase();
       const a = accounts.find((x) => x.accountId === key || String(x.mirror.evm_address).toLowerCase() === key);
@@ -112,6 +128,10 @@ export function fakeChain(accounts: TestAccount[]) {
     ops,
     deploys,
     vaults,
+    /** What a wallet's ScheduleSign would leave on the mirror node. */
+    signSchedule(txId: string, scheduleId: string, result = "SUCCESS") {
+      transactions.push({ name: "SCHEDULESIGN", result, entity_id: scheduleId, transaction_id: mirrorTransactionId(txId)!, scheduled: false });
+    },
     /** What a browser-signed setTokenAllowed would do. */
     allow(address: string, tokenId: string, allowed = true) {
       const v = vault(address);
