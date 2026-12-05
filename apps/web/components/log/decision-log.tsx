@@ -177,7 +177,7 @@ function LogRow({ entry }: { entry: Entry }) {
         {entry.links.length ? (
           <p className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
             {entry.links.map((l) => (
-              <a key={l.href} href={l.href} target="_blank" rel="noreferrer" className="more rounded font-mono text-[12.5px]">
+              <a key={l.href} href={l.href} target="_blank" rel="noreferrer" className="more rounded text-[13px]">
                 {l.label} <span aria-hidden="true">›</span>
               </a>
             ))}
