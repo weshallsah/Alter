@@ -1,4 +1,4 @@
-import type { CardAction, CardConditions, CardEvidence, Check, Habit } from "@alter/core";
+import type { AgentEventKind, AgentEventStatus, CardAction, CardConditions, CardEvidence, Check, DecisionEventName, Habit } from "@alter/core";
 import {
   bigint,
   bigserial,
@@ -129,7 +129,7 @@ export const decisions = pgTable("decisions", {
    * "evaluated" for the agent's own decision; "approved" / "rejected" for the owner's answer to an ask;
    * "settled" for the result, read later from the mirror node, of a trade stored with txStatus UNKNOWN.
    */
-  event: text("event").$type<"evaluated" | "approved" | "rejected" | "settled">().notNull().default("evaluated"),
+  event: text("event").$type<DecisionEventName>().notNull().default("evaluated"),
   verdict: verdict("verdict").notNull(),
   checks: jsonb("checks").$type<Check[]>().notNull(),
   failedCheck: text("failed_check"),
@@ -202,6 +202,24 @@ export const workerTicks = pgTable(
     error: text("error"),
   },
   (t) => [index("worker_ticks_at").on(t.at)],
+);
+
+/** Every step of every worker tick, for the operations console. Owner null = a global step with no owner's data. Pruned after 3 days. */
+export const agentEvents = pgTable(
+  "agent_events",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    tickId: uuid("tick_id").notNull(),
+    ownerAccountId: text("owner_account_id"),
+    vault: text("vault"),
+    cardId: uuid("card_id"),
+    kind: text("kind").$type<AgentEventKind>().notNull(),
+    status: text("status").$type<AgentEventStatus>().notNull(),
+    ms: integer("ms"),
+    detail: jsonb("detail").$type<Record<string, unknown>>().notNull(),
+  },
+  (t) => [index("agent_events_owner_at").on(t.ownerAccountId, t.at.desc()), index("agent_events_at").on(t.at.desc())],
 );
 
 /** No longer written or read (the feedback feature was cut). Kept so existing rows are not dropped. */

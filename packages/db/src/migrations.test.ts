@@ -279,6 +279,44 @@ describe("migration 0011 (approval schedule closed)", () => {
   });
 });
 
+const eventIndexes = async (t: TestDatabase) =>
+  (await t.pool.query(`SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'agent_events' AND indexname <> 'agent_events_pkey' ORDER BY indexname`)).rows;
+
+describe("migration 0012 (agent events)", () => {
+  it("creates agent_events with its two indexes on a fresh database", async () => {
+    db = await createTestDatabase();
+    expect(await appliedCount(db)).toBe(LATEST);
+    const idx = await eventIndexes(db);
+    expect(idx.map((r) => r.indexname)).toEqual(["agent_events_at", "agent_events_owner_at"]);
+    expect(idx[0].indexdef).toMatch(/\(at DESC/);
+    expect(idx[1].indexdef).toMatch(/\(owner_account_id, at DESC/);
+    const tick = "6f9d2b4e-3c1a-4d5e-8f70-1a2b3c4d5e6f";
+    await db.pool.query(`INSERT INTO agent_events (tick_id, kind, status, detail) VALUES ($1, 'tick_start', 'ok', '{}')`, [tick]);
+    await db.pool.query(
+      `INSERT INTO agent_events (tick_id, owner_account_id, vault, kind, status, ms, detail) VALUES ($1, '0.0.1', '0xabc', 'vault_read', 'ok', 412, '{"paused":false}')`,
+      [tick],
+    );
+    const { rows } = await db.pool.query(`SELECT owner_account_id, kind, ms, detail, at IS NOT NULL AS has_at FROM agent_events ORDER BY id`);
+    expect(rows).toEqual([
+      { owner_account_id: null, kind: "tick_start", ms: null, detail: {}, has_at: true },
+      { owner_account_id: "0.0.1", kind: "vault_read", ms: 412, detail: { paused: false }, has_at: true },
+    ]);
+    await expect(db.pool.query(`INSERT INTO agent_events (tick_id, kind, status) VALUES ($1, 'lock', 'ok')`, [tick])).rejects.toThrow(/detail/);
+  });
+
+  it("applies alone on a database already at 0011, after it in time", async () => {
+    const journal = JSON.parse(readFileSync(join(migrationsFolder, "meta", "_journal.json"), "utf8")).entries as { tag: string; when: number }[];
+    const at = journal.findIndex((e) => e.tag === "0012_agent_events");
+    expect(journal[at]!.when).toBeGreaterThan(journal[at - 1]!.when);
+    db = await createTestDatabase({ folder: folderBefore("0012") });
+    expect(await appliedCount(db)).toBe(12);
+    expect(await eventIndexes(db)).toHaveLength(0);
+    await runMigrations(db.url);
+    expect(await appliedCount(db)).toBe(LATEST);
+    expect(await eventIndexes(db)).toHaveLength(2);
+  });
+});
+
 describe("runMigrations under concurrency", () => {
   it("lets four concurrent runs on a fresh database take turns", async () => {
     db = await createTestDatabase({ migrate: false });
