@@ -19,7 +19,7 @@ Match it as closely as the product allows. The old map rail, the line-art drawin
 - Side padding is 40 on desktop and 16 on phone.
 
 **Top bar** (height 88)
-- Left: wordmark, a 2×2 rounded-square glyph plus "Alter" in 32px semibold sans.
+- Left: the landing wordmark, the ɒ glyph (bar and ring) plus "lter", 34px semibold sans, in ink (the landing's coral is not used in the app).
 - Centre: pill tabs.
 - Right:
   - round icon buttons: search, and a bell with a dot when approvals wait;

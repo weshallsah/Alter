@@ -246,6 +246,9 @@ type LayerProps = Omit<Shared, "defaultOpen" | "onOpenChange" | "trigger"> & {
   children?: ReactNode;
 };
 
+
+/** Fired on window with detail true/false when a wallet's own modal opens or closes. */
+export const WALLET_MODAL_EVENT = "alter:wallet-modal";
 /** How long the way out takes – the backdrop and the card fade */
 const EXIT_MS = 180;
 /** A sheet dragged down this far, or flicked, closes */
@@ -337,7 +340,7 @@ function Layer({
     // Closed by the browser itself (a second Escape) – tell the owner; while busy it opens again
     const closed = () => {
       // A close from an earlier run of this effect (React re-runs it, e.g. in Strict Mode) lands while it's open again
-      if (el.open) return;
+      if (el.open || yielded) return;
       if (!blocked.current) return dismiss.current();
       if (modal) el.showModal();
       else el.show();
@@ -350,10 +353,24 @@ function Layer({
       }
       if (e.key === "Tab" && !modal) trapTab(e, el);
     };
+    // WalletConnect's own picker lives outside this dialog; step out of the top layer while it is open
+    let yielded = false;
+    const thirdParty = (e: Event) => {
+      const open = (e as CustomEvent<boolean>).detail;
+      if (open && el.open && modal) {
+        yielded = true;
+        el.close();
+      } else if (!open && yielded) {
+        yielded = false;
+        if (!el.open) el.showModal();
+      }
+    };
     el.addEventListener("cancel", cancel);
     el.addEventListener("close", closed);
     el.addEventListener("keydown", key);
+    window.addEventListener(WALLET_MODAL_EVENT, thirdParty);
     return () => {
+      window.removeEventListener(WALLET_MODAL_EVENT, thirdParty);
       el.removeEventListener("cancel", cancel);
       el.removeEventListener("close", closed);
       el.removeEventListener("keydown", key);
