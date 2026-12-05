@@ -11,6 +11,7 @@ import {
   createWalletClient,
   decodeErrorResult,
   defineChain,
+  encodeDeployData,
   encodeFunctionData,
   hexToBytes,
   http,
@@ -113,6 +114,9 @@ export interface DeployArgs {
   dailyCap: bigint;
 }
 
+/** Measured AlterVault deploy is about 1.11M gas; used when the relay cannot estimate. */
+const DEPLOY_GAS_FALLBACK = 1_500_000n;
+
 /**
  * Deploy through the JSON-RPC relay (the bytecode is too large for one native
  * transaction, and the relay handles that). `key` is the deployer's ECDSA key.
@@ -129,11 +133,17 @@ export async function deployWallet(key: string, a: DeployArgs): Promise<{ contra
   const transport = http();
   const publicClient = createPublicClient({ chain, transport });
   const walletClient = createWalletClient({ account, chain, transport });
+  const args = [a.owner, a.agent, a.router, a.whbar, a.perTradeLimit, a.dailyCap] as const;
+  // Hedera charges at least 80% of the gas limit, so the limit tracks the estimate instead of a fixed 3M.
+  const estimate = await publicClient
+    .estimateGas({ account, data: encodeDeployData({ abi: walletAbi, bytecode: a.bytecode, args }) })
+    .catch(() => DEPLOY_GAS_FALLBACK);
+  const gas = estimate < DEPLOY_GAS_FALLBACK ? (estimate * 6n) / 5n : DEPLOY_GAS_FALLBACK;
   const txHash = await walletClient.deployContract({
     abi: walletAbi,
     bytecode: a.bytecode,
-    args: [a.owner, a.agent, a.router, a.whbar, a.perTradeLimit, a.dailyCap],
-    gas: 3_000_000n,
+    args,
+    gas,
     gasPrice: await publicClient.getGasPrice(),
   });
   const receipt = await publicClient.waitForTransactionReceipt({ hash: txHash, timeout: 120_000 });
