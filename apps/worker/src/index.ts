@@ -34,7 +34,7 @@ if ("missing" in config) {
 } else {
   const client = makeClient(config.agentId, config.agentKey);
   const deps = { db: db.db, client, config, log };
-  log(`worker started: agent ${config.agentId}, wallet ${config.wallet}, topic ${config.topicId}, every ${intervalMs}ms`);
+  log(`worker started: agent ${config.agentId}, topic ${config.topicId}, every ${intervalMs}ms`);
   loop = startLoop(
     () => tick(deps),
     intervalMs,

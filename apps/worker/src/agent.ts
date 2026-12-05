@@ -8,6 +8,7 @@ import {
   quoteHbarToToken,
   readWallet,
   sendWalletTx,
+  type Address,
   type PoolState,
   type TxOutcome,
   type WalletState,
@@ -26,20 +27,52 @@ import {
   safeTokenSymbol,
 } from "@alter/core";
 import { schema, type Db } from "@alter/db";
-import { and, asc, desc, eq, gte, isNull, lt, ne } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lt, ne } from "drizzle-orm";
 import type { WorkerConfig } from "./config.js";
 import { sha256, submitHcsMessage } from "./hcs.js";
 import { buildIntent, expectedSlippageBps, exposurePct, fromTinybar, minOutFor, spotOut, toTinybar } from "./intent.js";
 
-const { approvals, cards, charters, decisions, intents, pricePoints, workerStatus } = schema;
+const { approvals, cards, charters, decisions, intents, pricePoints, vaults, workerStatus } = schema;
 
 const PRICE_HISTORY_HOURS = 26;
+
+/** Everything the worker does on Hedera and the mirror node. Tests swap these out; the database stays real. */
+export interface ChainOps {
+  readWallet: (wallet: Address) => Promise<WalletState>;
+  getPool: (tokenId: string) => Promise<PoolState>;
+  quoteHbarToToken: (amountInTinybar: bigint, tokenAddress: Address) => Promise<bigint>;
+  swap: (client: Client, wallet: Address, args: [Address, bigint, bigint]) => Promise<TxOutcome>;
+  createOwnerSwapSchedule: typeof createOwnerSwapSchedule;
+  getScheduleExecution: typeof getScheduleExecution;
+  deleteSchedule: typeof deleteSchedule;
+  submitHcs: (client: Client, topicId: string, message: HcsMessage) => Promise<number>;
+}
+
+export const hederaOps: ChainOps = {
+  readWallet,
+  getPool,
+  quoteHbarToToken,
+  swap: (client, wallet, args) => sendWalletTx(client, wallet, "swap", args),
+  createOwnerSwapSchedule,
+  getScheduleExecution,
+  deleteSchedule,
+  submitHcs: submitHcsMessage,
+};
 
 export interface AgentDeps {
   db: Db;
   client: Client;
   config: WorkerConfig;
   log: (message: string) => void;
+  chain?: ChainOps;
+}
+
+const ops = (deps: AgentDeps) => deps.chain ?? hederaOps;
+
+/** The vault a card trades from and the account that owns it. */
+export interface VaultCtx {
+  vault: Address;
+  ownerId: string;
 }
 
 type CharterRow = typeof charters.$inferSelect;
@@ -59,7 +92,7 @@ export const charterFromRow = (row: CharterRow): Charter => ({
 /** Write an entry to HCS. A failed write is logged and returned as null: the decision is still stored. */
 async function logToHcs(deps: AgentDeps, message: HcsMessage): Promise<number | null> {
   try {
-    return await submitHcsMessage(deps.client, deps.config.topicId, message);
+    return await ops(deps).submitHcs(deps.client, deps.config.topicId, message);
   } catch (err) {
     deps.log(`HCS write failed: ${err instanceof Error ? err.message : String(err)}`);
     return null;
@@ -68,19 +101,26 @@ async function logToHcs(deps: AgentDeps, message: HcsMessage): Promise<number | 
 
 /** Each Charter version is announced on the topic before any decision made under it. */
 async function announceCharters(deps: AgentDeps): Promise<void> {
-  const pending = await deps.db.select().from(charters).where(isNull(charters.hcsSequence)).orderBy(asc(charters.version));
-  for (const row of pending) {
+  const pending = await deps.db
+    .select({ row: charters, vault: vaults.address })
+    .from(charters)
+    .leftJoin(vaults, eq(vaults.ownerAccountId, charters.ownerAccountId))
+    .where(isNull(charters.hcsSequence))
+    .orderBy(asc(charters.createdAt), asc(charters.version));
+  for (const { row, vault } of pending) {
     const seq = await logToHcs(deps, {
       v: 1,
       type: "charter",
       agent: deps.config.agentId,
+      owner: row.ownerAccountId,
+      ...(vault ? { vault } : {}),
       charterHash: row.hash,
       version: row.version,
       ts: new Date().toISOString(),
     });
     if (seq === null) return; // keep the order: retry this version next tick
     await deps.db.update(charters).set({ hcsSequence: seq }).where(eq(charters.id, row.id));
-    deps.log(`charter v${row.version} written to HCS as #${seq}`);
+    deps.log(`charter v${row.version} of ${row.ownerAccountId} written to HCS as #${seq}`);
   }
 }
 
@@ -89,7 +129,7 @@ async function recordPrices(deps: AgentDeps, armed: CardRow[], now: Date): Promi
   const pools = new Map<string, PoolState>();
   for (const tokenId of new Set(armed.map((c) => c.action.tokenOut))) {
     try {
-      const pool = await getPool(tokenId);
+      const pool = await ops(deps).getPool(tokenId);
       pools.set(tokenId, pool);
       await deps.db.insert(pricePoints).values({
         tokenId,
@@ -116,37 +156,32 @@ interface Acted {
  * ask: propose the trade as a scheduled ownerSwap that only the owner's signature can release.
  * refuse: do nothing.
  */
-async function act(deps: AgentDeps, decision: Decision, intent: Intent, pool: PoolState, minOut: bigint): Promise<Acted> {
+async function act(deps: AgentDeps, ctx: VaultCtx, decision: Decision, intent: Intent, pool: PoolState, minOut: bigint): Promise<Acted> {
   if (decision.verdict === "ask") {
-    if (!deps.config.ownerId) return { scheduleId: null };
     try {
-      const { scheduleId } = await createOwnerSwapSchedule(deps.client, {
-        wallet: deps.config.wallet,
-        ownerId: deps.config.ownerId,
+      const { scheduleId } = await ops(deps).createOwnerSwapSchedule(deps.client, {
+        wallet: ctx.vault,
+        ownerId: ctx.ownerId,
         tokenOut: pool.token.address,
         amountInTinybar: toTinybar(intent.amountIn),
         minAmountOut: minOut,
         memo: `alter ask ${intent.id}`,
       });
-      deps.log(`asked the owner: schedule ${scheduleId}`);
+      deps.log(`asked ${ctx.ownerId}: schedule ${scheduleId}`);
       return { scheduleId };
     } catch (err) {
-      // Without a schedule the owner can still approve; the API then sends ownerSwap directly.
       deps.log(`could not create the schedule: ${err instanceof Error ? err.message : String(err)}`);
       return { scheduleId: null };
     }
   }
   if (decision.verdict !== "allow") return {};
-  const tx = await sendWalletTx(deps.client, deps.config.wallet, "swap", [
-    pool.token.address,
-    toTinybar(intent.amountIn),
-    minOut,
-  ]);
+  const tx = await ops(deps).swap(deps.client, ctx.vault, [pool.token.address, toTinybar(intent.amountIn), minOut]);
   return { tx };
 }
 
 async function runCard(
   deps: AgentDeps,
+  ctx: VaultCtx,
   card: CardRow,
   charter: Charter,
   pool: PoolState,
@@ -190,7 +225,7 @@ async function runCard(
 
   // The card matched: build the intent from a live quote, then let the pure policy engine decide.
   const spot = spotOut(card.action.sizeAmount, pool.priceHbar, pool.token.decimals);
-  const quoted = await quoteHbarToToken(toTinybar(card.action.sizeAmount), pool.token.address);
+  const quoted = await ops(deps).quoteHbarToToken(toTinybar(card.action.sizeAmount), pool.token.address);
   const intent = buildIntent({
     id: randomUUID(),
     card: coreCard,
@@ -206,13 +241,13 @@ async function runCard(
   let acted: Acted = {};
   let explanation = decision.explanation;
   try {
-    acted = await act(deps, decision, intent, pool, minOut);
+    acted = await act(deps, ctx, decision, intent, pool, minOut);
   } catch (err) {
     explanation += ` The trade could not be sent: ${err instanceof Error ? err.message : String(err)}`;
   }
   if (acted.tx?.ok) {
     state.spentTodayAmount += intent.amountIn;
-    deps.log(`traded ${intent.amountIn} HBAR -> ${safeTokenSymbol(pool.token.symbol, tokenId)}: ${acted.tx.txId}`);
+    deps.log(`traded ${intent.amountIn} HBAR -> ${safeTokenSymbol(pool.token.symbol, tokenId)} from ${ctx.vault}: ${acted.tx.txId}`);
   } else if (acted.tx) {
     explanation += ` The wallet contract rejected the trade on-chain: ${acted.tx.revert ?? acted.tx.status}.`;
   }
@@ -222,6 +257,8 @@ async function runCard(
     v: 1,
     type: "decision",
     agent: deps.config.agentId,
+    owner: ctx.ownerId,
+    vault: ctx.vault,
     intentHash,
     cardId: card.id,
     verdict: decision.verdict,
@@ -262,6 +299,7 @@ async function runCard(
     });
     if (decision.verdict === "ask") {
       await tx.insert(approvals).values({
+        ownerAccountId: ctx.ownerId,
         intentId: intent.id,
         scheduleId: acted.scheduleId ?? null,
         minAmountOut: minOut.toString(),
@@ -289,7 +327,7 @@ async function syncSignedSchedules(deps: AgentDeps): Promise<void> {
   for (const a of unsettled) {
     if (!a.scheduleId) continue;
     try {
-      const run = await getScheduleExecution(a.scheduleId);
+      const run = await ops(deps).getScheduleExecution(a.scheduleId);
       if (!run.executedAt || !run.result) continue;
       await deps.db.update(approvals).set({ txId: run.executedAt, txStatus: run.result }).where(eq(approvals.id, a.id));
     } catch (err) {
@@ -301,7 +339,7 @@ async function syncSignedSchedules(deps: AgentDeps): Promise<void> {
   for (const a of pending) {
     if (!a.scheduleId) continue;
     try {
-      const run = await getScheduleExecution(a.scheduleId);
+      const run = await ops(deps).getScheduleExecution(a.scheduleId);
       if (run.gone) {
         // Deleted or expired without running: nobody can sign it any more, so the ask is closed.
         const closed = await deps.db
@@ -333,14 +371,15 @@ async function syncSignedSchedules(deps: AgentDeps): Promise<void> {
 async function logOwnerAnswers(deps: AgentDeps): Promise<void> {
   const { db } = deps;
   const rows = await db
-    .select({ approval: approvals, intent: intents, evidenceHash: cards.evidenceHash })
+    .select({ approval: approvals, intent: intents, evidenceHash: cards.evidenceHash, vault: vaults.address })
     .from(approvals)
     .innerJoin(intents, eq(approvals.intentId, intents.id))
     .innerJoin(cards, eq(intents.cardId, cards.id))
+    .leftJoin(vaults, eq(vaults.ownerAccountId, approvals.ownerAccountId))
     .where(and(isNull(approvals.loggedAt), ne(approvals.status, "pending")))
     .orderBy(asc(approvals.createdAt));
 
-  for (const { approval, intent, evidenceHash } of rows) {
+  for (const { approval, intent, evidenceHash, vault } of rows) {
     // An approval is logged only once its signing has finished and has a result.
     if (approval.status === "approved" && (approval.txStatus === null || approval.txStatus === SIGNED_NOT_YET_EXECUTED)) continue;
     const [asked] = await db
@@ -354,7 +393,7 @@ async function logOwnerAnswers(deps: AgentDeps): Promise<void> {
     const gone = !approved && (approval.note ?? "").startsWith(SCHEDULE_GONE_NOTE);
     if (!approved && approval.scheduleId && !gone) {
       // Withdraw the proposal so it can never be signed later.
-      await deleteSchedule(deps.client, approval.scheduleId).catch((err) =>
+      await ops(deps).deleteSchedule(deps.client, approval.scheduleId).catch((err) =>
         deps.log(`could not delete schedule ${approval.scheduleId}: ${err instanceof Error ? err.message : String(err)}`),
       );
     }
@@ -364,6 +403,8 @@ async function logOwnerAnswers(deps: AgentDeps): Promise<void> {
       v: 1,
       type: "decision",
       agent: deps.config.agentId,
+      owner: approval.ownerAccountId,
+      ...(vault ? { vault } : {}),
       intentHash: intent.hash,
       cardId: intent.cardId,
       verdict: "ask",
@@ -405,7 +446,7 @@ async function logOwnerAnswers(deps: AgentDeps): Promise<void> {
   }
 }
 
-/** One pass of the agent loop. */
+/** One pass of the agent loop: every owner with an armed card is run against its own vault and Charter. */
 export async function tick(deps: AgentDeps): Promise<void> {
   const { db } = deps;
   const now = new Date();
@@ -414,32 +455,68 @@ export async function tick(deps: AgentDeps): Promise<void> {
   await syncSignedSchedules(deps);
   await logOwnerAnswers(deps);
 
+  // Only "armed" cards trade: drafts, paused, rejected and pending_allow cards are never read here.
   const armed = await db.select().from(cards).where(eq(cards.status, "armed")).orderBy(asc(cards.createdAt));
   const pools = await recordPrices(deps, armed, now);
-  const wallet = await readWallet(deps.config.wallet);
-  const [charterRow] = await db.select().from(charters).orderBy(desc(charters.version)).limit(1);
+
+  const byOwner = new Map<string, CardRow[]>();
+  for (const card of armed) byOwner.set(card.ownerAccountId, [...(byOwner.get(card.ownerAccountId) ?? []), card]);
+  const vaultRows = byOwner.size
+    ? await db.select().from(vaults).where(inArray(vaults.ownerAccountId, [...byOwner.keys()]))
+    : [];
+  const vaultOf = new Map(vaultRows.map((v) => [v.ownerAccountId, v]));
 
   let lastError: string | null = null;
-  if (charterRow) {
-    const charter = charterFromRow(charterRow);
-    // One state for the whole tick, so two cards firing together share the daily cap.
-    const state: AgentState = { paused: wallet.paused, spentTodayAmount: fromTinybar(wallet.spentToday) };
-    for (const card of armed) {
-      const pool = pools.get(card.action.tokenOut);
-      if (!pool) continue;
-      try {
-        await runCard(deps, card, charter, pool, wallet, state, now);
-      } catch (err) {
-        lastError = err instanceof Error ? err.message : String(err);
-        deps.log(`card ${card.id.slice(0, 8)} failed: ${lastError}`);
+  const ownersWithoutVault: string[] = [];
+  let vaultsRun = 0;
+  let chartersFound = 0;
+  for (const [ownerId, ownerCards] of byOwner) {
+    const vaultRow = vaultOf.get(ownerId);
+    if (!vaultRow) {
+      ownersWithoutVault.push(ownerId);
+      deps.log(`warning: ${ownerCards.length} armed card(s) of ${ownerId} skipped: no vault`);
+      continue;
+    }
+    const ctx: VaultCtx = { vault: vaultRow.address as Address, ownerId };
+    try {
+      const [charterRow] = await db
+        .select()
+        .from(charters)
+        .where(eq(charters.ownerAccountId, ownerId))
+        .orderBy(desc(charters.version))
+        .limit(1);
+      if (!charterRow) {
+        deps.log(`armed card(s) of ${ownerId} skipped: no charter`);
+        continue;
       }
+      chartersFound++;
+      const wallet = await ops(deps).readWallet(ctx.vault);
+      vaultsRun++;
+      const charter = charterFromRow(charterRow);
+      // One state per vault per tick, so two of its cards firing together share its daily cap.
+      const state: AgentState = { paused: wallet.paused, spentTodayAmount: fromTinybar(wallet.spentToday) };
+      for (const card of ownerCards) {
+        const pool = pools.get(card.action.tokenOut);
+        if (!pool) continue;
+        try {
+          await runCard(deps, ctx, card, charter, pool, wallet, state, now);
+        } catch (err) {
+          lastError = err instanceof Error ? err.message : String(err);
+          deps.log(`card ${card.id.slice(0, 8)} failed: ${lastError}`);
+        }
+      }
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+      deps.log(`vault ${ctx.vault} of ${ownerId} failed: ${lastError}`);
     }
   }
 
   const detail = {
     configured: true,
     armedCards: armed.length,
-    hasCharter: Boolean(charterRow),
+    vaults: vaultsRun,
+    ownersWithoutVault,
+    hasCharter: chartersFound > 0,
     prices: Object.fromEntries([...pools].map(([id, p]) => [id, { symbol: safeTokenSymbol(p.token.symbol, id), priceHbar: p.priceHbar }])),
     lastError,
   };
