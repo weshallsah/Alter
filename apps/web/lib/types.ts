@@ -281,3 +281,20 @@ export interface HabitsResponse {
   minTrades: number;
   habits: FoundHabit[];
 }
+
+/** GET /wallet/history: one vault call read from the chain, linked to the decision and card that sent it. */
+export interface ChainHistoryItem {
+  timestamp: string;
+  at: string;
+  txId: string | null;
+  txUrl: string | null;
+  fn: string;
+  label: string;
+  by: "agent" | "owner" | "other";
+  from: string;
+  ok: boolean;
+  error: string | null;
+  scheduled: boolean;
+  swap: { tokenOut: string; symbol: string; hbarIn: number; amountOut: number } | null;
+  decision: { id: number; event: "evaluated" | "approved" | "rejected"; cardId: string; cardSentence: string } | null;
+}

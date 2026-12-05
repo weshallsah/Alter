@@ -8,3 +8,4 @@ export * from "./networks.js";
 export * from "./history.js";
 export * from "./prices.js";
 export * from "./vault-events.js";
+export * from "./vault-history.js";

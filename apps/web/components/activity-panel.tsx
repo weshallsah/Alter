@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { api, fmt, timeAgo, useAction, usePoll, type Poll } from "@/lib/client";
-import type { ApprovalRow, DecisionRow, Status } from "@/lib/types";
+import type { ApprovalRow, ChainHistoryItem, DecisionRow, Status } from "@/lib/types";
 
 function Controls({ status }: { status: Poll<Status> }) {
   const s = status.data;
@@ -164,6 +164,68 @@ function Feed({ decisions }: { decisions: Poll<{ decisions: DecisionRow[] }> }) 
   );
 }
 
+const BY_LABEL: Record<ChainHistoryItem["by"], string> = { agent: "agent", owner: "owner", other: "another account" };
+
+/** The vault's transactions as the chain records them, each tied to the decision and card that sent it. */
+function ChainHistory() {
+  const history = usePoll<{ items: ChainHistoryItem[] }>("/wallet/history?limit=50", 15_000);
+  const list = history.data?.items ?? null;
+  const [all, setAll] = useState(false);
+  const shown = all ? list : (list?.slice(0, FEED_SHORT) ?? null);
+  return (
+    <div className="space-y-3">
+      <SectionTitle>On-chain history</SectionTitle>
+      <p className="text-muted-foreground text-xs">Read from the vault&apos;s contract results and Swapped events on the mirror node.</p>
+      <ErrorNote>{history.error}</ErrorNote>
+      {list === null && !history.error && <p className="text-muted-foreground text-sm">Loading…</p>}
+      {list?.length === 0 && <p className="text-muted-foreground text-sm">The vault has no transactions yet.</p>}
+      <ul className="space-y-2 empty:hidden">
+        {shown?.map((h) => (
+          <li key={h.timestamp} className="space-y-1 rounded-md border px-3 py-2">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <Badge className={h.ok ? "bg-allow border-transparent text-white" : "bg-refuse border-transparent text-white"}>
+                {h.ok ? "Success" : "Reverted"}
+              </Badge>
+              <span className="text-sm font-medium">{h.label}</span>
+              <time dateTime={h.at} className="text-muted-foreground ml-auto text-xs">
+                {timeAgo(h.at)}
+              </time>
+            </div>
+            {h.swap && (
+              <p className="text-sm tabular-nums">
+                {fmt(h.swap.hbarIn)} HBAR <span aria-hidden>→</span>
+                <span className="sr-only">for</span> {fmt(h.swap.amountOut)} {h.swap.symbol}
+              </p>
+            )}
+            {h.error && <p className="text-refuse text-xs">Rejected by the contract: {h.error}</p>}
+            <p className="text-muted-foreground text-xs">
+              Signed by the {BY_LABEL[h.by]} ({h.from}){h.scheduled ? " · scheduled transaction" : ""}
+            </p>
+            {h.decision ? (
+              <p className="text-xs" title={h.decision.cardSentence}>
+                Decision #{h.decision.id} · card <span className="font-mono">{h.decision.cardId.slice(0, 8)}</span>:{" "}
+                <span className="text-muted-foreground">{h.decision.cardSentence}</span>
+              </p>
+            ) : (
+              <p className="text-muted-foreground text-xs">Not from an agent decision.</p>
+            )}
+            {h.txUrl && (
+              <p className="text-xs">
+                <ExtLink href={h.txUrl}>{h.txId}</ExtLink>
+              </p>
+            )}
+          </li>
+        ))}
+      </ul>
+      {list && list.length > FEED_SHORT && (
+        <Button size="sm" variant="outline" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? `Show the latest ${FEED_SHORT}` : `Show all ${list.length} transactions`}
+        </Button>
+      )}
+    </div>
+  );
+}
+
 export function ActivityPanel({ status }: { status: Poll<Status> }) {
   const approvals = usePoll<{ approvals: ApprovalRow[] }>("/approvals");
   const decisions = usePoll<{ decisions: DecisionRow[] }>("/decisions?limit=30");
@@ -185,6 +247,8 @@ export function ActivityPanel({ status }: { status: Poll<Status> }) {
         <Controls status={status} />
         <hr />
         <Feed decisions={decisions} />
+        <hr />
+        <ChainHistory />
       </CardContent>
     </Card>
   );
