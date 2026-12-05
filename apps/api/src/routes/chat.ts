@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyPluginAsync, FastifyRequest } from "fastif
 import { z } from "zod";
 import { requireAccount, requireDb, type AppDeps } from "../deps.js";
 import { modelErrorWords, type BetaMessage, type BetaMessageParam, type BetaTool } from "../llm/chat.js";
+import { limited } from "../rate-limit.js";
 import { findVault, toTinybar, type VaultRow } from "../vaults.js";
 
 /** Model calls per answer; a loop that still wants tools after this ends with an error event. */
@@ -529,7 +530,7 @@ export const chatRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
    * (step, card_preview, answer_sources, command), then `done` or `error`.
    * The model only reads, scoped to the signed-in owner; the browser signs.
    */
-  app.post("/chat", async (req, reply) => {
+  app.post("/chat", limited(deps, "chat"), async (req, reply) => {
     const account = requireAccount(deps, req);
     const body = ChatBodySchema.parse(req.body);
     if (!deps.chat) return reply.status(503).send({ error: "Chat needs a model key on this server." });

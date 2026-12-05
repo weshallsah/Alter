@@ -3,6 +3,7 @@ import { schema } from "@alter/db";
 import type { FastifyPluginAsync } from "fastify";
 import { chainOf } from "../chain.js";
 import { HttpError, requireAccount, requireDb, type AppDeps } from "../deps.js";
+import { limited } from "../rate-limit.js";
 import { findVault, latestCharter, presentVault, saveCharter, toTinybar } from "../vaults.js";
 import { clearStatusCache } from "./status.js";
 
@@ -40,7 +41,7 @@ export const vaultRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
   });
 
   /** Deploy the user's AlterVault with the agent key. The user signs nothing; the operator pays. */
-  app.post("/vault", async (req, reply) => {
+  app.post("/vault", limited(deps, "vault"), async (req, reply) => {
     const accountId = requireAccount(deps, req);
     const { perTradeLimit, dailyCap } = VaultInputSchema.parse(req.body);
     const db = requireDb(deps);

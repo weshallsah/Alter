@@ -8,6 +8,7 @@ import { cardMetrics, emptyMetrics, evidenceFromHabit } from "../card-metrics.js
 import { chainOf } from "../chain.js";
 import { cardFromExtraction, type KnownToken } from "../compile.js";
 import { HttpError, requireAccount, requireDb, type AppDeps } from "../deps.js";
+import { limited } from "../rate-limit.js";
 import { charterAllowToken, latestCharter, requireVault, setTokenAllowedCall } from "../vaults.js";
 
 const { cards, decisions, intents } = schema;
@@ -112,7 +113,7 @@ export const cardRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
    * owner reads the card and the assumptions, then confirms it with POST /cards.
    * The LLM only fills CardInput fields; it cannot arm a card or start a trade.
    */
-  app.post("/cards/compile", async (req) => {
+  app.post("/cards/compile", limited(deps, "compile"), async (req) => {
     const accountId = requireAccount(deps, req);
     const { text } = CompileBodySchema.parse(req.body);
     if (!deps.extract) throw new HttpError(503, "Card compiling needs LLM_API_KEY in .env.");

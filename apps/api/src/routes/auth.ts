@@ -3,9 +3,10 @@ import { MirrorError, publicKeyFromMirror, UnsupportedKeyError, verifyMessageSig
 import { AuthNonceInputSchema, AuthVerifyInputSchema, signInMessage } from "@alter/core";
 import { schema } from "@alter/db";
 import { and, eq, gt, isNull } from "drizzle-orm";
-import type { FastifyPluginAsync } from "fastify";
+import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { chainOf } from "../chain.js";
 import { HttpError, requireAccount, requireDb, type AppDeps } from "../deps.js";
+import { callerKey, limited } from "../rate-limit.js";
 import { clearSessionCookie, hashSessionId, sessionIdOf, startSession, sweepAuthRows } from "../session.js";
 import { findVault, presentVault } from "../vaults.js";
 
@@ -20,7 +21,9 @@ export const authRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     }
   };
 
-  app.post("/auth/nonce", async (req) => {
+  // Keyed by account too: behind the web proxy every anonymous caller shares one IP.
+  const nonceKey = (req: FastifyRequest) => `${callerKey(req)}|${(req.body as { accountId?: unknown } | undefined)?.accountId}`;
+  app.post("/auth/nonce", limited(deps, "nonce", nonceKey), async (req) => {
     const { accountId } = AuthNonceInputSchema.parse(req.body);
     requireSecret();
     const db = requireDb(deps);

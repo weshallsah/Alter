@@ -4,6 +4,7 @@ import type { FastifyRequest } from "fastify";
 import type { ChainOps } from "./chain.js";
 import type { Extraction } from "./compile.js";
 import type { ChatModel } from "./llm/chat.js";
+import type { Limit, LimitName } from "./rate-limit.js";
 
 export interface AppDeps {
   /** Resolves true when the database answers. Must not throw. */
@@ -31,6 +32,8 @@ export interface AppDeps {
   extract?: (ownerText: string) => Promise<Extraction>;
   /** The chat model (POST /chat). Absent when no LLM key is set. */
   chat?: ChatModel;
+  /** Overrides of the per-route rate limits (see DEFAULT_LIMITS). */
+  rateLimits?: Partial<Record<LimitName, Limit>>;
   logger?: boolean;
 }
 
