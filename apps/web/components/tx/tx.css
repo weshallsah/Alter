@@ -29,8 +29,16 @@
 .tx-serif {
   font-family: var(--font-serif, var(--tx-playfair, "Playfair Display")), Georgia, "Times New Roman", serif;
   font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: "lnum" 1, "tnum" 1;
   font-weight: 400;
   letter-spacing: -0.02em;
+}
+
+/* Focus rings in ink inside transaction surfaces, never the old accent */
+.ui-dlg :focus-visible,
+.tx-link:focus-visible,
+.tx-ask :focus-visible {
+  outline-color: var(--tx-ink);
 }
 
 /* Review */
@@ -244,6 +252,13 @@
 
 /* Approvals: the pink ask tile */
 .tx-ask {
+  /* The pink tile reads the same in both themes: dark ink on pink */
+  --tx-ink: #0a0a0a;
+  --tx-sub: rgba(10, 10, 10, 0.62);
+  --tx-line: rgba(10, 10, 10, 0.18);
+  --tx-tile: rgba(255, 255, 255, 0.55);
+  --tx-primary: #0a0a0a;
+  --tx-on-primary: #ffffff;
   position: relative;
   overflow: hidden;
   isolation: isolate;

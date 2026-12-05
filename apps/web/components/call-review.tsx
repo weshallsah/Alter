@@ -83,8 +83,8 @@ function CallBox({ call: c, index = 0, total = 1, payer, txId, notes, exact }: I
   const plain = rows.filter((r) => r.label !== "Gas limit");
   return (
     <div className="rounded-[20px] bg-[var(--tx-tile)] px-5 py-4" data-testid="call-review">
-      <p className="text-[15px] leading-[1.35] tracking-[-0.01em] text-ink">
-        {total > 1 ? <span className="text-sub tabular-nums">{index + 1}. </span> : null}
+      <p className="text-[15px] leading-[1.35] tracking-[-0.01em] text-[var(--tx-ink)]">
+        {total > 1 ? <span className="text-[var(--tx-sub)] tabular-nums">{index + 1}. </span> : null}
         {c.label}
       </p>
       <dl className="mt-2 flex flex-col gap-1">
@@ -105,7 +105,7 @@ function CallBox({ call: c, index = 0, total = 1, payer, txId, notes, exact }: I
         ) : null}
         {txId ? (
           <Line label="Signed">
-            <a href={txUrl(txId)} target="_blank" rel="noreferrer" className="font-mono text-[12.5px] break-all text-ink underline-offset-2 hover:underline">
+            <a href={txUrl(txId)} target="_blank" rel="noreferrer" className="font-mono text-[12.5px] break-all text-[var(--tx-ink)] underline-offset-2 hover:underline">
               {txId}
             </a>
           </Line>
@@ -116,7 +116,7 @@ function CallBox({ call: c, index = 0, total = 1, payer, txId, notes, exact }: I
               <Value mono>{signature}</Value>
             </Line>
             <Line label="Contract">
-              <a href={`https://hashscan.io/testnet/contract/${c.contractId}`} target="_blank" rel="noreferrer" className="font-mono text-[12.5px] break-all text-ink underline-offset-2 hover:underline">
+              <a href={`https://hashscan.io/testnet/contract/${c.contractId}`} target="_blank" rel="noreferrer" className="font-mono text-[12.5px] break-all text-[var(--tx-ink)] underline-offset-2 hover:underline">
                 {c.contractId}
               </a>
             </Line>
@@ -131,13 +131,13 @@ function CallBox({ call: c, index = 0, total = 1, payer, txId, notes, exact }: I
 }
 
 function Value({ mono, children }: { mono?: boolean; children: ReactNode }) {
-  return <span className={mono ? "font-mono text-[12.5px] break-all text-ink" : "text-[14px] text-ink tabular-nums"}>{children}</span>;
+  return <span className={mono ? "font-mono text-[12.5px] break-all text-[var(--tx-ink)]" : "text-[14px] text-[var(--tx-ink)] tabular-nums"}>{children}</span>;
 }
 
 function Line({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
   return (
     <div className={cx("flex items-baseline justify-between gap-4", className)}>
-      <dt className="flex-none text-[13px] text-sub">{label}</dt>
+      <dt className="flex-none text-[13px] text-[var(--tx-sub)]">{label}</dt>
       <dd className="min-w-0 text-right">{children}</dd>
     </div>
   );
