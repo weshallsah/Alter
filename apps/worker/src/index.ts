@@ -1,12 +1,14 @@
-import { loadRootEnv as loadChainEnv, makeClient } from "@alter/chain";
-import { createDb, loadRootEnv, requireDatabaseUrl, schema } from "@alter/db";
+import { makeClient } from "@alter/chain";
+import { exitIfMissingInProduction, loadRootEnv } from "@alter/chain/node-env";
+import { createDb, requireDatabaseUrl, schema } from "@alter/db";
 import { tick } from "./agent.js";
-import { readConfig } from "./config.js";
+import { NEEDED, readConfig } from "./config.js";
 import { parseIntervalMs, startLoop, type Loop } from "./loop.js";
 import { recordTick } from "./ticks.js";
 
 loadRootEnv();
-loadChainEnv();
+// In production an unconfigured worker exits instead of idling.
+exitIfMissingInProduction("worker", ["DATABASE_URL", ...NEEDED]);
 
 const intervalMs = parseIntervalMs(process.env.WORKER_INTERVAL_MS);
 const db = createDb(requireDatabaseUrl());

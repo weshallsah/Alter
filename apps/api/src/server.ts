@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { getHistory, loadRootEnv as loadChainEnv } from "@alter/chain";
-import { createDb, loadRootEnv, requireDatabaseUrl } from "@alter/db";
+import { getHistory } from "@alter/chain";
+import { exitIfMissingInProduction, loadRootEnv } from "@alter/chain/node-env";
+import { createDb, requireDatabaseUrl } from "@alter/db";
 import { buildApp } from "./app.js";
 import { ExtractionSchema, compilePrompt } from "./compile.js";
 import { chatModelFromEnv } from "./llm/chat.js";
@@ -8,7 +9,12 @@ import { completeJson } from "./llm/index.js";
 import { WordingSchema, wordingPrompt } from "./wording.js";
 
 loadRootEnv();
-loadChainEnv();
+// Production never falls back to a random secret, localhost:3000 or 127.0.0.1.
+exitIfMissingInProduction(
+  "api",
+  ["SESSION_SECRET", "APP_ORIGIN", "DATABASE_URL", "API_HOST"],
+  process.env.SESSION_SECRET && process.env.SESSION_SECRET.length < 32 ? ["SESSION_SECRET (needs 32+ characters)"] : [],
+);
 
 const port = Number(process.env.API_PORT ?? 3001);
 const host = process.env.API_HOST ?? "127.0.0.1";

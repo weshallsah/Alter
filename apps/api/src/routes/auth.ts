@@ -14,7 +14,9 @@ const { authNonces, sessions } = schema;
 const NONCE_MS = 5 * 60_000;
 
 export const authRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
-  const origin = new URL(deps.appOrigin || process.env.APP_ORIGIN || "http://localhost:3000").origin;
+  const configured = deps.appOrigin || process.env.APP_ORIGIN;
+  if (!configured && process.env.NODE_ENV === "production") throw new Error("APP_ORIGIN is not set; sign-in messages would name localhost.");
+  const origin = new URL(configured || "http://localhost:3000").origin;
   const requireSecret = () => {
     if (!deps.sessionSecret || deps.sessionSecret.length < 32) {
       throw new HttpError(503, "Sign-in needs SESSION_SECRET (32+ characters) on the server.");
