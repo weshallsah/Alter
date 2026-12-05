@@ -337,7 +337,7 @@ function HabitItem({
   const gap = durationParts(h.medianGapMin);
 
   return (
-    <li className="space-y-4 rounded-lg border p-3 sm:p-4">
+    <li id={card ? `card-${card.id}` : undefined} className="space-y-4 rounded-lg border p-3 sm:p-4">
       <div className="space-y-2">
         {found.seeded && <SeededBadge />}
         <p className="text-base leading-snug font-semibold sm:text-lg">{found.sentence}</p>
@@ -552,7 +552,7 @@ function OtherCards({ cards, onChanged }: { cards: CardRow[]; onChanged: () => v
         {cards.map((card) => {
           const armed = card.status === "armed";
           return (
-            <li key={card.id} className="rounded-md border px-3 py-2">
+            <li key={card.id} id={`card-${card.id}`} className="rounded-md border px-3 py-2">
               <div className="flex items-start justify-between gap-3">
                 <p className="text-xs">{card.sentence}</p>
                 <Badge variant={armed ? "default" : "secondary"}>{STATUS_LABEL[card.status]}</Badge>

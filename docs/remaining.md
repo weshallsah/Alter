@@ -31,7 +31,7 @@ Tick an item when its commit lands. One commit each, tests after each.
   - Before and after screenshots in `docs/ui/`.
 - [x] After 7: rebuild the containers and confirm every panel loads against the live vault without sending a transaction. Then stop and report: what passed, what failed, what was not verified.
 
-- [ ] 6b. Assistant chat as a pop-up:
+- [x] 6b. Assistant chat as a pop-up:
   - A floating button at the bottom right of every page. Clicking it opens a chat box above it; it can be minimised and keeps its conversation while the owner moves between pages. On a phone it opens full width from the bottom.
   - It must never cover the Approve and Reject buttons or a confirm dialog.
   - When empty: a short greeting and four suggested questions ("What did my agent do today?", "Why was my last trade refused?", "How much of my daily limit is left?", "How do I teach a new habit?").

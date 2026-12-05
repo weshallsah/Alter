@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ErrorNote, ExtLink, SectionTitle, VerdictBadge } from "@/components/bits";
 import { ConfirmButton } from "@/components/confirm-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { api, fmt, timeAgo, useAction, usePoll, type Poll } from "@/lib/client";
+import { REVEAL_EVENT } from "@/lib/reveal";
 import type { ApprovalRow, ChainHistoryItem, DecisionRow, Status } from "@/lib/types";
 
 function Controls({ status }: { status: Poll<Status> }) {
@@ -21,7 +22,7 @@ function Controls({ status }: { status: Poll<Status> }) {
     });
 
   return (
-    <div className="space-y-3">
+    <div id="controls" className="space-y-3">
       <SectionTitle>Controls</SectionTitle>
       {status.data === null && !status.error ? (
         <p className="text-muted-foreground text-sm">Loading…</p>
@@ -108,7 +109,8 @@ export function Approvals({ approvals, onAnswered }: { approvals: Poll<{ approva
                 </>
               )}
             </p>
-            <div className="flex flex-wrap gap-2">
+            {/* The chat pop-up keeps clear of these buttons (data-keep-clear). */}
+            <div className="flex flex-wrap gap-2" data-keep-clear>
               <ConfirmButton
                 busy={action.busy}
                 label="Approve and sign"
@@ -141,6 +143,15 @@ function Feed({ decisions }: { decisions: Poll<{ decisions: DecisionRow[] }> }) 
   const list = decisions.data?.decisions ?? null;
   const [all, setAll] = useState(false);
   const shown = all ? list : (list?.slice(0, FEED_SHORT) ?? null);
+  // A link from the chat to an older decision expands the list so the decision is on the page.
+  useEffect(() => {
+    const onReveal = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail;
+      if (id.startsWith("decision-") && !list?.slice(0, FEED_SHORT).some((d) => `decision-${d.id}` === id)) setAll(true);
+    };
+    window.addEventListener(REVEAL_EVENT, onReveal);
+    return () => window.removeEventListener(REVEAL_EVENT, onReveal);
+  }, [list]);
   return (
     <div className="space-y-3">
       <SectionTitle>Decisions</SectionTitle>
@@ -151,7 +162,7 @@ function Feed({ decisions }: { decisions: Poll<{ decisions: DecisionRow[] }> }) 
       )}
       <ul className="space-y-2 empty:hidden">
         {shown?.map((d) => (
-          <li key={d.id} className="space-y-1.5 rounded-md border px-3 py-2.5">
+          <li key={d.id} id={`decision-${d.id}`} className="space-y-1.5 rounded-md border px-3 py-2.5">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <VerdictBadge verdict={d.verdict} event={d.event} txStatus={d.txStatus} />
               <span className="text-sm font-medium tabular-nums">

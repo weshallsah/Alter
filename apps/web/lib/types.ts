@@ -335,10 +335,16 @@ export interface Proposal {
   createdAt: string;
 }
 
-/** POST /chat: an answer built only from cited records, or "no record". */
+/**
+ * POST /chat. "agent" and "app" answers cite the records or help topics they come from;
+ * "market" is a general explanation with no citation; "policy" points to the buttons that act;
+ * "card" hands the owner's words to compile and confirm; "none" is "no record".
+ */
 export interface ChatAnswer {
   answer: string;
-  citations: { ref: string; label: string }[];
-  /** The owner's words, when they asked for a card: built and confirmed in Teach, never here. */
+  kind?: "agent" | "app" | "market" | "policy" | "card" | "none";
+  /** `href`: where on the page the record or button is. */
+  citations: { ref: string; label: string; href?: string }[];
+  /** The owner's words, when they asked for a card: built and confirmed in the chat or in Teach, never armed here. */
   cardRequest: string | null;
 }

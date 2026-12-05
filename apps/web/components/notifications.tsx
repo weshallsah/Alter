@@ -118,7 +118,7 @@ export function Notifications({ sources }: { sources: NoticeSources }) {
         )}
       </div>
 
-      <div className="fixed right-4 bottom-4 z-50 flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-2" role="status" aria-live="polite">
+      <div className="fixed top-16 right-4 z-50 flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-2" role="status" aria-live="polite">
         {toasts.map((n) => (
           <div key={n.key} className={`rounded-md border-2 px-3 py-2 text-sm shadow-lg ${tone[n.kind]}`}>
             <div className="flex items-start justify-between gap-2">

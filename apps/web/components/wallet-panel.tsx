@@ -51,7 +51,7 @@ function AgentKeyControls({ vault, onDone }: { vault: VaultView; onDone: () => v
     });
 
   return (
-    <div className="space-y-2">
+    <div id="agent-key" className="space-y-2">
       <SectionTitle>Agent key</SectionTitle>
       {vault.agent ? (
         confirmRevoke ? (
@@ -90,7 +90,7 @@ function AgentKeyControls({ vault, onDone }: { vault: VaultView; onDone: () => v
           }}
         />
         {confirmSet ? (
-          <div className="border-ask/50 bg-ask/10 space-y-2 rounded-md border px-3 py-2">
+          <div role="alertdialog" aria-label="Confirm setting the agent" className="border-ask/50 bg-ask/10 space-y-2 rounded-md border px-3 py-2">
             <p className="text-sm">
               Give the agent key to {next.trim()}? This sends setAgent from your owner account. Only that account will be able to call swap(), inside the limits
               above.
@@ -247,7 +247,7 @@ export function WalletPanel({ status }: { status: Poll<Status> }) {
           <>
             <SmartWallet vault={vault} />
             <AgentKeyControls vault={vault} onDone={refreshAll} />
-            <div className="space-y-2">
+            <div id="move-funds" className="space-y-2">
               <SectionTitle>Move funds</SectionTitle>
               <Label htmlFor="amount">Amount in HBAR</Label>
               <Input
@@ -287,7 +287,7 @@ export function WalletPanel({ status }: { status: Poll<Status> }) {
         )}
 
         <hr />
-        <div className="space-y-2">
+        <div id="limits" className="space-y-2">
           <SectionTitle>Your limits</SectionTitle>
           {charter ? (
             <>

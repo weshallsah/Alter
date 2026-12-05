@@ -1,9 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { ActivityPanel, Approvals } from "@/components/activity-panel";
 import { SummaryBar } from "@/components/summary-bar";
-import { ChatPanel } from "@/components/chat-panel";
 import { ErrorNote } from "@/components/bits";
 import { HabitsPanel } from "@/components/habits-panel";
 import { MetricsPanel } from "@/components/metrics-panel";
@@ -53,18 +52,13 @@ export function Dashboard() {
   const proposals = usePoll<{ proposals: Proposal[] }>("/proposals", 10_000);
   const approvals = usePoll<{ approvals: ApprovalRow[] }>("/approvals");
   const decisions = usePoll<{ decisions: DecisionRow[] }>("/decisions?limit=30");
-  const [teachPrefill, setTeachPrefill] = useState<{ text: string; n: number } | null>(null);
-  const sendToTeach = (text: string) => {
-    setTeachPrefill((p) => ({ text, n: (p?.n ?? 0) + 1 }));
-    document.getElementById("teach")?.scrollIntoView({ behavior: "smooth", block: "start" });
-  };
   const sources = useMemo(
     () => ({ approvals: approvals.data?.approvals ?? null, proposals: proposals.data?.proposals ?? null, decisions: decisions.data?.decisions ?? null }),
     [approvals.data, proposals.data, decisions.data],
   );
 
   return (
-    <div className="space-y-4">
+    <div id="top" className="space-y-4">
       <div className="space-y-3">
         <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
           <div>
@@ -123,11 +117,10 @@ export function Dashboard() {
         <div className="min-w-0 space-y-4 lg:col-span-5">
           <SuggestionsPanel proposals={proposals} />
           <HabitsPanel />
-          <TeachPanel status={status} prefill={teachPrefill} />
+          <TeachPanel status={status} />
         </div>
         <div className="min-w-0 space-y-4 lg:col-span-4">
           <ActivityPanel status={status} approvals={approvals} decisions={decisions} />
-          <ChatPanel llmConfigured={status.data?.llmConfigured ?? true} onCardRequest={sendToTeach} />
         </div>
         <div className="min-w-0 lg:col-span-3">
           <WalletPanel status={status} />

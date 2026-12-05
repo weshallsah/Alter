@@ -92,4 +92,10 @@
   :target {
     scroll-margin-top: 1rem;
   }
+  /* A record the chat linked to: flashed so the owner sees which one. */
+  .alter-flash {
+    outline: 3px solid var(--ask);
+    outline-offset: 3px;
+    border-radius: 6px;
+  }
 }
