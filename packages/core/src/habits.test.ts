@@ -192,7 +192,7 @@ describe("habitToCard", () => {
     expect(CardInputSchema.safeParse(card).success).toBe(true);
     expect(card).toEqual({
       sourceText: habitSentence(habit),
-      conditions: { priceChangePct: -0.48, windowMin: 1, minMinutesSinceLastTrade: 2, maxExposurePct: 100 },
+      conditions: { priceChangePct: -0.48, windowMin: 1, minMinutesSinceLastTrade: 2, maxExposurePct: 50 },
       action: { tokenOut: TOKEN_A, sizeAmount: 2 },
     });
   });
