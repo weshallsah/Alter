@@ -118,11 +118,12 @@ Earlier examples from the first build:
 
 ### What the agent does every 5 seconds
 
-1. Reads the SaucerSwap V1 pool reserves for each armed card's token (from the pair contract, through the Hedera mirror node) and stores a price point in Postgres.
-2. For each armed card, `matchCard()` checks the price move over the card's window, the wait since the card last fired, and the wallet's exposure to the token.
-3. For a match it builds an intent from a live router quote and calls `evaluate()`.
-4. **allow** → calls `swap()` on the wallet contract. **ask** → creates a scheduled `ownerSwap()` for the owner to sign. **refuse** → nothing.
-5. Writes the decision to the HCS topic, then to the database.
+1. Reads the wallet contract, including its `agent()`. If the owner has revoked the agent's key (`setAgent(0)`) or handed it to another account, no card is evaluated and nothing is sent (prices are still recorded), and the dashboard header says "Agent stopped" with the reason. It resumes on its own once the key is this worker's again.
+2. Reads the SaucerSwap V1 pool reserves for each armed card's token (from the pair contract, through the Hedera mirror node) and stores a price point in Postgres.
+3. For each armed card, `matchCard()` checks the price move over the card's window, the wait since the card last fired, and the wallet's exposure to the token.
+4. For a match it builds an intent from a live router quote and calls `evaluate()`.
+5. **allow** → calls `swap()` on the wallet contract. **ask** → creates a scheduled `ownerSwap()` for the owner to sign. **refuse** → nothing.
+6. Writes the decision to the HCS topic, then to the database.
 
 ## Which checks are on-chain and which are agent-side
 

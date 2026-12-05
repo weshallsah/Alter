@@ -3,6 +3,7 @@ import type { Client } from "@hashgraph/sdk";
 import {
   createOwnerSwapSchedule,
   deleteSchedule,
+  getAccount,
   getPool,
   getScheduleExecution,
   quoteHbarToToken,
@@ -27,6 +28,7 @@ import {
 } from "@alter/core";
 import { schema, type Db } from "@alter/db";
 import { and, asc, desc, eq, gte, isNull, lt, ne } from "drizzle-orm";
+import { agentKeyState, type AgentKeyState } from "./agent-key.js";
 import { backingOff, refusalBackoff } from "./backoff.js";
 import type { WorkerConfig } from "./config.js";
 import { sha256, submitHcsMessage } from "./hcs.js";
@@ -423,6 +425,21 @@ async function logOwnerAnswers(deps: AgentDeps): Promise<void> {
   }
 }
 
+/** This worker's EVM alias, read once from the mirror node (null while it could not be read). */
+let ownEvmAddress: { accountId: string; address: string | null } | null = null;
+async function ownAlias(deps: AgentDeps): Promise<string | null> {
+  if (ownEvmAddress?.accountId === deps.config.agentId) return ownEvmAddress.address;
+  try {
+    const account = await getAccount(deps.config.agentId);
+    ownEvmAddress = { accountId: deps.config.agentId, address: account.evm_address ?? null };
+    return ownEvmAddress.address;
+  } catch {
+    return null; // tried again next tick
+  }
+}
+/** The last key state logged, so a change is logged once and not every tick. */
+let loggedKeyState: AgentKeyState["state"] | null = null;
+
 /** One pass of the agent loop. */
 export async function tick(deps: AgentDeps): Promise<void> {
   const { db } = deps;
@@ -437,8 +454,17 @@ export async function tick(deps: AgentDeps): Promise<void> {
   const wallet = await readWallet(deps.config.wallet);
   const [charterRow] = await db.select().from(charters).orderBy(desc(charters.version)).limit(1);
 
+  // The revoked-agent check: if the owner revoked the agent's key (setAgent(0)) or handed it to
+  // another account, evaluate no card. Nothing is sent, so no reverted swap, intent or HCS entry.
+  const key = agentKeyState(wallet.agent, { accountId: deps.config.agentId, evmAddress: await ownAlias(deps) });
+  if (key.state !== loggedKeyState) {
+    if (key.state !== "ours" || loggedKeyState !== null) deps.log(key.state === "ours" ? "the vault's agent key is this worker's again: evaluating cards" : key.message);
+    loggedKeyState = key.state;
+  }
+  const keyStopped = key.state === "revoked" || key.state === "other";
+
   let lastError: string | null = null;
-  if (charterRow) {
+  if (charterRow && !keyStopped) {
     const charter = charterFromRow(charterRow);
     // One state for the whole tick, so two cards firing together share the daily cap.
     const state: AgentState = { paused: wallet.paused, spentTodayAmount: fromTinybar(wallet.spentToday) };
@@ -458,6 +484,7 @@ export async function tick(deps: AgentDeps): Promise<void> {
     configured: true,
     armedCards: armed.length,
     hasCharter: Boolean(charterRow),
+    agentKey: key.state === "ours" ? { state: key.state } : { state: key.state, message: key.message },
     prices: Object.fromEntries([...pools].map(([id, p]) => [id, { symbol: safeTokenSymbol(p.token.symbol, id), priceHbar: p.priceHbar }])),
     lastError,
   };

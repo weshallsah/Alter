@@ -99,6 +99,8 @@ export interface Status {
     configured?: boolean;
     missing?: string[];
     armedCards?: number;
+    /** Whether the vault's agent key is still the worker's: when revoked or handed to another account, no card is evaluated. */
+    agentKey?: { state: "ours" | "revoked" | "other" | "unknown"; message?: string };
     lastError?: string | null;
     prices?: Record<string, { symbol: string; priceHbar: number }>;
   } | null;

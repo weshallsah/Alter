@@ -15,6 +15,12 @@ function AgentLine({ status }: { status: Status }) {
   if (!w) return <span>The agent has not started yet.</span>;
   if (w.configured === false) return <span>The agent is idle: {w.missing?.join(", ")} not set in .env.</span>;
   if (w.secondsAgo > 30) return <span className="text-refuse">The agent last checked in {w.secondsAgo}s ago. Is the worker running?</span>;
+  if (w.agentKey && (w.agentKey.state === "revoked" || w.agentKey.state === "other"))
+    return (
+      <span className="text-refuse">
+        Agent stopped: {w.agentKey.state === "revoked" ? "its key is revoked" : "its key belongs to another account"}. {w.agentKey.message}
+      </span>
+    );
   const prices = Object.values(w.prices ?? {})
     .map((p) => `1 ${p.symbol} = ${p.priceHbar.toFixed(6)} HBAR`)
     .join(" · ");
