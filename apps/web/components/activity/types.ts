@@ -102,5 +102,15 @@ export const RULES: Record<string, string> = {
   slippage: "Price moved too much",
   daily_cap: "Daily cap reached",
   per_trade_limit: "Over per-trade limit",
+  onchain_rejected: "Your vault refused it",
   other: "Other",
 };
+
+/**
+ * The verdict a log row shows. A trade the Charter allowed but the vault contract rejected
+ * (the agent key was revoked, say) did not happen, so it reads as refused, by the vault.
+ */
+export function shownVerdict(d: { event: string; verdict: Verdict; failedCheck: string | null; txStatus: string | null }): { verdict: Verdict; rule: string | null } {
+  if (d.event === "evaluated" && d.verdict === "allow" && d.txStatus !== "SUCCESS") return { verdict: "refuse", rule: "onchain_rejected" };
+  return { verdict: d.verdict, rule: d.verdict === "refuse" ? d.failedCheck : null };
+}
