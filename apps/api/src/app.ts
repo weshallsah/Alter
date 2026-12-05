@@ -3,13 +3,16 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { z } from "zod";
 import { HttpError, type AppDeps } from "./deps.js";
 import { approvalRoutes } from "./routes/approvals.js";
+import { authRoutes } from "./routes/auth.js";
 import { cardRoutes } from "./routes/cards.js";
 import { charterRoutes } from "./routes/charter.js";
 import { decisionRoutes } from "./routes/decisions.js";
 import { habitRoutes } from "./routes/habits.js";
 import { healthRoutes } from "./routes/health.js";
 import { statusRoutes } from "./routes/status.js";
+import { vaultRoutes } from "./routes/vault.js";
 import { walletRoutes } from "./routes/wallet.js";
+import { registerSession } from "./session.js";
 
 export type { AppDeps, Db };
 
@@ -25,11 +28,15 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       return reply.status(err.statusCode).send({ error: err.message });
     }
     app.log.error(err);
-    // Internals stay in the log; the owner gets a plain message.
+    // Internals stay in the log; the user gets a plain message.
     return reply.status(500).send({ error: "Something went wrong on the server. See the API log." });
   });
 
+  registerSession(app, deps);
+
   app.register(healthRoutes, { checkDb: deps.checkDb });
+  app.register(authRoutes, deps);
+  app.register(vaultRoutes, deps);
   app.register(statusRoutes, deps);
   app.register(charterRoutes, deps);
   app.register(cardRoutes, deps);

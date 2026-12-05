@@ -1,0 +1,260 @@
+import { idToAddress } from "@alter/chain";
+import { CallSchema, VaultResponseSchema } from "@alter/core";
+import { schema } from "@alter/db";
+import { eq } from "drizzle-orm";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { clearHabitCache } from "./routes/habits.js";
+import { harness, signIn, testAccount, TOKEN, type Harness } from "./test/helpers.js";
+
+const user = testAccount("0.0.9101", "ED25519");
+const OTHER_TOKEN = "0.0.2222";
+const charterBody = { allowedTokens: [TOKEN], bannedTokens: [], maxTradeAmount: 3, dailyCapAmount: 10, maxSlippageBps: 100, statement: "Small trades only." };
+
+let h: Harness;
+let cookie: string;
+beforeEach(async () => {
+  clearHabitCache();
+  h = await harness([user]);
+  cookie = await signIn(h.app, user);
+});
+afterEach(() => h.close());
+
+const post = (url: string, payload: unknown) => h.app.inject({ method: "POST", url, headers: { cookie }, payload: payload as object });
+const makeVault = () => post("/vault", { perTradeLimit: 2, dailyCap: 10 });
+async function shownHash(): Promise<string> {
+  return (await h.app.inject({ method: "GET", url: `/habits?account=${user.accountId}`, headers: { cookie } })).json().habits[0].evidenceHash;
+}
+
+describe("POST /vault", () => {
+  it("deploys with the agent for the user's EVM address, stores the vault and a first charter", async () => {
+    const res = await makeVault();
+    expect(res.statusCode).toBe(201);
+    const body = VaultResponseSchema.parse(res.json());
+    expect(body.calls).toEqual([]);
+    expect(body.vault.ownerAccountId).toBe(user.accountId);
+    expect(body.vault.ownerEvm).toBe(idToAddress(user.accountId));
+    expect(body.vault.url).toBe(`https://hashscan.io/testnet/contract/${body.vault.contractId}`);
+    expect(body.deployTx).toBe(body.vault.deployTx);
+    expect(h.chain.deploys).toEqual([{ owner: idToAddress(user.accountId), perTradeLimit: 200_000_000n, dailyCap: 1_000_000_000n }]);
+
+    const charter = (await h.app.inject({ method: "GET", url: "/charter", headers: { cookie } })).json().charter;
+    expect(charter).toMatchObject({ version: 1, ownerAccountId: user.accountId, maxTradeAmount: 2, dailyCapAmount: 10, allowedTokens: [] });
+    const me = (await h.app.inject({ method: "GET", url: "/me", headers: { cookie } })).json();
+    expect(me.vault).toEqual(body.vault);
+  });
+
+  it("is idempotent: a second call returns the same vault and deploys nothing", async () => {
+    const first = (await makeVault()).json();
+    const again = await makeVault();
+    expect(again.statusCode).toBe(200);
+    expect(again.json().vault).toEqual(first.vault);
+    expect(h.chain.deploys).toHaveLength(1);
+  });
+
+  it("never deploys twice for a double click", async () => {
+    const deploy = h.chain.ops.deployVault!;
+    h.chain.ops.deployVault = async (input) => {
+      await new Promise((r) => setTimeout(r, 50));
+      return deploy(input);
+    };
+    const [a, b] = await Promise.all([makeVault(), makeVault()]);
+    expect([a.statusCode, b.statusCode].sort()).toEqual([201, 409]);
+    expect(h.chain.deploys).toHaveLength(1);
+  });
+
+  it("validates limits", async () => {
+    expect((await post("/vault", { perTradeLimit: 5, dailyCap: 1 })).statusCode).toBe(400);
+    expect((await post("/vault", { perTradeLimit: -1, dailyCap: 1 })).statusCode).toBe(400);
+    expect(h.chain.deploys).toHaveLength(0);
+  });
+
+  it("saves nothing when the deploy fails", async () => {
+    h.chain.ops.deployVault = async () => {
+      throw new Error("relay said no");
+    };
+    const res = await makeVault();
+    expect(res.statusCode).toBe(502);
+    expect(await h.db.db.select().from(schema.vaults)).toEqual([]);
+  });
+});
+
+describe("arming a habit", () => {
+  it("needs a vault first", async () => {
+    const res = await post("/habits/arm", { token: TOKEN, evidenceHash: await shownHash() });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toMatch(/vault/);
+  });
+
+  it("returns setTokenAllowed to sign, waits as pending_allow, and arms only once the chain allows the token", async () => {
+    const vault = (await makeVault()).json().vault;
+    const arm = await post("/habits/arm", { token: TOKEN, evidenceHash: await shownHash(), edit: { sizeAmount: 1.5 } });
+    expect(arm.statusCode).toBe(201);
+    const { card, calls } = arm.json();
+    expect(card.status).toBe("pending_allow");
+    expect(card.ownerAccountId).toBe(user.accountId);
+    expect(card.action).toEqual({ tokenOut: TOKEN, sizeAmount: 1.5 });
+    expect(calls).toEqual([
+      { contractId: vault.contractId, fn: "setTokenAllowed", args: [idToAddress(TOKEN), true], gas: 1_000_000, label: `Allow SAUCE (${TOKEN}) in your vault` },
+    ]);
+    calls.forEach((c: unknown) => CallSchema.parse(c));
+
+    const early = await h.app.inject({ method: "PATCH", url: `/cards/${card.id}/status`, headers: { cookie }, payload: { status: "armed" } });
+    expect(early.statusCode).toBe(409);
+    const notYet = await post(`/cards/${card.id}/confirm`, { txIds: ["0.0.9101@1796450000.000000001"] });
+    expect(notYet.statusCode).toBe(409);
+
+    h.chain.allow(vault.address, TOKEN);
+    const confirmed = await post(`/cards/${card.id}/confirm`, { txIds: ["0.0.9101@1796450000.000000001"] });
+    expect(confirmed.statusCode).toBe(200);
+    expect(confirmed.json().card.status).toBe("armed");
+    expect((await post(`/cards/${card.id}/confirm`, { txIds: [] })).json().card.status).toBe("armed");
+
+    const charter = (await h.app.inject({ method: "GET", url: "/charter", headers: { cookie } })).json().charter;
+    expect(charter.version).toBe(2);
+    expect(charter.allowedTokens).toEqual([TOKEN]);
+
+    const habits = (await h.app.inject({ method: "GET", url: `/habits?account=${user.accountId}`, headers: { cookie } })).json();
+    expect(habits.habits[0].card).toMatchObject({ id: card.id, status: "armed" });
+  });
+
+  it("arms at once when the vault already allows the token, pausing the earlier armed card", async () => {
+    const vault = (await makeVault()).json().vault;
+    h.chain.allow(vault.address, TOKEN);
+    const hash = await shownHash();
+    const first = await post("/habits/arm", { token: TOKEN, evidenceHash: hash });
+    expect(first.json().card.status).toBe("armed");
+    expect(first.json().calls).toEqual([]);
+    const second = await post("/habits/arm", { token: TOKEN, evidenceHash: hash });
+    expect(second.json().card.status).toBe("armed");
+    const cards = (await h.app.inject({ method: "GET", url: "/cards", headers: { cookie } })).json().cards;
+    expect(cards.map((c: { id: string; status: string }) => [c.id, c.status])).toEqual([
+      [second.json().card.id, "armed"],
+      [first.json().card.id, "paused"],
+    ]);
+  });
+
+  it("refuses a stale habit, a missing one and a banned token", async () => {
+    await makeVault();
+    expect((await post("/habits/arm", { token: TOKEN, evidenceHash: "0".repeat(64) })).statusCode).toBe(409);
+    expect((await post("/habits/arm", { token: "0.0.999", evidenceHash: "x" })).statusCode).toBe(404);
+    expect((await post("/habits/arm", { token: TOKEN, evidenceHash: await shownHash(), edit: { priceChangePct: 0 } })).statusCode).toBe(400);
+    const charter = (await h.app.inject({ method: "GET", url: "/charter", headers: { cookie } })).json().charter;
+    await h.db.db.update(schema.charters).set({ bannedTokens: [TOKEN] }).where(eq(schema.charters.id, charter.id));
+    const banned = await post("/habits/arm", { token: TOKEN, evidenceHash: await shownHash() });
+    expect(banned.statusCode).toBe(409);
+    expect(banned.json().error).toMatch(/bans/);
+  });
+
+  it("rejecting a habit pauses its armed card", async () => {
+    const vault = (await makeVault()).json().vault;
+    h.chain.allow(vault.address, TOKEN);
+    const armed = (await post("/habits/arm", { token: TOKEN, evidenceHash: await shownHash() })).json().card;
+    const rejected = await post("/habits/reject", { token: TOKEN });
+    expect(rejected.statusCode).toBe(201);
+    const [row] = await h.db.db.select().from(schema.cards).where(eq(schema.cards.id, armed.id));
+    expect(row!.status).toBe("paused");
+  });
+});
+
+describe("charter: prepare, sign in the browser, confirm", () => {
+  it("prepares exactly the calls the vault needs, and saves only once the chain matches", async () => {
+    const vault = (await makeVault()).json().vault;
+    const prepared = await post("/charter/prepare", charterBody);
+    expect(prepared.statusCode).toBe(200);
+    expect(prepared.json().calls).toEqual([
+      { contractId: vault.contractId, fn: "setLimits", args: ["300000000", "1000000000"], gas: 150_000, label: "Set limits: 3 HBAR per trade, 10 HBAR per day" },
+      { contractId: vault.contractId, fn: "setTokenAllowed", args: [idToAddress(TOKEN), true], gas: 1_000_000, label: `Allow SAUCE (${TOKEN}) in your vault` },
+    ]);
+
+    const tooEarly = await post("/charter", { ...charterBody, txIds: ["0.0.9101@1.1"] });
+    expect(tooEarly.statusCode).toBe(409);
+    expect(tooEarly.json().error).toMatch(/Set limits.*Allow SAUCE/);
+    expect((await h.app.inject({ method: "GET", url: "/charter", headers: { cookie } })).json().charter.version).toBe(1);
+
+    h.chain.setLimits(vault.address, 300_000_000n, 1_000_000_000n);
+    h.chain.allow(vault.address, TOKEN);
+    expect((await post("/charter/prepare", charterBody)).json().calls).toEqual([]);
+    const saved = await post("/charter", { ...charterBody, txIds: ["0.0.9101@1.1", "0.0.9101@1.2"] });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json().charter).toMatchObject({ version: 2, maxTradeAmount: 3, allowedTokens: [TOKEN], ownerAccountId: user.accountId });
+    expect((await post("/charter", { ...charterBody, txIds: [] })).json().unchanged).toBe(true);
+  });
+
+  it("disallows a token dropped from the charter, and one that is banned", async () => {
+    const vault = (await makeVault()).json().vault;
+    h.chain.allow(vault.address, TOKEN);
+    h.chain.allow(vault.address, OTHER_TOKEN);
+    h.chain.setLimits(vault.address, 300_000_000n, 1_000_000_000n);
+    await post("/charter", { ...charterBody, allowedTokens: [TOKEN, OTHER_TOKEN] });
+    const calls = (await post("/charter/prepare", { ...charterBody, allowedTokens: [], bannedTokens: [OTHER_TOKEN] })).json().calls;
+    expect(calls.map((c: { fn: string; args: unknown[] }) => [c.fn, c.args])).toEqual([
+      ["setTokenAllowed", [idToAddress(OTHER_TOKEN), false]],
+      ["setTokenAllowed", [idToAddress(TOKEN), false]],
+    ]);
+  });
+
+  it("validates like before", async () => {
+    await makeVault();
+    expect((await post("/charter/prepare", { ...charterBody, maxTradeAmount: -1 })).statusCode).toBe(400);
+    expect((await post("/charter/prepare", { ...charterBody, maxTradeAmount: 20 })).statusCode).toBe(400);
+    expect((await post("/charter/prepare", { ...charterBody, bannedTokens: [TOKEN] })).statusCode).toBe(400);
+    const { maxTradeAmount: _drop, ...rest } = charterBody;
+    expect((await post("/charter/prepare", { ...rest, maxTradeUsd: 2 })).statusCode).toBe(400);
+  });
+
+  it("needs a vault", async () => {
+    expect((await post("/charter/prepare", charterBody)).statusCode).toBe(409);
+    expect((await post("/charter", { ...charterBody, txIds: [] })).statusCode).toBe(409);
+  });
+});
+
+describe("approvals are record-only", () => {
+  async function ask(scheduleId: string | null) {
+    const [card] = await h.db.db
+      .insert(schema.cards)
+      .values({
+        ownerAccountId: user.accountId,
+        sourceText: "s",
+        conditions: { priceChangePct: -0.5, windowMin: 5, minMinutesSinceLastTrade: 2, maxExposurePct: 50 },
+        action: { tokenOut: TOKEN, sizeAmount: 2 },
+      })
+      .returning();
+    const [intent] = await h.db.db
+      .insert(schema.intents)
+      .values({ cardId: card!.id, tokenIn: "HBAR", tokenOut: TOKEN, amountIn: 5, expectedSlippageBps: 50, hash: "h", reason: "r" })
+      .returning();
+    const [approval] = await h.db.db.insert(schema.approvals).values({ ownerAccountId: user.accountId, intentId: intent!.id, scheduleId }).returning();
+    return approval!.id;
+  }
+
+  it("approve records the browser's ScheduleSign for the worker to reconcile", async () => {
+    const id = await ask("0.0.5555");
+    const res = await post(`/approvals/${id}`, { approved: true, txId: "0.0.9101@1796450000.000000002", note: "ok" });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().approval).toMatchObject({ status: "approved", txId: "0.0.9101@1796450000.000000002", txStatus: "SIGNED_NOT_YET_EXECUTED", note: "ok" });
+    expect((await post(`/approvals/${id}`, { approved: false })).statusCode).toBe(409);
+  });
+
+  it("reject only writes the database", async () => {
+    const id = await ask("0.0.5556");
+    const res = await post(`/approvals/${id}`, { approved: false, note: "too big" });
+    expect(res.json().approval).toMatchObject({ status: "rejected", txId: null, txStatus: null, note: "too big" });
+  });
+
+  it("cannot approve an ask that has no schedule", async () => {
+    const id = await ask(null);
+    expect((await post(`/approvals/${id}`, { approved: true })).statusCode).toBe(409);
+  });
+
+  it("rejects a bad approval ID with 400", async () => {
+    expect((await post("/approvals/not-a-uuid", { approved: true })).statusCode).toBe(400);
+  });
+});
+
+describe("POST /wallet/refresh", () => {
+  it("answers ok for a signed-in user", async () => {
+    const res = await post("/wallet/refresh", {});
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ ok: true });
+  });
+});

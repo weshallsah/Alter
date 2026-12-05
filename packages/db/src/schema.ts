@@ -12,22 +12,55 @@ import {
   pgTable,
   text,
   timestamp,
+  unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 
 /** An amount of HBAR (the wallet's base token), to tinybar precision. */
 const amount = (name: string) => numeric(name, { precision: 20, scale: 8, mode: "number" });
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 
-export const cardStatus = pgEnum("card_status", ["draft", "armed", "paused", "rejected"]);
+/** "pending_allow": armed by the owner, waiting for the browser-signed setTokenAllowed to show on chain. */
+export const cardStatus = pgEnum("card_status", ["draft", "armed", "paused", "rejected", "pending_allow"]);
 export const verdict = pgEnum("verdict", ["allow", "ask", "refuse"]);
 export const approvalStatus = pgEnum("approval_status", ["pending", "approved", "rejected"]);
 export const proposalStatus = pgEnum("proposal_status", ["pending", "accepted", "declined"]);
 
-/** One row per charter version. A new version is a new row; old rows are kept. */
+/** One AlterVault per owner, deployed by the api with the agent key. */
+export const vaults = pgTable("vaults", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  ownerAccountId: text("owner_account_id").notNull().unique(),
+  /** The owner's EVM address as the mirror node reports it; the vault's on-chain owner. */
+  ownerEvm: text("owner_evm").notNull(),
+  contractId: text("contract_id").notNull(),
+  address: text("address").notNull(),
+  deployTx: text("deploy_tx").notNull(),
+  createdAt: createdAt(),
+});
+
+/** A signed-in wallet. The cookie carries the id plus an HMAC of it. */
+export const sessions = pgTable("sessions", {
+  id: text("id").primaryKey(),
+  accountId: text("account_id").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  createdAt: createdAt(),
+});
+
+/** Single-use sign-in challenges. */
+export const authNonces = pgTable("auth_nonces", {
+  nonce: text("nonce").primaryKey(),
+  accountId: text("account_id").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true }),
+});
+
+/** One row per charter version per owner. A new version is a new row; old rows are kept. */
 export const charters = pgTable("charters", {
   id: uuid("id").primaryKey().defaultRandom(),
-  version: integer("version").notNull().unique(),
+  ownerAccountId: text("owner_account_id").notNull(),
+  version: integer("version").notNull(),
   hash: text("hash").notNull(),
   statement: text("statement").notNull(),
   allowedTokens: text("allowed_tokens").array().notNull(),
@@ -38,10 +71,11 @@ export const charters = pgTable("charters", {
   /** Sequence number of the HCS message announcing this version. Null until the worker has written it. */
   hcsSequence: bigint("hcs_sequence", { mode: "number" }),
   createdAt: createdAt(),
-});
+}, (t) => [unique("charters_owner_version_unique").on(t.ownerAccountId, t.version)]);
 
 export const cards = pgTable("cards", {
   id: uuid("id").primaryKey().defaultRandom(),
+  ownerAccountId: text("owner_account_id").notNull(),
   sourceText: text("source_text").notNull(),
   conditions: jsonb("conditions").$type<CardConditions>().notNull(),
   action: jsonb("action").$type<CardAction>().notNull(),
@@ -54,7 +88,12 @@ export const cards = pgTable("cards", {
   seeded: boolean("seeded").notNull().default(false),
   createdAt: createdAt(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, (t) => [
+  // One armed card per token per owner.
+  uniqueIndex("cards_owner_armed_token")
+    .on(t.ownerAccountId, sql`(${t.action}->>'tokenOut')`)
+    .where(sql`${t.status} = 'armed'`),
+]);
 
 export const intents = pgTable("intents", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -101,6 +140,8 @@ export const decisions = pgTable("decisions", {
 /** The owner's answer to a decision whose verdict was "ask". */
 export const approvals = pgTable("approvals", {
   id: uuid("id").primaryKey().defaultRandom(),
+  /** Copied from the card, so the owner's inbox needs no join. */
+  ownerAccountId: text("owner_account_id").notNull(),
   intentId: uuid("intent_id")
     .notNull()
     .references(() => intents.id),

@@ -1,0 +1,171 @@
+import { signMessageAsWallet } from "@alter/chain";
+import { schema } from "@alter/db";
+import { PrivateKey } from "@hashgraph/sdk";
+import { eq } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { buildApp } from "./app.js";
+import { harness, SECRET, signIn, testAccount, type Harness } from "./test/helpers.js";
+
+const ed = testAccount("0.0.7001", "ED25519");
+const ecdsa = testAccount("0.0.7002", "ECDSA");
+const other = testAccount("0.0.7003", "ED25519");
+const keyList = testAccount("0.0.7004", "ED25519");
+keyList.mirror.key = { _type: "ProtobufEncoded", key: "2a0a0a0212000a02120012020801" };
+
+let h: Harness;
+beforeAll(async () => {
+  h = await harness([ed, ecdsa, other, keyList]);
+});
+afterAll(() => h.close());
+
+async function nonceFor(accountId: string) {
+  const res = await h.app.inject({ method: "POST", url: "/auth/nonce", payload: { accountId } });
+  expect(res.statusCode).toBe(200);
+  return res.json() as { nonce: string; message: string };
+}
+
+const verify = (accountId: string, nonce: string, signatureMap: string) =>
+  h.app.inject({ method: "POST", url: "/auth/verify", payload: { accountId, nonce, signatureMap } });
+
+describe("POST /auth/nonce", () => {
+  it("returns a fresh nonce and the exact message to sign", async () => {
+    const a = await nonceFor(ed.accountId);
+    const b = await nonceFor(ed.accountId);
+    expect(a.nonce).toMatch(/^[0-9a-f]{32}$/);
+    expect(a.nonce).not.toBe(b.nonce);
+    expect(a.message).toBe(`Sign in to Alter\naccount: ${ed.accountId}\nnonce: ${a.nonce}`);
+  });
+
+  it("rejects a bad account ID", async () => {
+    const res = await h.app.inject({ method: "POST", url: "/auth/nonce", payload: { accountId: "abc" } });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe("validation_error");
+  });
+});
+
+describe("POST /auth/verify", () => {
+  it.each([
+    ["ED25519", ed],
+    ["ECDSA", ecdsa],
+  ])("signs in an %s account and sets an httpOnly cookie", async (_type, account) => {
+    const { nonce, message } = await nonceFor(account.accountId);
+    const res = await verify(account.accountId, nonce, signMessageAsWallet(account.key, message));
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ accountId: account.accountId, vault: null });
+    const cookie = String(res.headers["set-cookie"]);
+    expect(cookie).toMatch(/^alter_session=[0-9a-f]{64}\.[\w-]+; Path=\/; HttpOnly; SameSite=Lax; Max-Age=604800$/);
+    expect(cookie).not.toContain("Secure");
+
+    const me = await h.app.inject({ method: "GET", url: "/me", headers: { cookie: cookie.split(";")[0]! } });
+    expect(me.statusCode).toBe(200);
+    expect(me.json()).toEqual({ accountId: account.accountId, evmAddress: account.mirror.evm_address, vault: null });
+  });
+
+  it("gives an ED25519 account its long-zero EVM address", async () => {
+    const cookie = await signIn(h.app, ed);
+    const me = await h.app.inject({ method: "GET", url: "/me", headers: { cookie } });
+    expect(me.json().evmAddress).toBe("0x0000000000000000000000000000000000001b59");
+  });
+
+  it("fails when the signature is from a different account's key", async () => {
+    const { nonce, message } = await nonceFor(other.accountId);
+    const res = await verify(other.accountId, nonce, signMessageAsWallet(ed.key, message));
+    expect(res.statusCode).toBe(401);
+    expect(res.json().error).toMatch(/does not match the key of account 0\.0\.7003/);
+    expect(res.headers["set-cookie"]).toBeUndefined();
+  });
+
+  it("fails for a nonce issued to another account", async () => {
+    const { nonce, message } = await nonceFor(other.accountId);
+    const res = await verify(ed.accountId, nonce, signMessageAsWallet(ed.key, message.replace(other.accountId, ed.accountId)));
+    expect(res.statusCode).toBe(401);
+  });
+
+  it("uses each nonce once, and spends it even on a failed attempt", async () => {
+    const { nonce, message } = await nonceFor(ed.accountId);
+    const good = signMessageAsWallet(ed.key, message);
+    expect((await verify(ed.accountId, nonce, good)).statusCode).toBe(200);
+    expect((await verify(ed.accountId, nonce, good)).statusCode).toBe(401);
+
+    const second = await nonceFor(ed.accountId);
+    expect((await verify(ed.accountId, second.nonce, signMessageAsWallet(PrivateKey.generateED25519(), second.message))).statusCode).toBe(401);
+    expect((await verify(ed.accountId, second.nonce, signMessageAsWallet(ed.key, second.message))).statusCode).toBe(401);
+  });
+
+  it("refuses an expired nonce", async () => {
+    const { nonce, message } = await nonceFor(ed.accountId);
+    await h.db.db.update(schema.authNonces).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(schema.authNonces.nonce, nonce));
+    const res = await verify(ed.accountId, nonce, signMessageAsWallet(ed.key, message));
+    expect(res.statusCode).toBe(401);
+    expect(res.json().error).toMatch(/expired/);
+  });
+
+  it("refuses accounts with a key list and accounts the mirror node does not know", async () => {
+    const kl = await nonceFor(keyList.accountId);
+    const res = await verify(keyList.accountId, kl.nonce, signMessageAsWallet(keyList.key, kl.message));
+    expect(res.statusCode).toBe(401);
+    expect(res.json().error).toMatch(/ProtobufEncoded key cannot sign in/);
+    const unknown = await nonceFor("0.0.9999999");
+    const res2 = await verify("0.0.9999999", unknown.nonce, signMessageAsWallet(ed.key, unknown.message));
+    expect(res2.statusCode).toBe(401);
+    expect(res2.json().error).toMatch(/not found/);
+  });
+
+  it("rejects garbage signature maps with 401", async () => {
+    const { nonce } = await nonceFor(ed.accountId);
+    expect((await verify(ed.accountId, nonce, "bm90IGEgc2lnbmF0dXJl")).statusCode).toBe(401);
+  });
+});
+
+describe("session cookie", () => {
+  it("401 without a cookie, 200 with one", async () => {
+    expect((await h.app.inject({ method: "GET", url: "/me" })).statusCode).toBe(401);
+    const cookie = await signIn(h.app, ed);
+    expect((await h.app.inject({ method: "GET", url: "/me", headers: { cookie } })).statusCode).toBe(200);
+  });
+
+  it("ignores a cookie whose HMAC was tampered with or signed with another secret", async () => {
+    const cookie = await signIn(h.app, ed);
+    const [name, value] = cookie.split("=");
+    const [id] = value!.split(".");
+    const forged = `${name}=${id}.AAAA${value!.split(".")[1]!.slice(4)}`;
+    expect((await h.app.inject({ method: "GET", url: "/me", headers: { cookie: forged } })).statusCode).toBe(401);
+    expect((await h.app.inject({ method: "GET", url: "/me", headers: { cookie: `alter_session=${id}` } })).statusCode).toBe(401);
+  });
+
+  it("expires with its row", async () => {
+    const cookie = await signIn(h.app, ed);
+    const id = cookie.split("=")[1]!.split(".")[0]!;
+    await h.db.db.update(schema.sessions).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(schema.sessions.id, id));
+    expect((await h.app.inject({ method: "GET", url: "/me", headers: { cookie } })).statusCode).toBe(401);
+  });
+
+  it("logout deletes the session and clears the cookie", async () => {
+    const cookie = await signIn(h.app, ed);
+    const res = await h.app.inject({ method: "POST", url: "/auth/logout", headers: { cookie } });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ ok: true });
+    expect(String(res.headers["set-cookie"])).toMatch(/^alter_session=; .*Max-Age=0$/);
+    expect((await h.app.inject({ method: "GET", url: "/me", headers: { cookie } })).statusCode).toBe(401);
+    expect((await h.app.inject({ method: "POST", url: "/auth/logout" })).statusCode).toBe(401);
+  });
+
+  it("is Secure when asked (production)", async () => {
+    const app = buildApp({ checkDb: h.db.ping, db: h.db.db, sessionSecret: SECRET, secureCookies: true, chain: h.chain.ops });
+    const cookie = await app.inject({ method: "POST", url: "/auth/nonce", payload: { accountId: ed.accountId } });
+    const { nonce, message } = cookie.json();
+    const res = await app.inject({
+      method: "POST",
+      url: "/auth/verify",
+      payload: { accountId: ed.accountId, nonce, signatureMap: signMessageAsWallet(ed.key, message) },
+    });
+    expect(String(res.headers["set-cookie"])).toContain("; Secure;");
+    await app.close();
+  });
+
+  it("sign-in answers 503 without SESSION_SECRET", async () => {
+    const app = buildApp({ checkDb: h.db.ping, db: h.db.db, chain: h.chain.ops });
+    expect((await app.inject({ method: "POST", url: "/auth/nonce", payload: { accountId: ed.accountId } })).statusCode).toBe(503);
+    await app.close();
+  });
+});

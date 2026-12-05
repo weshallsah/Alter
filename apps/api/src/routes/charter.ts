@@ -1,66 +1,84 @@
-import { createHash } from "node:crypto";
-import { getToken } from "@alter/chain";
-import { CharterInputSchema, charterHashInput } from "@alter/core";
-import { schema } from "@alter/db";
-import { desc } from "drizzle-orm";
+import { idToAddress, type Address } from "@alter/chain";
+import { CharterInputSchema, safeTokenSymbol, type Call, type CharterInput } from "@alter/core";
 import type { FastifyPluginAsync } from "fastify";
-import { HttpError, requireDb, type AppDeps } from "../deps.js";
-import type { SyncStep } from "../owner.js";
+import { z } from "zod";
+import { chainOf, type ChainOps } from "../chain.js";
+import { HttpError, requireAccount, requireDb, type AppDeps } from "../deps.js";
+import { latestCharter, requireVault, saveCharter, setLimitsCall, setTokenAllowedCall, toTinybar, type VaultRow } from "../vaults.js";
+import { eventually } from "./cards.js";
 import { clearStatusCache } from "./status.js";
 
-const { charters } = schema;
+const CharterSaveSchema = CharterInputSchema.extend({ txIds: z.array(z.string().min(1)).max(20).default([]) });
+
+/** The owner-signed calls that make the vault's limits and allowlist match `next`. Empty when the chain already matches. */
+export async function planCharterCalls(chain: ChainOps, vault: VaultRow, next: CharterInput, previousAllowed: string[]): Promise<Call[]> {
+  const calls: Call[] = [];
+  const state = await chain.readWallet(vault.address as Address);
+  if (state.perTradeLimit !== toTinybar(next.maxTradeAmount) || state.dailyCap !== toTinybar(next.dailyCapAmount)) {
+    calls.push(setLimitsCall(vault, next.maxTradeAmount, next.dailyCapAmount));
+  }
+  // A token is allowed on-chain only if the Charter allows it and does not ban it.
+  for (const tokenId of new Set([...next.allowedTokens, ...next.bannedTokens, ...previousAllowed])) {
+    const wanted = next.allowedTokens.includes(tokenId) && !next.bannedTokens.includes(tokenId);
+    if ((await chain.isTokenAllowed(vault.address as Address, idToAddress(tokenId))) === wanted) continue;
+    const token = await chain.getToken(tokenId);
+    calls.push(setTokenAllowedCall(vault, { tokenId, symbol: safeTokenSymbol(token.symbol, tokenId) }, wanted));
+  }
+  return calls;
+}
 
 export const charterRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
-  /** Current charter, or null if none has been saved. */
-  app.get("/charter", async () => {
-    const [row] = await requireDb(deps).select().from(charters).orderBy(desc(charters.version)).limit(1);
-    return { charter: row ?? null };
-  });
+  const chain = chainOf(deps);
 
-  /**
-   * Save a new charter version: validate, hash, push the limits and the token
-   * allowlist to the wallet contract, then store it. The worker writes the
-   * hash to HCS before it makes any decision under the new version.
-   */
-  const save = async (req: { body: unknown }) => {
-    const input = CharterInputSchema.parse(req.body);
-    const db = requireDb(deps);
+  async function validate(input: CharterInput) {
     const overlap = input.allowedTokens.filter((t) => input.bannedTokens.includes(t));
     if (overlap.length > 0) throw new HttpError(400, `A token cannot be both allowed and banned: ${overlap.join(", ")}`);
-    if (input.maxTradeAmount > input.dailyCapAmount) {
-      throw new HttpError(400, "The per-trade limit cannot be larger than the daily cap.");
-    }
+    if (input.maxTradeAmount > input.dailyCapAmount) throw new HttpError(400, "The per-trade limit cannot be larger than the daily cap.");
     for (const tokenId of [...input.allowedTokens, ...input.bannedTokens]) {
-      await getToken(tokenId).catch(() => {
+      await chain.getToken(tokenId).catch(() => {
         throw new HttpError(400, `Token ${tokenId} was not found on Hedera testnet.`);
       });
     }
+  }
 
-    const [previous] = await db.select().from(charters).orderBy(desc(charters.version)).limit(1);
-    const hash = createHash("sha256").update(charterHashInput(input)).digest("hex");
+  /** The user's current charter, or null. */
+  app.get("/charter", async (req) => {
+    const accountId = requireAccount(deps, req);
+    return { charter: await latestCharter(requireDb(deps), accountId) };
+  });
 
-    // On-chain first: if the wallet cannot be updated, the Charter is not saved,
-    // so the database never claims limits the contract does not enforce.
-    let onChain: SyncStep[] | null = null;
-    if (deps.owner) {
-      onChain = await deps.owner.syncCharter(input, previous?.allowedTokens ?? []);
-      clearStatusCache();
-      const failed = onChain.find((s) => !s.ok);
-      if (failed) {
-        throw new HttpError(
-          502,
-          `The wallet contract rejected "${failed.action}": ${failed.revert ?? failed.status}. The Charter was not saved.`,
-        );
-      }
+  /** The calls the browser must sign so the vault enforces this charter. */
+  app.post("/charter/prepare", async (req) => {
+    const accountId = requireAccount(deps, req);
+    const input = CharterInputSchema.parse(req.body);
+    const db = requireDb(deps);
+    const vault = await requireVault(db, accountId);
+    await validate(input);
+    const previous = await latestCharter(db, accountId);
+    return { calls: await planCharterCalls(chain, vault, input, previous?.allowedTokens ?? []) };
+  });
+
+  /**
+   * Save a new charter version after the browser signed the prepared calls.
+   * The chain is read again and the charter is stored only if the vault matches it.
+   */
+  app.post("/charter", async (req) => {
+    const accountId = requireAccount(deps, req);
+    const { txIds, ...input } = CharterSaveSchema.parse(req.body);
+    const db = requireDb(deps);
+    const vault = await requireVault(db, accountId);
+    await validate(input);
+    const previousAllowed = (await latestCharter(db, accountId))?.allowedTokens ?? [];
+    let missing: Call[] = [];
+    const matches = await eventually(
+      deps,
+      async () => (missing = await planCharterCalls(chain, vault, input, previousAllowed)).length === 0,
+      txIds.length > 0 ? 5 : 1,
+    );
+    clearStatusCache(accountId);
+    if (!matches) {
+      throw new HttpError(409, `Your vault does not match this Charter yet: ${missing.map((c) => c.label).join("; ")}. The Charter was not saved.`);
     }
-
-    if (previous?.hash === hash) return { charter: previous, onChain, unchanged: true };
-    const [row] = await db
-      .insert(charters)
-      .values({ ...input, hash, version: (previous?.version ?? 0) + 1 })
-      .returning();
-    return { charter: row, onChain, unchanged: false };
-  };
-  app.post("/charter", save);
-  app.put("/charter", save);
+    return saveCharter(db, accountId, input);
+  });
 };

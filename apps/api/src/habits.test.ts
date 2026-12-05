@@ -1,7 +1,7 @@
 import { habitSentenceVariants, type PricePoint, type Trade } from "@alter/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
-import type { HistoryResult } from "./deps.js";
+import type { AppDeps, HistoryResult } from "./deps.js";
 import { clearHabitCache } from "./routes/habits.js";
 
 const TOKEN = "0.0.1183558";
@@ -32,7 +32,7 @@ function dipHistory(rounds: number): HistoryResult {
   };
 }
 
-const appWith = (history: HistoryResult | Error, word?: () => Promise<string>) =>
+const appWith = (history: HistoryResult | Error, word?: AppDeps["word"]) =>
   buildApp({
     checkDb: async () => true,
     tokenSymbol: async () => "SAUCE",
@@ -112,27 +112,9 @@ describe("GET /habits", () => {
   });
 });
 
-describe("POST /habits/arm", () => {
-  it("needs the owner account and a habit for that token", async () => {
-    const before = process.env.OWNER_ACCOUNT_ID;
-    process.env.OWNER_ACCOUNT_ID = "0.0.5";
-    try {
-      const app = appWith(dipHistory(8));
-      const missing = await app.inject({ method: "POST", url: "/habits/arm", payload: { token: "0.0.999", evidenceHash: "x" } });
-      expect(missing.statusCode).toBe(404);
-      // The habit exists, but this test app has no database to store the card in.
-      const shown = (await app.inject({ method: "GET", url: "/habits?account=0.0.5" })).json().habits[0].evidenceHash as string;
-      const noHash = await app.inject({ method: "POST", url: "/habits/arm", payload: { token: TOKEN } });
-      expect(noHash.statusCode).toBe(400);
-      const stale = await app.inject({ method: "POST", url: "/habits/arm", payload: { token: TOKEN, evidenceHash: "0".repeat(64) } });
-      expect(stale.statusCode).toBe(409);
-      const noDb = await app.inject({ method: "POST", url: "/habits/arm", payload: { token: TOKEN, evidenceHash: shown } });
-      expect(noDb.statusCode).toBe(503);
-      const badEdit = await app.inject({ method: "POST", url: "/habits/arm", payload: { token: TOKEN, evidenceHash: shown, edit: { priceChangePct: 0 } } });
-      expect(badEdit.statusCode).toBe(400);
-    } finally {
-      if (before === undefined) delete process.env.OWNER_ACCOUNT_ID;
-      else process.env.OWNER_ACCOUNT_ID = before;
-    }
+describe("GET /habits without an account", () => {
+  it("asks for one: there is no server-side owner any more", async () => {
+    const res = await appWith(dipHistory(8)).inject({ method: "GET", url: "/habits" });
+    expect(res.statusCode).toBe(400);
   });
 });

@@ -1,21 +1,26 @@
+import { randomBytes } from "node:crypto";
 import { getHistory, loadRootEnv as loadChainEnv } from "@alter/chain";
 import { createDb, loadRootEnv, requireDatabaseUrl } from "@alter/db";
 import { buildApp } from "./app.js";
 import { completeJson } from "./llm/index.js";
 import { WordingSchema, wordingPrompt } from "./wording.js";
-import { createOwnerOps } from "./owner.js";
 
 loadRootEnv();
 loadChainEnv();
 
 const port = Number(process.env.API_PORT ?? 3001);
 const host = process.env.API_HOST ?? "127.0.0.1";
+let sessionSecret = process.env.SESSION_SECRET;
+if (!sessionSecret || sessionSecret.length < 32) {
+  sessionSecret = randomBytes(32).toString("hex");
+  console.warn("SESSION_SECRET is not set (32+ characters): using a random one, so sign-ins end when the api restarts.");
+}
 
 const db = createDb(requireDatabaseUrl());
 const app = buildApp({
   checkDb: db.ping,
   db: db.db,
-  owner: createOwnerOps(),
+  sessionSecret,
   history: (accountId, network) => getHistory(accountId, network),
   word: process.env.LLM_API_KEY
     ? async (habit, symbol, sentence) => (await completeJson(WordingSchema, wordingPrompt(habit, symbol, sentence))).sentence
