@@ -21,6 +21,7 @@ import { schema } from "@alter/db";
 import { desc, eq, isNotNull } from "drizzle-orm";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
+import { pauseOtherArmedCards } from "../card-arming.js";
 import { evidenceAtArm } from "../card-metrics.js";
 import { HttpError, requireDb, type AppDeps, type HistoryResult } from "../deps.js";
 
@@ -239,12 +240,17 @@ export const habitRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
       updatedAt: new Date(),
     };
     return db.transaction(async (tx) => {
-      // One card per habit token: an earlier armed one is paused, never left running beside the new one.
-      const earlier = (await tx.select().from(cards).where(isNotNull(cards.habit))).filter(
-        (c) => c.action.tokenOut === found.habit.token && c.status === "armed",
-      );
-      for (const c of earlier) {
-        await tx.update(cards).set({ status: "paused", updatedAt: new Date() }).where(eqId(c.id));
+      if (status === "armed") {
+        // One armed card per token, whatever made it: the shared rule also pauses an armed chat-taught card.
+        await pauseOtherArmedCards(tx, found.habit.token);
+      } else {
+        // Rejecting a habit stops its own earlier card, and nothing else.
+        const earlier = (await tx.select().from(cards).where(isNotNull(cards.habit))).filter(
+          (c) => c.action.tokenOut === found.habit.token && c.status === "armed",
+        );
+        for (const c of earlier) {
+          await tx.update(cards).set({ status: "paused", updatedAt: new Date() }).where(eqId(c.id));
+        }
       }
       const [row] = await tx.insert(cards).values(values).returning();
       return row!;

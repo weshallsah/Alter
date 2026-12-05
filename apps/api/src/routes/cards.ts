@@ -4,6 +4,7 @@ import { schema } from "@alter/db";
 import { desc, eq } from "drizzle-orm";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
+import { pauseOtherArmedCards } from "../card-arming.js";
 import { cardMetrics, emptyMetrics, evidenceFromHabit } from "../card-metrics.js";
 import { cardFromExtraction, type KnownToken } from "../compile.js";
 import { HttpError, requireDb, type AppDeps } from "../deps.js";
@@ -99,10 +100,7 @@ export const cardRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
       throw new HttpError(400, `Token ${input.action.tokenOut} was not found on Hedera testnet.`);
     });
     const row = await db.transaction(async (tx) => {
-      const others = (await tx.select().from(cards).where(eq(cards.status, "armed"))).filter(
-        (c) => c.action.tokenOut === input.action.tokenOut,
-      );
-      for (const c of others) await tx.update(cards).set({ status: "paused", updatedAt: new Date() }).where(eq(cards.id, c.id));
+      await pauseOtherArmedCards(tx, input.action.tokenOut);
       const [created] = await tx
         .insert(cards)
         .values({ sourceText: input.sourceText, conditions: input.conditions, action: input.action, status: "armed" })
@@ -120,13 +118,7 @@ export const cardRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
       const [current] = await tx.select().from(cards).where(eq(cards.id, id));
       if (!current) throw new HttpError(404, "No card with that ID.");
       if (current.status === "rejected") throw new HttpError(409, "This habit was rejected. Arm it again from the Habits panel.");
-      if (status === "armed") {
-        // One armed card per token: arming this one pauses any other.
-        const others = (await tx.select().from(cards).where(eq(cards.status, "armed"))).filter(
-          (c) => c.id !== id && c.action.tokenOut === current.action.tokenOut,
-        );
-        for (const c of others) await tx.update(cards).set({ status: "paused", updatedAt: new Date() }).where(eq(cards.id, c.id));
-      }
+      if (status === "armed") await pauseOtherArmedCards(tx, current.action.tokenOut, id);
       const [updated] = await tx.update(cards).set({ status, updatedAt: new Date() }).where(eq(cards.id, id)).returning();
       return updated!;
     });
