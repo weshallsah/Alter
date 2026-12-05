@@ -108,7 +108,7 @@ export function TradeRow({
 }
 
 /** A decision as a trade row: what Alter (or you) did, when, and how much. */
-export function DecisionTradeRow({ d, rate, sub, children }: { d: DecisionRow; rate: number | null; sub?: ReactNode; children?: ReactNode }) {
+export function DecisionTradeRow({ d, rate, sub, link = true, children }: { d: DecisionRow; rate: number | null; sub?: ReactNode; link?: boolean; children?: ReactNode }) {
   const done = tradeDone(d);
   return (
     <TradeRow
@@ -118,7 +118,7 @@ export function DecisionTradeRow({ d, rate, sub, children }: { d: DecisionRow; r
       usd={tradeUsd(d, rate)}
       hbar={`${hbarText(d.intent.amountIn)} HBAR`}
       strong={done}
-      href={d.txUrl ?? d.hcsMessageUrl ?? d.hcsUrl}
+      href={link ? (d.txUrl ?? d.hcsMessageUrl ?? d.hcsUrl) : null}
       agent
     >
       {children}

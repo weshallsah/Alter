@@ -5,16 +5,17 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { SkeletonText } from "@/components/skeleton";
 import { useToast } from "@/components/toast";
 import { TextMorph, Tray, TrayTrigger, useTray, type TrayStep } from "@/components/tray";
-import { claimFirst, TxError, TxReview, TxSending, TxSuccess, TxWaiting } from "@/components/tx";
+import { claimFirst, TxError, TxReview, TxSending, TxSuccess, TxWaiting, useInlineIds } from "@/components/tx";
 import { api } from "@/lib/client";
 import { cx } from "@/lib/cx";
 import { isSell, type Call, type Vault, type VaultView } from "@/lib/types";
-
-/** Starting per-trade limit offered for a new vault armed with a sell card, in HBAR. */
-const SELL_START_LIMIT = 5;
 import { hashscanTx, useWallet } from "@/lib/wallet";
 import { txIdOf } from "@/lib/wallet/errors";
 import { armCopy, depositCall, parseAmount, parseLimits, type ArmRequest, type ArmResult } from "./model";
+import { DeployContent, deployVault, ExplainContent, FundContent, IdLink, Lead, limitsFor, LimitsContent } from "./vault-steps";
+
+/** Starting per-trade limit offered for a new vault armed with a sell card, in HBAR. */
+const SELL_START_LIMIT = 5;
 
 type Kind = "signin" | "new" | "existing";
 type Key = "connect" | "explain" | "limits" | "deploy" | "review" | "allow" | "fund" | "armed";
@@ -77,7 +78,7 @@ export function ArmTray({
   const [error, setError] = useState<string | null>(null);
   // A buy card suggests limits from its own size; a sell card's HBAR size depends on the holding, so it starts at 5 HBAR.
   const buyHbar = isSell(request.draft.action) ? null : request.draft.action.sizeAmount;
-  const [limits, setLimits] = useState(() => ({ perTrade: String(buyHbar ?? SELL_START_LIMIT), daily: String(roundUp((buyHbar ?? SELL_START_LIMIT) * 3)) }));
+  const [limits, setLimits] = useState(() => limitsFor(buyHbar ?? SELL_START_LIMIT));
   const [vault, setVault] = useState<Vault | null>(null);
   const [view, setView] = useState<VaultView | null | "none">(null);
   const [arm, setArm] = useState<ArmResult | null>(null);
@@ -156,13 +157,11 @@ export function ArmTray({
 
   const deploy = () =>
     task("Deploying", async (alive) => {
-      const parsed = parseLimits(limits.perTrade, limits.daily);
-      if (!parsed.ok) throw new Error(parsed.error);
-      const r = await api<{ vault: Vault; deployTx: string }>("/vault", "POST", parsed.value);
+      const made = await deployVault(limits);
       if (!alive()) return;
-      setVault(r.vault);
+      setVault(made);
       setCelebrate((c) => ({ ...c, vault: claimFirst(wallet.me?.accountId, "vault") }));
-      toast({ title: `Vault ${r.vault.contractId} deployed`, view: { href: r.vault.url } });
+      toast({ title: `Vault ${made.contractId} deployed`, view: { href: made.url } });
       void wallet.refresh();
     });
 
@@ -247,7 +246,7 @@ export function ArmTray({
   const signingView = (total: number, done: number) => (busy === "Signing" ? <TxWaiting step={done + 1} total={total} /> : busy === "Confirming" ? <TxSending /> : null);
   const allowTotal = arm?.calls.length ?? 1;
   const allowDone = allowTxs.length >= allowTotal && Boolean(arm);
-  const fundCall = theVault ? depositCall(theVault.contractId, parseAmount(fund || "0").ok ? fund : "0") : null;
+  const inline = useInlineIds();
 
   const content: Record<Key, TrayStep> = {
     connect: {
@@ -260,14 +259,7 @@ export function ArmTray({
       key: "explain",
       title: copy.title,
       illustration: "no-vault",
-      content: (
-        <div>
-          <p className="text-[16px] leading-[1.4] tracking-[-0.01em] text-[var(--tx-ink)]">
-            Your first card needs a vault: a contract you own that holds the HBAR the agent trades with.
-          </p>
-          <p className="mt-4 text-[14px] leading-[1.4] text-[var(--tx-sub)]">The agent cannot go past the limits you set in it. Alter pays the deploy, about 2.1 HBAR.</p>
-        </div>
-      ),
+      content: <ExplainContent lead="Your first card needs a vault: a contract you own that holds the HBAR the agent trades with." />,
       primary: { label: "Continue", onClick: () => go("limits") },
     },
     limits: {
@@ -275,35 +267,24 @@ export function ArmTray({
       title: "Set your limits",
       illustration: "charter",
       content: (
-        <div className="flex flex-col gap-2">
-          <AmountField label="Per trade, at most" value={limits.perTrade} onChange={(v) => setLimits((l) => ({ ...l, perTrade: v }))} name="perTrade" />
-          <AmountField label="Per day, at most" value={limits.daily} onChange={(v) => setLimits((l) => ({ ...l, daily: v }))} name="daily" />
-          <p className="min-h-[38px] pt-1 text-[13px] leading-[1.4] text-[var(--tx-sub)]">
-            {parsedLimits.ok && buyHbar !== null && buyHbar > parsedLimits.value.perTradeLimit
+        <LimitsContent
+          limits={limits}
+          setLimits={setLimits}
+          note={
+            parsedLimits.ok && buyHbar !== null && buyHbar > parsedLimits.value.perTradeLimit
               ? `This card buys with ${buyHbar} HBAR, above the per-trade limit, so each trade will wait for your signature.`
               : isSell(request.draft.action)
                 ? "A sale counts the HBAR it brings against these limits. Sales above the per-trade limit wait for your signature."
-                : "Trades above the per-trade limit wait for your signature."}
-          </p>
-        </div>
+                : "Trades above the per-trade limit wait for your signature."
+          }
+        />
       ),
       primary: { label: "Deploy vault", onClick: () => (parsedLimits.ok ? (go("deploy"), deploy()) : setError(parsedLimits.error)) },
     },
     deploy: {
       key: `deploy-${deployed ? "done" : busy ? "busy" : error ? "error" : "idle"}`,
       title: deployed ? "Vault deployed" : "Deploying your vault",
-      content:
-        deployed && vault ? (
-          <TxSuccess title="Your vault is on Hedera testnet" illustration="vault-created" confetti={celebrate.vault}>
-            <span className="mt-3 block">
-              <IdLink href={vault.url} id={vault.contractId} />
-            </span>
-          </TxSuccess>
-        ) : error && !busy ? (
-          <TxError reason={error} title="The vault wasn't deployed" />
-        ) : (
-          <TxSending text="Deploying with your limits on Hedera testnet. About 15 seconds." />
-        ),
+      content: <DeployContent vault={deployed ? vault : null} busy={Boolean(busy)} error={error} celebrate={celebrate.vault} />,
       primary: deployed
         ? busy
           ? { label: busy, loading: true }
@@ -386,13 +367,7 @@ export function ArmTray({
         (error && !fundTx ? (
           <TxError reason={error} txId={failedTx} />
         ) : (
-          <div className="flex flex-col gap-4">
-            <AmountField label="Deposit" value={fund} onChange={setFund} name="deposit" />
-            {fundCall ? <TxReview calls={[fundCall]} payer={me?.accountId ?? null} txIds={fundTx ? [fundTx] : []} /> : null}
-            <button type="button" className="tx-link self-start !text-[14px]" onClick={() => go("armed")}>
-              Skip for now
-            </button>
-          </div>
+          <FundContent fund={fund} setFund={setFund} vault={theVault} payer={me?.accountId ?? null} fundTx={fundTx} onSkip={() => go("armed")} />
         )),
       primary:
         busy === "Signing" || busy === "Confirming"
@@ -450,7 +425,11 @@ export function ArmTray({
         <TextMorph>{armed ? "Armed" : label}</TextMorph>
       </TrayTrigger>
       {disabledReason ? <span className="text-center text-[13px] text-sub">{disabledReason}</span> : null}
-      {armed && me?.vault ? (
+      {armed && me?.vault && inline ? (
+        <span className="justify-center text-center text-[14px] text-sub">
+          Trades from vault <span className="tabular-nums">{me.vault.contractId}</span>
+        </span>
+      ) : armed && me?.vault ? (
         <a href={me.vault.url} target="_blank" rel="noreferrer" className="more justify-center rounded text-[14px]">
           Trades from vault <span className="tabular-nums">{me.vault.contractId}</span> <span aria-hidden="true">›</span>
         </a>
@@ -465,45 +444,5 @@ export function ArmTray({
         error={key === "allow" || key === "fund" || (key === "deploy" && !deployed) ? null : error}
       />
     </div>
-  );
-}
-
-function roundUp(n: number): number {
-  return Math.ceil(n * 100) / 100;
-}
-
-function Lead({ icon, children }: { icon: ReactNode; children: ReactNode }) {
-  return (
-    <div className="flex items-center gap-4 pb-1">
-      <span className="grid size-14 flex-none place-items-center rounded-full bg-[var(--tx-primary)] text-[var(--tx-on-primary)] [&>svg]:size-6" aria-hidden="true">
-        {icon}
-      </span>
-      <div className="min-w-0 text-[16px] leading-[1.4] tracking-[-0.01em] text-[var(--tx-ink)]">{children}</div>
-    </div>
-  );
-}
-
-function IdLink({ href, id, small }: { href: string; id: string; small?: boolean }) {
-  return (
-    <a href={href} target="_blank" rel="noreferrer" className={cx("font-mono text-[var(--tx-ink)] underline-offset-4 hover:underline", small ? "text-[13px]" : "text-[14px]")}>
-      {id}
-    </a>
-  );
-}
-
-function AmountField({ label, value, onChange, name }: { label: string; value: string; onChange: (v: string) => void; name: string }) {
-  return (
-    <label className="flex h-[72px] items-center gap-3 rounded-[20px] bg-[var(--tx-tile)] px-5 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--tx-ink)]">
-      <span className="w-[112px] flex-none text-[13px] leading-[1.3] text-[var(--tx-sub)]">{label}</span>
-      <input
-        name={name}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        inputMode="decimal"
-        autoComplete="off"
-        className="tx-serif w-0 min-w-0 flex-1 bg-transparent text-right text-[32px] text-[var(--tx-ink)] outline-none placeholder:text-[var(--tx-sub)]"
-      />
-      <span className="flex-none text-[15px] text-[var(--tx-sub)]">HBAR</span>
-    </label>
   );
 }

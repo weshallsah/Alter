@@ -1,6 +1,8 @@
-# alter
+![alter](brand/banner.png)
 
-alter reads how you already trade on saucerswap, finds the habit you keep repeating, and runs it for you. it trades from a vault you own, inside limits you set, and checks with you first when a trade is bigger than you allowed. built for ethglobal agentic markets, hedera track.
+alter reads how you already trade on saucerswap, finds the habit you keep repeating, and runs it for you. it trades from a vault you own, inside limits you set, and checks with you first when a trade is bigger than you allowed. built for ethglobal agentic markets, for hedera's smartest defi agent prize.
+
+watch the demo: https://youtu.be/HTQevTmA6UE
 
 try it at https://app.altrego.org with a hashpack wallet on testnet. the landing is https://altrego.org.
 
@@ -16,11 +18,11 @@ the habit becomes a card. before you turn it on, alter replays it over your own 
 
 1. connect hashpack to log in.
 2. habits shows what alter found in your trades, every trade linked to hashscan.
-3. arm a card. alter deploys your vault, you allow the token and put HBAR in.
+3. arm a card. alter deploys your vault, you allow the token and put HBAR in. you can also make your own card and set every number yourself. one card per token stays armed.
 4. the dashboard shows the agent's trades as they happen.
 5. approvals is where trades over your limit wait for your ok. nothing runs until you give it.
 6. charter is your limits. change one any time, the change is logged on hedera.
-7. chat answers "why did you buy?" with sources from the log, and can pause the agent or withdraw when you ask.
+7. chat does everything the app does without leaving it. ask "why did you buy?" and it answers with sources from the log. ask it to make a card, deposit, withdraw, approve a trade or change a limit and that step opens right in the chat. you still sign every change in your wallet.
 
 turn on advanced in the account menu to see the agent console, a step by step trace of every decision.
 
@@ -35,6 +37,18 @@ each pass the worker reads the pool price, checks every armed card against it, a
 allow means the trade is inside every limit, so the agent calls `swap()` on your vault and it happens. ask means the only problem is the trade is bigger than your per trade limit, so the agent creates a hedera scheduled transaction that runs only after you approve it. refuse means it breaks a rule (paused, banned token, daily cap used up, slippage), so nothing trades and the log says which rule.
 
 every decision, refusals too, goes to an HCS topic with a hash of the trades the habit was learned from. only the agent can write to it and nobody can edit it, so it's a tamper evident record of what the agent did. it doesn't prove the agent was right.
+
+## the hedera prize
+
+the agent decides and acts on its own. it watches the pool, checks your armed cards, picks allow, ask or refuse for each trade, then swaps or schedules. here's what it covers from the smartest defi agent extra points.
+
+- live data. it reads the SaucerSwap pool price from the mirror node every 5 seconds and reacts to the move.
+- guardrails. the vault contract enforces the per trade limit, the daily cap and the token allowlist, and anything over your limit waits for your approval as a scheduled transaction.
+- audit trail on HCS. every decision, refusals included, is logged with the rule that decided it and a hash of the trades the habit came from.
+
+it doesn't do multiple agents, x402 or an on-chain agent identity.
+
+the decision itself is `evaluate()` in `packages/core/src/evaluate.ts`, called from the agent loop in `apps/worker/src/agent.ts`. the real swap from the demo is https://hashscan.io/testnet/transaction/0.0.11744667@1796494424.919612118
 
 ## your vault
 
@@ -56,7 +70,7 @@ the replay uses the same matching code as the live agent, over the same history,
 
 ## where the llm is
 
-habits, the replay and every trade decision are plain code. the llm (claude) does three optional things. it picks the best of three code written sentences to describe a habit. it turns a rule you type into card fields, quoting your exact words for each one, and you confirm before anything arms. it powers chat, which reads the log to answer and only prepares actions, it never runs one on its own.
+habits, the replay and every trade decision are plain code. the llm (claude) does three optional things. it picks the best of three code written sentences to describe a habit. it turns a rule you type into card fields, quoting your exact words for each one, and you confirm before anything arms. it powers chat, which reads the log to answer and opens the step you asked for, but every change it prepares is still signed by you.
 
 the worker never sees text, only confirmed cards. without `LLM_API_KEY` the app still works, chat just says it needs a key.
 
@@ -137,4 +151,8 @@ the numbers are small, dips around half a percent and trades of 1 to 2 HBAR, bec
 
 an approved ask can still fail. the scheduled trade fixes its minimum output at the price the agent saw, so if the price bounced back before you approved, the swap reverts and nothing trades.
 
-more in `DEMO.md` (the demo click by click) and `AI_USAGE.md` (which parts were written with ai).
+more in `DEMO.md` (the demo click by click) and `AI_USAGE.md` (which parts were written with ai). the logo, wordmark and app icon (svg, and png from 128 to 1024) are in `brand/`.
+
+## license
+
+MIT, see `LICENSE`.

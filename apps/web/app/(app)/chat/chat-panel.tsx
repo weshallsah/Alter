@@ -17,8 +17,8 @@ export type Chat = ReturnType<typeof useChat>;
 export const CHAT_TITLE = "Alter";
 export const CHAT_SUB = "Answers from your own decisions";
 
-/** The conversation: your messages as pills on the right, Alter's as plain text, tiles only for a command or a card. */
-export function Conversation({ chat, prompts, onSend, onEdit }: { chat: Chat; prompts: string[] | null; onSend: (text: string) => void; onEdit: (text: string) => void }) {
+/** The conversation: your messages as pills on the right, Alter's as plain text, and under it the blocks you act in. */
+export function Conversation({ chat, prompts, onSend }: { chat: Chat; prompts: string[] | null; onSend: (text: string) => void }) {
   const root = useRef<HTMLDivElement>(null);
   // Follow the answer while you are at the bottom; scrolling up to read stops the follow.
   const stick = useRef(true);
@@ -46,10 +46,10 @@ export function Conversation({ chat, prompts, onSend, onEdit }: { chat: Chat; pr
       <div ref={root} className="flex min-h-full flex-col items-center justify-center py-6 text-center">
         <Illustration name={noKey ? "error" : "chat"} size={96} eager />
         <h2 className="mt-4 font-serif text-[24px] leading-[30px] tracking-[-0.01em] text-balance text-ink">
-          {noKey ? "Chat needs a model key on this server" : "Ask Alter about your cards"}
+          {noKey ? "Chat needs a model key on this server" : "Do it all from here"}
         </h2>
         <p className="mt-2 max-w-[300px] text-[14px] leading-5 text-balance text-sub">
-          {noKey ? "Everything else in Alter works without it." : "Teach it a card, ask why it did something, or tell it what to change."}
+          {noKey ? "Everything else in Alter works without it." : "Make a card, find your habits, fund your vault, or ask why it did something."}
         </p>
         {noKey ? null : (
           <div className="mt-6">
@@ -70,7 +70,8 @@ export function Conversation({ chat, prompts, onSend, onEdit }: { chat: Chat; pr
           // Alter's face once per reply group.
           showAvatar={chat.messages[i - 1]?.role !== "assistant"}
           onBlock={chat.updateBlock}
-          onEdit={onEdit}
+          onSend={send}
+          canSend={!chat.streaming && chat.readiness === "ready"}
         />
       ))}
     </section>

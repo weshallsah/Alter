@@ -1,7 +1,7 @@
 // Pure parts of "Make your own card": the typed numbers checked against the core card floors, as a draft.
 
 import { CARD_MIN_SELL_PCT, CARD_MIN_SIZE_HBAR, CARD_MIN_WAIT_MIN, CardInputSchema, canonicalTokenId, renderCard, TokenIdSchema } from "@alter/core";
-import type { CardDraft, TradeSide } from "@/lib/types";
+import { isSell, type CardDraft, type TradeSide } from "@/lib/types";
 
 /** SaucerSwap's SAUCE on Hedera testnet. */
 export const SAUCE_TOKEN_ID = "0.0.1183558";
@@ -13,12 +13,16 @@ export interface MakeCardForm {
   /** Buy after a drop with HBAR, or sell a share of the holding after a rise. */
   side: TradeSide;
   token: string;
-  /** The price move in percent: a drop for a buy, a rise for a sell. */
+  /** The size of the price move in percent, as typed; its direction is `rise`. */
   drop: string;
   window: string;
   /** HBAR per buy, or percent of the holding per sale. */
   size: string;
   wait: string;
+  /** The move is a rise. Left out: a drop for a buy, a rise for a sell. A card taught in words may buy after a rise. */
+  rise?: boolean;
+  /** Kept from a card taught in words; the form has no field for it. Left out: the side's own default. */
+  exposure?: number;
 }
 
 export const MAKE_CARD_DEFAULTS: MakeCardForm = { side: "buy", token: SAUCE_TOKEN_ID, drop: "0.5", window: "1", size: "2", wait: String(CARD_MIN_WAIT_MIN) };
@@ -31,6 +35,27 @@ export function madeTokenSymbol(tokenId: string): string {
   return canonicalTokenId(tokenId) === SAUCE_TOKEN_ID ? "SAUCE" : canonicalTokenId(tokenId);
 }
 
+/** The form for a card Alter compiled from the owner's words, so it opens with their numbers. */
+export function formFromDraft(d: Pick<CardDraft, "conditions" | "action">): MakeCardForm {
+  const c = d.conditions;
+  const a = d.action;
+  const sell = isSell(a);
+  const rise = c.priceChangePct > 0;
+  return {
+    side: sell ? "sell" : "buy",
+    token: a.tokenOut,
+    drop: String(Math.abs(c.priceChangePct)),
+    window: String(c.windowMin),
+    size: String(sell ? a.sellPct : a.sizeAmount),
+    wait: String(c.minMinutesSinceLastTrade),
+    ...(rise !== sell ? { rise } : {}),
+    ...(c.maxExposurePct !== defaultExposure(sell) ? { exposure: c.maxExposurePct } : {}),
+  };
+}
+
+/** A buy stops once the token is half the vault; a sell has no floor and sells its share while any is held. */
+const defaultExposure = (sell: boolean) => (sell ? 0 : MADE_MAX_EXPOSURE_PCT);
+
 const num = (s: string) => (s.trim() === "" ? NaN : Number(s));
 
 /** The typed card checked as the api will; the first problem is the one shown. */
@@ -42,7 +67,8 @@ export function parseMakeCard(f: MakeCardForm): { ok: true; draft: CardDraft; to
   const wait = num(f.wait);
   if (!TokenIdSchema.safeParse(token).success) return { ok: false, error: "A Hedera token ID looks like 0.0.1183558." };
   const sell = f.side === "sell";
-  const move = sell ? "rise" : "drop";
+  const rise = f.rise ?? sell;
+  const move = rise ? "rise" : "drop";
   if (!Number.isFinite(drop) || drop <= 0) return { ok: false, error: `The ${move} must be a percent above 0, like ${sell ? "1" : "0.5"}.` };
   if (drop > 50) return { ok: false, error: `Alter would almost never ${sell ? "sell" : "buy"} after a ${move} above 50%.` };
   if (!Number.isInteger(windowMin) || windowMin < 1 || windowMin > 1440) return { ok: false, error: "The window must be whole minutes, from 1 to 1440." };
@@ -59,10 +85,10 @@ export function parseMakeCard(f: MakeCardForm): { ok: true; draft: CardDraft; to
   if (wait < CARD_MIN_WAIT_MIN) return { ok: false, error: `A card must wait at least ${CARD_MIN_WAIT_MIN} minutes between trades.` };
 
   const tokenSymbol = madeTokenSymbol(token);
-  // A buy stops once the token is half the vault; a sell has no floor and sells its share while any is held.
+  const conditions = { priceChangePct: rise ? drop : -drop, windowMin, minMinutesSinceLastTrade: wait, maxExposurePct: f.exposure ?? defaultExposure(sell) };
   const card: Pick<CardDraft, "conditions" | "action"> = sell
-    ? { conditions: { priceChangePct: drop, windowMin, minMinutesSinceLastTrade: wait, maxExposurePct: 0 }, action: { side: "sell", tokenOut: token, sellPct: size } }
-    : { conditions: { priceChangePct: -drop, windowMin, minMinutesSinceLastTrade: wait, maxExposurePct: MADE_MAX_EXPOSURE_PCT }, action: { tokenOut: token, sizeAmount: size } };
+    ? { conditions, action: { side: "sell", tokenOut: token, sellPct: size } }
+    : { conditions, action: { tokenOut: token, sizeAmount: size } };
   const sentence = renderCard(card, tokenSymbol);
   const draft: CardDraft = { sourceText: `Made by you: ${sentence}`, ...card };
   // The schema has the last word, so nothing the api would refuse gets this far.

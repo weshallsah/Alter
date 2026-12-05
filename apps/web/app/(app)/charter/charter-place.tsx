@@ -24,9 +24,9 @@ import type { Call, Charter, VaultView } from "@/lib/types";
 import { hbarText, parseHbar, pauseCall } from "@/lib/vault-calls";
 import { useVaultState } from "@/lib/vault-state";
 
-type CharterInput = Pick<Charter, "allowedTokens" | "bannedTokens" | "maxTradeAmount" | "dailyCapAmount" | "maxSlippageBps" | "statement">;
+export type CharterInput = Pick<Charter, "allowedTokens" | "bannedTokens" | "maxTradeAmount" | "dailyCapAmount" | "maxSlippageBps" | "statement">;
 
-const inputOf = (c: Charter): CharterInput => ({
+export const inputOf = (c: Charter): CharterInput => ({
   allowedTokens: c.allowedTokens,
   bannedTokens: c.bannedTokens,
   maxTradeAmount: c.maxTradeAmount,
@@ -124,7 +124,7 @@ function CharterBody({ view, charter, reload }: { view: VaultView; charter: Char
 }
 
 /** Token logos with their symbols, or one plain line when the list is empty. */
-function TokenLogos({ ids, symbols, none }: { ids: string[]; symbols: Map<string, string>; none: string }) {
+export function TokenLogos({ ids, symbols, none }: { ids: string[]; symbols: Map<string, string>; none: string }) {
   if (!ids.length) return <p className="text-[15px] leading-[1.4] text-sub">{none}</p>;
   return (
     <ul className="flex flex-wrap gap-x-5 gap-y-4">
@@ -145,7 +145,7 @@ function TokenLogos({ ids, symbols, none }: { ids: string[]; symbols: Map<string
 }
 
 /** The Charter in one plain sentence, from its live numbers, so it can never go stale. */
-function charterWords(c: Pick<Charter, "maxTradeAmount" | "dailyCapAmount" | "allowedTokens" | "bannedTokens">, symbols: Map<string, string>): string {
+export function charterWords(c: Pick<Charter, "maxTradeAmount" | "dailyCapAmount" | "allowedTokens" | "bannedTokens">, symbols: Map<string, string>): string {
   const name = (id: string) => symbols.get(id) ?? id;
   const list = (ids: string[]) => (ids.length < 2 ? ids.map(name).join("") : `${ids.slice(0, -1).map(name).join(", ")} and ${name(ids[ids.length - 1]!)}`);
   const per = hbarText(c.maxTradeAmount);
@@ -155,7 +155,7 @@ function charterWords(c: Pick<Charter, "maxTradeAmount" | "dailyCapAmount" | "al
 }
 
 /** What each editor reads and writes; `error` is the form step's reserved line. */
-interface Draft {
+export interface Draft {
   value: CharterInput;
   set: (patch: Partial<CharterInput>) => void;
   text: string;
@@ -163,7 +163,7 @@ interface Draft {
   invalid: boolean;
 }
 
-type Editor = (draft: Draft) => ReactNode;
+export type Editor = (draft: Draft) => ReactNode;
 
 /** One Charter field as a tile; its pencil opens a dialog: edit → review the calls → sign → saved. */
 function EditTile({
@@ -183,6 +183,18 @@ function EditTile({
   editor: Editor;
   children: ReactNode;
 }) {
+  return (
+    <Tile index={index} label={title} className="flex flex-col">
+      <TileHead title={title}>
+        <CharterEdit label={label} charter={charter} reload={reload} editor={editor} />
+      </TileHead>
+      <div className="mt-5 flex-1">{children}</div>
+    </Tile>
+  );
+}
+
+/** The pencil for one Charter field and the dialog it opens: edit → review the calls → sign → saved. The chat's Charter block uses it too. */
+export function CharterEdit({ label, charter, reload, editor }: { label: string; charter: Charter; reload: () => Promise<void>; editor: Editor }) {
   const tray = useTray();
   const vault = useVaultState();
   const [value, setValue] = useState<CharterInput>(() => inputOf(charter));
@@ -234,19 +246,16 @@ function EditTile({
   }
 
   return (
-    <Tile index={index} label={title} className="flex flex-col">
-      <TileHead title={title}>
-        <TrayTrigger
-          tray={tray}
-          radius={22}
-          surfaceClassName="bg-bg group-hover:bg-tile-hi"
-          className="flex size-11 items-center justify-center text-ink"
-          aria-label={`Edit ${field}`}
-        >
-          <PencilSimple size={20} aria-hidden="true" />
-        </TrayTrigger>
-      </TileHead>
-      <div className="mt-5 flex-1">{children}</div>
+    <>
+      <TrayTrigger
+        tray={tray}
+        radius={22}
+        surfaceClassName="bg-bg group-hover:bg-tile-hi"
+        className="flex size-11 items-center justify-center text-ink"
+        aria-label={`Edit ${field}`}
+      >
+        <PencilSimple size={20} aria-hidden="true" />
+      </TrayTrigger>
       <SignTray
         tray={tray}
         form={{ title: label, content: editor(draft), next }}
@@ -262,7 +271,7 @@ function EditTile({
         }}
         done={{ title: "Charter saved", text: `Your ${field} is updated.`, toast: `Charter saved: ${field} updated.` }}
       />
-    </Tile>
+    </>
   );
 }
 
@@ -306,11 +315,11 @@ function sameCharter(a: CharterInput, b: CharterInput): boolean {
   return key(a) === key(b);
 }
 
-function AmountEditor({ draft, label }: { draft: Draft; field: "maxTradeAmount" | "dailyCapAmount"; label: string }) {
+export function AmountEditor({ draft, label }: { draft: Draft; field: "maxTradeAmount" | "dailyCapAmount"; label: string }) {
   return <NumberField label={label} unit="HBAR" value={draft.text} onChange={draft.setText} invalid={draft.invalid} />;
 }
 
-function SlippageEditor({ draft }: { draft: Draft }) {
+export function SlippageEditor({ draft }: { draft: Draft }) {
   return (
     <NumberField
       label="Max slippage"
@@ -338,7 +347,7 @@ function StatementEditor({ draft }: { draft: Draft }) {
   );
 }
 
-function TokenEditor({
+export function TokenEditor({
   draft,
   field,
   other,
@@ -426,17 +435,7 @@ function TokenEditor({
 }
 
 function PauseTile({ view, index }: { view: VaultView; index: number }) {
-  const tray = useTray();
-  const vault = useVaultState();
   const paused = view.paused;
-  // Frozen while the tray is open, so the review stays the call that was offered.
-  const [target, setTarget] = useState(!paused);
-  const [wasOpen, setWasOpen] = useState(false);
-  if (tray.open !== wasOpen) {
-    setWasOpen(tray.open);
-    if (tray.open) setTarget(!paused);
-  }
-
   return (
     <Tile index={index} label="Trading" className="flex flex-col">
       <TileHead title="Trading">
@@ -452,10 +451,29 @@ function PauseTile({ view, index }: { view: VaultView; index: number }) {
           <p className="text-[13px] leading-[18px] text-sub">{paused ? "Nothing trades until you resume." : "Inside these limits, on its own."}</p>
         </div>
       </div>
+      <PauseButton view={view} className="mt-6" />
+    </Tile>
+  );
+}
+
+/** Pause or Resume and the setPaused review it opens. The chat's vault block uses it too. */
+export function PauseButton({ view, className }: { view: VaultView; className?: string }) {
+  const tray = useTray();
+  const vault = useVaultState();
+  const paused = view.paused;
+  // Frozen while the tray is open, so the review stays the call that was offered.
+  const [target, setTarget] = useState(!paused);
+  const [wasOpen, setWasOpen] = useState(false);
+  if (tray.open !== wasOpen) {
+    setWasOpen(tray.open);
+    if (tray.open) setTarget(!paused);
+  }
+  return (
+    <>
       <TrayTrigger
         tray={tray}
         radius={28}
-        className={cx("pill mt-6 w-full", paused ? "text-on-primary" : "text-ink")}
+        className={cx("pill w-full", paused ? "text-on-primary" : "text-ink", className)}
         surfaceClassName={paused ? "bg-primary group-hover:bg-primary-hi" : "bg-tile-hi group-hover:bg-line"}
       >
         {paused ? "Resume" : "Pause"}
@@ -476,7 +494,7 @@ function PauseTile({ view, index }: { view: VaultView; index: number }) {
             : { title: "Resumed", text: "The agent can trade inside your limits again.", toast: "Resumed. The agent trades inside your limits." }
         }
       />
-    </Tile>
+    </>
   );
 }
 

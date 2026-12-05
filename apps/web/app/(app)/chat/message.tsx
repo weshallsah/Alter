@@ -1,13 +1,21 @@
 "use client";
 
-import { motion } from "motion/react";
-import Link from "next/link";
-import { Fragment, memo, type ReactNode } from "react";
+import { X } from "@phosphor-icons/react";
+import { AnimatePresence, motion } from "motion/react";
+import { Fragment, memo, useState, type ReactNode } from "react";
 import { Avatar } from "@/components/avatar";
 import { TextMorph } from "@/components/tray";
+import { CopyId, InlineIds } from "@/components/tx";
 import { cx } from "@/lib/cx";
-import { spring } from "@/lib/motion";
-import { CardPreview } from "./card-preview";
+import { exitFast, spring } from "@/lib/motion";
+import { ApprovalsBlock } from "./blocks/approvals-block";
+import type { Update } from "./blocks/bits";
+import { CharterBlock } from "./blocks/charter-block";
+import { FundsBlock } from "./blocks/funds-block";
+import { HabitsBlock } from "./blocks/habits-block";
+import { MakeCardBlock } from "./blocks/make-card-block";
+import { SuggestionsBlock } from "./blocks/suggestions-block";
+import { VaultBlock } from "./blocks/vault-block";
 import { parseRich, refPhrase, sourceLine, type Block, type ChatMessage, type Inline, type Para, type Source } from "./chat-lib";
 import { CommandBlock } from "./command-block";
 
@@ -19,7 +27,8 @@ export const MessageView = memo(function MessageView({
   fresh,
   showAvatar,
   onBlock,
-  onEdit,
+  onSend,
+  canSend,
 }: {
   message: ChatMessage;
   /** False for messages restored from this device: they are already there, so they do not enter. */
@@ -27,8 +36,9 @@ export const MessageView = memo(function MessageView({
   /** Alter's face shows on the first reply of a group only; tiles take the full width under it. */
   showAvatar: boolean;
   onBlock: (messageId: string, blockId: string, fn: (b: Block) => Block) => void;
-  /** Puts a card's words back in the composer to change. */
-  onEdit: (text: string) => void;
+  /** A suggestion tapped: sent as the owner's next message. */
+  onSend: (text: string) => void;
+  canSend: boolean;
 }) {
   if (message.role === "user") {
     return (
@@ -52,26 +62,42 @@ export const MessageView = memo(function MessageView({
       <div className="flex min-w-0 flex-1 flex-col gap-4 pt-0.5">
         {waiting || (streaming && message.step) ? <Step label={message.step ?? "Thinking"} /> : null}
         {message.text ? <RichText text={message.text} streaming={streaming} sources={message.sources} /> : null}
-        {message.blocks.map((b) => (
-          <motion.div key={b.id} {...(fresh ? enter : { initial: false })} style={{ transformOrigin: "50% 0%" }} className="-ml-10">
-            {b.type === "card" ? (
-              <CardPreview
-                result={b.result}
-                armed={b.armed}
-                onEdit={() => onEdit(b.result.card.sourceText || b.result.sentence)}
-                onArmed={(cardId, txIds) => onBlock(message.id, b.id, (x) => ({ ...x, armed: { cardId, txIds } }) as Block)}
-              />
-            ) : (
-              <CommandBlock command={b.command} done={b.done} onDone={(txIds) => onBlock(message.id, b.id, (x) => ({ ...x, done: { txIds } }) as Block)} />
-            )}
-          </motion.div>
-        ))}
+        <InlineIds>
+          {message.blocks.map((b) => (
+            <motion.div key={b.id} {...(fresh ? enter : { initial: false })} style={{ transformOrigin: "50% 0%" }} className="-ml-10">
+              <BlockView block={b} update={(fn) => onBlock(message.id, b.id, fn as (b: Block) => Block)} onSend={onSend} canSend={canSend} />
+            </motion.div>
+          ))}
+        </InlineIds>
         {from ? <p className="-mt-1 text-[13px] leading-[18px] text-sub">{from}</p> : null}
         {message.status === "stopped" ? <p className="text-[13px] text-sub">Stopped</p> : null}
       </div>
     </div>
   );
 });
+
+/** One block under an answer, each working fully in the chat. */
+function BlockView({ block: b, update, onSend, canSend }: { block: Block; update: Update<Block>; onSend: (text: string) => void; canSend: boolean }) {
+  switch (b.type) {
+    case "command":
+      return <CommandBlock command={b.command} done={b.done} onDone={(txIds) => update((x) => ({ ...x, done: { txIds } }) as Block)} />;
+    case "make_card":
+      return <MakeCardBlock block={b} update={update as Update<typeof b>} />;
+    case "habits":
+      return <HabitsBlock block={b} update={update as Update<typeof b>} />;
+    case "funds":
+    case "vault_setup":
+      return <FundsBlock block={b} update={update as Update<typeof b>} />;
+    case "approvals":
+      return <ApprovalsBlock />;
+    case "charter":
+      return <CharterBlock id={b.id} />;
+    case "vault":
+      return <VaultBlock id={b.id} />;
+    case "suggestions":
+      return <SuggestionsBlock block={b} update={update as Update<typeof b>} onSend={onSend} disabled={!canSend} />;
+  }
+}
 
 /** What Alter is doing while there is nothing to read yet. The label morphs as the step changes. */
 function Step({ label }: { label: string }) {
@@ -86,26 +112,82 @@ function Step({ label }: { label: string }) {
 /** A run of citations side by side, read as one phrase. */
 type Part = Inline | { t: "refs"; refs: string[] };
 
+/** Which cited source is open under the answer, and how to open another. */
+interface Opener {
+  open: string | null;
+  toggle: (ref: string) => void;
+}
+
 function RichText({ text, streaming, sources }: { text: string; streaming: boolean; sources: Record<string, Source> }) {
   const paras = onceEach(parseRich(text, streaming));
+  const [open, setOpen] = useState<string | null>(null);
+  const opener: Opener = { open, toggle: (ref) => setOpen((o) => (o === ref ? null : ref)) };
+  const shown = open ? sources[open] : undefined;
   return (
     <div className="flex flex-col gap-3 text-[15px] leading-[1.55] tracking-[-0.01em] text-pretty text-ink [overflow-wrap:anywhere]">
       {paras.map((p, i) =>
         p.t === "p" ? (
           <p key={i} className="whitespace-pre-line">
-            <Inlines parts={p.inline} sources={sources} />
+            <Inlines parts={p.inline} sources={sources} opener={opener} />
           </p>
         ) : (
           <List key={i} ordered={p.t === "ol"}>
             {p.items.map((item, j) => (
               <li key={j} className="pl-1">
-                <Inlines parts={item} sources={sources} />
+                <Inlines parts={item} sources={sources} opener={opener} />
               </li>
             ))}
           </List>
         ),
       )}
+      <AnimatePresence initial={false}>{shown ? <SourceDetail key={shown.ref} source={shown} onClose={() => setOpen(null)} /> : null}</AnimatePresence>
     </div>
+  );
+}
+
+/** A cited source opened in place: its facts as rows, a transaction as text to copy. Nothing leaves the chat. */
+function SourceDetail({ source, onClose }: { source: Source; onClose: () => void }) {
+  const facts = source.facts ?? [];
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: -4 }}
+      animate={{ opacity: 1, y: 0, transition: spring }}
+      exit={{ opacity: 0, transition: exitFast }}
+      role="region"
+      aria-label={source.label}
+      className="rounded-[20px] bg-tile px-4 pt-3 pb-4"
+      data-testid="source-detail"
+    >
+      <div className="flex items-center gap-2">
+        <p className="min-w-0 flex-1 truncate text-[14px] leading-5 font-medium text-ink">{source.label}</p>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close"
+          className="inline-flex size-8 flex-none items-center justify-center rounded-full text-sub transition-colors hover:bg-tile-hi hover:text-ink"
+        >
+          <X size={14} weight="bold" />
+        </button>
+      </div>
+      {facts.length ? (
+        <dl className="mt-1 flex flex-col gap-2">
+          {facts.map((f, i) => (
+            <div key={i} className="flex gap-3 text-[13px] leading-[18px]">
+              <dt className="w-[92px] flex-none text-sub">{f.label}</dt>
+              <dd className="min-w-0 flex-1 text-ink">{f.value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <p className="mt-1 text-[13px] leading-[18px] text-sub">No more detail for this one.</p>
+      )}
+      {source.txId ? (
+        <div className="mt-2 flex gap-3 text-[13px] leading-[18px]">
+          <span className="w-[92px] flex-none pt-1.5 text-sub">Transaction</span>
+          <CopyId id={source.txId} className="min-w-0 flex-1 text-ink" />
+        </div>
+      ) : null}
+    </motion.div>
   );
 }
 
@@ -148,7 +230,7 @@ function List({ ordered, children }: { ordered: boolean; children: ReactNode }) 
   return ordered ? <ol className={cx(cls, "list-decimal")}>{children}</ol> : <ul className={cx(cls, "list-disc")}>{children}</ul>;
 }
 
-function Inlines({ parts, sources }: { parts: Inline[]; sources: Record<string, Source> }) {
+function Inlines({ parts, sources, opener }: { parts: Inline[]; sources: Record<string, Source>; opener: Opener }) {
   return (
     <>
       {groupRefs(parts, sources).map((part, i) => (
@@ -158,7 +240,7 @@ function Inlines({ parts, sources }: { parts: Inline[]; sources: Record<string, 
           ) : part.t === "bold" ? (
             <strong className="font-medium">{part.v}</strong>
           ) : part.t === "refs" ? (
-            <Cited refs={part.refs} sources={sources} />
+            <Cited refs={part.refs} sources={sources} opener={opener} />
           ) : null}
         </Fragment>
       ))}
@@ -166,8 +248,8 @@ function Inlines({ parts, sources }: { parts: Inline[]; sources: Record<string, 
   );
 }
 
-/** Citations written into the sentence as underlined words that open the source. */
-function Cited({ refs, sources }: { refs: string[]; sources: Record<string, Source> }) {
+/** Citations written into the sentence as underlined words; a tap opens the source's facts under the answer. */
+function Cited({ refs, sources, opener }: { refs: string[]; sources: Record<string, Source>; opener: Opener }) {
   const list = refs.map((r) => sources[r]!);
   return (
     <>
@@ -178,7 +260,9 @@ function Cited({ refs, sources }: { refs: string[]; sources: Record<string, Sour
           <Fragment key={s.ref}>
             {join}
             {lead}
-            <SourceLink source={s}>{link}</SourceLink>
+            <SourceLink source={s} opener={opener}>
+              {link}
+            </SourceLink>
           </Fragment>
         );
       })}
@@ -188,18 +272,11 @@ function Cited({ refs, sources }: { refs: string[]; sources: Record<string, Sour
 
 const LINK = "underline decoration-[color-mix(in_srgb,var(--ink)_35%,transparent)] decoration-1 underline-offset-[3px] transition-colors hover:decoration-ink";
 
-function SourceLink({ source, children }: { source: Source; children: ReactNode }) {
-  if (!source.url) return <span>{children}</span>;
-  if (source.url.startsWith("/")) {
-    return (
-      <Link href={source.url} className={LINK}>
-        {children}
-      </Link>
-    );
-  }
+function SourceLink({ source, opener, children }: { source: Source; opener: Opener; children: ReactNode }) {
+  const open = opener.open === source.ref;
   return (
-    <a href={source.url} target="_blank" rel="noreferrer" className={LINK} title="Open on HashScan">
+    <button type="button" onClick={() => opener.toggle(source.ref)} aria-expanded={open} className={cx(LINK, "cursor-pointer text-left", open && "decoration-ink")}>
       {children}
-    </a>
+    </button>
   );
 }

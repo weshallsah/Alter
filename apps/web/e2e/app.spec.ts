@@ -194,26 +194,32 @@ test("8. chat: an answer with its sources, then a command, reviewed and signed",
   await expect(page.getByRole("button", { name: "Send" })).toBeDisabled();
   await page.getByLabel("Message Alter").fill("Why did my SAUCE card not buy?");
   await page.getByRole("button", { name: "Send" }).click();
-  // Sources read as words in the sentence, with one quiet line under the answer.
-  await expect(page.getByRole("link", { name: "4 Dec at 14:02" })).toHaveAttribute("href", /hashscan/);
-  await expect(page.getByRole("link", { name: "your Charter" })).toHaveAttribute("href", "/charter");
+  // Sources read as words in the sentence; a tap opens their facts in place. Nothing links away.
+  const chatPanel = page.getByRole("dialog", { name: "Alter" });
+  await expect(chatPanel.getByRole("link")).toHaveCount(0);
+  await page.getByRole("button", { name: "4 Dec at 14:02" }).click();
+  const detail = page.getByTestId("source-detail");
+  await expect(detail.getByText("1 HBAR is over the 0.5 HBAR limit")).toBeVisible();
+  await expect(detail.getByRole("button", { name: "Copy 0.0.7425312@1764950400.000000041" })).toBeVisible();
+  await page.getByRole("button", { name: "your Charter" }).click();
+  await expect(page.getByRole("region", { name: "Charter v3" }).getByText("0.5 HBAR", { exact: true })).toBeVisible();
   await expect(page.getByText("From decision #41 · Charter v3")).toBeVisible();
   await expect(page.getByRole("button", { name: "New chat" })).toBeVisible();
 
+  // A deposit opens a block with the amount already in it; the wallet signs it right there.
   await page.getByLabel("Message Alter").fill("Deposit 1 HBAR");
   await page.getByRole("button", { name: "Send" }).click();
-  await expect(page.getByText("your wallet signs once")).toBeVisible();
-
-  await page.getByRole("button", { name: "Review: Deposit 1 HBAR into your vault" }).click();
+  await expect(chatPanel.getByLabel("Amount to deposit")).toHaveValue("1");
+  await chatPanel.getByRole("button", { name: "Deposit 1 HBAR" }).click();
   const d = dialog(page);
   await expect(art(d, "deposit")).toBeVisible();
-  await d
-    .getByRole("button", { name: /Sign|Deposit|Confirm/ })
-    .last()
-    .click();
-  await expect(d.getByRole("heading", { name: "Signed" })).toBeVisible();
+  await d.getByRole("button", { name: "Sign", exact: true }).click();
+  await expect(d.getByRole("heading", { name: "Deposited" })).toBeVisible();
   await expect(art(d, "success")).toBeVisible();
   expect(state.signed_txs).toHaveLength(1);
+  // Inside the chat the transaction is text to copy, not a HashScan link.
+  await expect(d.getByRole("link", { name: /HashScan/ })).toHaveCount(0);
+  await expect(d.getByRole("button", { name: `Copy ${state.signed_txs[0]}` })).toBeVisible();
   await d.getByRole("button", { name: "Done" }).click();
   await expect(dialog(page)).toHaveCount(0);
 
@@ -271,5 +277,143 @@ test("9. revoke the agent key", async ({ page, baseURL }) => {
   await expect(d.getByText("Nothing can trade from your vault now.")).toBeVisible();
   await expect(art(d, "success")).toBeVisible();
   expect(state.wallet.agent).toBeNull();
+  clean(errors);
+});
+
+const SHOTS = new URL("../out/shots/chat-agent/", import.meta.url).pathname;
+
+/** The chat popover, opened from the launcher. */
+async function openChat(page: Page) {
+  await page.goto("/dashboard");
+  await page.getByRole("button", { name: /Chat with Alter/ }).click();
+  const chat = page.getByRole("dialog", { name: "Alter" });
+  await expect(chat).toBeVisible();
+  return chat;
+}
+
+async function ask(page: Page, text: string) {
+  await page.getByLabel("Message Alter").fill(text);
+  await page.getByRole("button", { name: "Send" }).click();
+}
+
+test("12. chat: add new card shows the form, and Arm runs the whole flow in place", async ({ page, baseURL }) => {
+  const { state, errors } = await open(page, baseURL, { chat: [F.CHAT_MAKE_CARD] });
+  const chat = await openChat(page);
+  await ask(page, "i want to add new card");
+  const block = chat.getByTestId("chat-make-card");
+  await expect(block).toBeVisible();
+  await expect(block.getByTestId("made-sentence")).toHaveText(/^When SAUCE falls 0\.5% or more within 1 minute, buy SAUCE with 2 HBAR, at most once every 5 minutes/);
+  await expect(chat.getByText("Here is a card to start from.")).toBeVisible();
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: `${SHOTS}make-card-defaults.png`, clip: (await chat.boundingBox())! });
+  // Changing a number rewrites the sentence.
+  await block.locator('input[name="size"]').fill("3");
+  await expect(block.getByTestId("made-sentence")).toHaveText(/buy SAUCE with 3 HBAR/);
+
+  await block.getByTestId("arm-trigger").click();
+  const d = dialog(page);
+  await d.getByRole("button", { name: "Arm card" }).click();
+  await expect(d.getByRole("heading", { name: "Allow SAUCE" })).toBeVisible();
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${SHOTS}make-card-arm-tray.png` });
+  await d.getByRole("button", { name: "Sign" }).click();
+  await expect(d.getByRole("heading", { name: "SAUCE card armed" })).toBeVisible();
+  await d.getByRole("button", { name: "Done" }).click();
+  await expect(block.getByRole("button", { name: "Armed" })).toBeDisabled();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: `${SHOTS}make-card-armed.png`, clip: (await chat.boundingBox())! });
+  const made = state.posts.find((p) => p.path === "/cards" && p.method === "POST");
+  expect(made?.body).toMatchObject({ action: { sizeAmount: 3 }, confirmed: true });
+  expect(state.posts.some((p) => /\/cards\/.+\/confirm/.test(p.path))).toBe(true);
+  clean(errors);
+});
+
+test("13. chat: deposit 1 with no vault sets the vault up, then deposits, in one flow", async ({ page, baseURL }) => {
+  const { state, errors } = await open(page, baseURL, { noVault: true, chat: [F.CHAT_SETUP], saveDelay: 300 });
+  const chat = await openChat(page);
+  await ask(page, "deposit 1");
+  const block = chat.getByTestId("chat-vault-setup");
+  await expect(block.getByText("Set up your vault")).toBeVisible();
+  await expect(block.locator('input[name="amount"]')).toHaveValue("1");
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: `${SHOTS}deposit-no-vault.png`, clip: (await chat.boundingBox())! });
+
+  await block.getByRole("button", { name: "Set up vault" }).click();
+  const d = dialog(page);
+  await expect(d.getByRole("heading", { name: "Set up your vault" })).toBeVisible();
+  await d.getByRole("button", { name: "Continue" }).click();
+  await expect(d.getByRole("heading", { name: "Set your limits" })).toBeVisible();
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${SHOTS}deposit-no-vault-limits-tray.png` });
+  await d.getByRole("button", { name: "Deploy vault" }).click();
+  await expect(d.getByRole("heading", { name: "Vault deployed" })).toBeVisible();
+  await d.getByRole("button", { name: "Continue" }).click();
+  await expect(d.getByRole("heading", { name: "Fund your vault" })).toBeVisible();
+  await expect(d.locator('input[name="deposit"]')).toHaveValue("1");
+  await d.getByRole("button", { name: "Sign deposit" }).click();
+  await expect(d.getByRole("heading", { name: "Your vault is ready" })).toBeVisible();
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${SHOTS}deposit-no-vault-done-tray.png` });
+  expect(state.posts.find((p) => p.path === "/vault")?.body).toEqual({ perTradeLimit: 2, dailyCap: 6 });
+  expect(state.signed_txs).toHaveLength(1);
+  await d.getByRole("button", { name: "Done" }).click();
+  // The vault exists now, so the same block deposits more straight away.
+  await expect(chat.getByTestId("chat-funds").getByText("Deposit HBAR")).toBeVisible();
+  clean(errors);
+});
+
+test("14. chat: what can you do is two lines and tappable suggestions", async ({ page, baseURL }) => {
+  const { state, errors } = await open(page, baseURL, { chat: [F.CHAT_HELP, F.CHAT_HABITS()] });
+  const chat = await openChat(page);
+  await ask(page, "What can you do for me?");
+  const chips = chat.getByRole("list", { name: "Suggestions" });
+  await expect(chips.getByRole("button")).toHaveText(["Find my habits", "Make a card", "Deposit", "Show my vault"]);
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: `${SHOTS}suggestions.png`, clip: (await chat.boundingBox())! });
+  await chips.getByRole("button", { name: "Find my habits" }).click();
+  await expect(chat.getByText("Find my habits", { exact: true }).first()).toBeVisible();
+  await expect(chat.getByTestId("chat-habit")).toHaveCount(1);
+  expect(state.chat).toHaveLength(0);
+  clean(errors);
+});
+
+/** Each block in the chat panel, tall enough to show it whole, for review. */
+test("15. chat blocks: one screenshot each", async ({ page, baseURL }) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 1440, height: 1900 });
+  const { errors } = await open(page, baseURL, {
+    chat: [F.CHAT_TEACH, F.CHAT_HABITS(), F.CHAT_HABITS("0.0.11722872"), F.CHAT_VAULT, F.CHAT_CHARTER, F.CHAT_APPROVALS, F.CHAT_COMMAND, F.CHAT_WITHDRAW, F.CHAT_ASK],
+  });
+  const chat = await openChat(page);
+  await page.evaluate(() => {
+    const el = document.getElementById("alter-chat");
+    if (el) Object.assign(el.style, { height: "1780px", maxHeight: "none" });
+  });
+  const shots: [string, string, string][] = [
+    ["Buy SAUCE when it drops 8% in a day, 2 HBAR, at most twice a week", "chat-make-card", "make-card-prefilled"],
+    ["Find my habits", "chat-habits", "habits-own"],
+    ["What habits does 0.0.11722872 have?", "chat-habits", "habits-other-account"],
+    ["Show my vault", "chat-vault", "vault"],
+    ["What are my limits?", "chat-charter", "charter"],
+    ["What waits for me?", "chat-approvals", "approvals"],
+    ["Deposit 1 HBAR", "chat-funds", "deposit"],
+    ["Withdraw", "chat-funds", "withdraw"],
+  ];
+  for (const [text, testId, name] of shots) {
+    const fresh = chat.getByRole("button", { name: "New chat" });
+    if (await fresh.isVisible()) await fresh.click();
+    await ask(page, text);
+    const block = chat.getByTestId(testId).last();
+    await expect(block).toBeVisible();
+    await expect(page.getByRole("button", { name: "Send" })).toBeVisible();
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: `${SHOTS}${name}.png`, clip: (await chat.boundingBox())! });
+  }
+  await chat.getByRole("button", { name: "New chat" }).click();
+  await ask(page, "Why did my SAUCE card not buy?");
+  await page.getByRole("button", { name: "4 Dec at 14:02" }).click();
+  await expect(page.getByTestId("source-detail")).toBeVisible();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: `${SHOTS}source-detail.png`, clip: (await chat.boundingBox())! });
   clean(errors);
 });

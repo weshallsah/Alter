@@ -1,5 +1,7 @@
 # STEP 0 Report: verification and setup
 
+> note, 6 dec 2026: this is the day 0 report, kept as it was. the hedera prize text has since been read: alter is entered for smartest defi agent, and every "UNCONFIRMED" item below about the track is settled. the build went ahead, see the README.
+
 Date: 2026-12-04. Testnet only. No keys or `.env` contents appear in this file.
 
 ## 1. Deadline and rules

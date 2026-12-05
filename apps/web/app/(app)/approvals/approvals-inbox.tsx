@@ -11,6 +11,7 @@ import { claimFirst, HashScanLink, Money, SCHEDULE_SIGN_USD, TxError, TxReview, 
 import { Button } from "@/components/ui/button";
 import { Loading, Skeleton } from "@/components/ui/skeleton";
 import { useAdvanced } from "@/lib/advanced";
+import { cx } from "@/lib/cx";
 import { api } from "@/lib/client";
 import { flyToPlace } from "@/lib/fly-to-place";
 import { readSession, useNow, writeSession } from "@/lib/hooks";
@@ -141,7 +142,9 @@ export function ApprovalsInbox() {
 
 type Stage = "idle" | "waiting" | "sending" | "success" | "error";
 
-function ApprovalItem({ approval: a, now, limit }: { approval: ApprovalRow; now: number; limit: number | null }) {
+/** One ask: the schedule checked against Hedera, hold to sign, decline. `narrow` keeps one column, for the chat panel. */
+export function ApprovalItem({ approval: a, now, limit, narrow }: { approval: ApprovalRow; now: number; limit: number | null; narrow?: boolean }) {
+  const sm = (c: string) => (narrow ? "" : c);
   const wallet = useWallet();
   const vault = useVaultState();
   const toast = useToast();
@@ -253,7 +256,7 @@ function ApprovalItem({ approval: a, now, limit }: { approval: ApprovalRow; now:
       animate={{ opacity: gone ? 0 : 1, scale: 1, transition: gone ? { duration: 0.12 } : spring }}
       exit={{ opacity: 0, transition: exitFast }}
       data-approval={a.id}
-      className="tx-ask"
+      className={cx("tx-ask", narrow && "!p-5")}
     >
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
@@ -272,9 +275,13 @@ function ApprovalItem({ approval: a, now, limit }: { approval: ApprovalRow; now:
         {advanced && a.scheduleId ? (
           <>
             {" · schedule "}
-            <a href={a.scheduleUrl ?? undefined} target="_blank" rel="noreferrer" className="font-mono text-[13px] underline-offset-4 hover:underline">
-              {a.scheduleId}
-            </a>
+            {narrow ? (
+              <span className="font-mono text-[13px]">{a.scheduleId}</span>
+            ) : (
+              <a href={a.scheduleUrl ?? undefined} target="_blank" rel="noreferrer" className="font-mono text-[13px] underline-offset-4 hover:underline">
+                {a.scheduleId}
+              </a>
+            )}
           </>
         ) : null}
       </p>
@@ -288,9 +295,9 @@ function ApprovalItem({ approval: a, now, limit }: { approval: ApprovalRow; now:
           <TxSuccess title={`The ${token} ${verb} is signed`} text="Hedera runs it from your vault." hbar={a.intent.amountIn} txIds={signedTxId ? [signedTxId] : []} confetti={celebrate} />
         ) : stage === "error" && error ? (
           <TxError reason={error} txId={signedTxId ?? failedTx}>
-            <div className="mt-5 flex w-full flex-col gap-2 sm:flex-row sm:justify-center">
+            <div className={cx("mt-5 flex w-full flex-col gap-2", sm("sm:flex-row sm:justify-center"))}>
               {signedTxId ? (
-                <Button size="lg" loading={saving || gone} onClick={() => void save(signedTxId)} className="sm:min-w-[200px]">
+                <Button size="lg" loading={saving || gone} onClick={() => void save(signedTxId)} className={sm("sm:min-w-[200px]")}>
                   Save again
                 </Button>
               ) : (
@@ -300,7 +307,7 @@ function ApprovalItem({ approval: a, now, limit }: { approval: ApprovalRow; now:
                     setError(null);
                     setStage("idle");
                   }}
-                  className="sm:min-w-[200px]"
+                  className={sm("sm:min-w-[200px]")}
                 >
                   Try again
                 </Button>
@@ -310,10 +317,10 @@ function ApprovalItem({ approval: a, now, limit }: { approval: ApprovalRow; now:
         ) : (
           <div>
             {a.scheduleId ? <ScheduleReview check={check} payer={wallet.me?.accountId ?? null} onRetry={recheck} /> : null}
-            <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div className={cx("mt-5 flex flex-col gap-2", sm("sm:flex-row sm:items-center"))}>
               {signedTxId ? (
                 <>
-                  <Button size="lg" loading={saving || gone} onClick={() => void save(signedTxId)} className="sm:min-w-[200px]">
+                  <Button size="lg" loading={saving || gone} onClick={() => void save(signedTxId)} className={sm("sm:min-w-[200px]")}>
                     Save again
                   </Button>
                   <div className="flex justify-center px-3">
@@ -329,7 +336,7 @@ function ApprovalItem({ approval: a, now, limit }: { approval: ApprovalRow; now:
                     description={`Press and hold to sign schedule ${a.scheduleId ?? ""}: ${what}.`}
                     disabled={expired || busy || !a.scheduleId || !checked}
                     onComplete={sign}
-                    className="sm:min-w-[220px]"
+                    className={sm("sm:min-w-[220px]")}
                   />
                   <Button variant="secondary" size="lg" loading={rejecting} disabled={busy && !rejecting} onClick={() => void reject()}>
                     Decline
