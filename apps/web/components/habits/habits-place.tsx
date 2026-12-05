@@ -25,6 +25,7 @@ import { Disclosure } from "./bits";
 import { EditTray } from "./edit-tray";
 import { HabitCard, type CardState } from "./habit-card";
 import { HabitDetail } from "./habit-detail";
+import { MakeCardTile } from "./make-card-tile";
 import { editedDraft, isEdited, runReplay, shortDate, type HabitEditValues } from "./model";
 import { ReadingStages } from "./reading";
 import { CardMetricsSlot, TeachCardSlot } from "./slots";
@@ -87,6 +88,7 @@ export function HabitsPlace() {
   const [pendings, setPendings] = useLocal<Record<string, PendingArm>>("alter.habits.pending", {});
   const [open, setOpen] = useState<string | null>(null);
   const [dealing, setDealing] = useState(true);
+  const [making, setMaking] = useState(false);
 
   // Statuses of the signed-in account's cards, for patterns armed through POST /cards.
   const [cards, setCards] = useState<CardRow[] | null>(null);
@@ -187,12 +189,19 @@ export function HabitsPlace() {
             {summary}
           </AccountBar>
           {wallet.me ? (
-            <CardsTile index={1} cards={cards} refresh={loadCards} addHref={null} />
+            <CardsTile index={1} cards={cards} refresh={loadCards} addHref={null} onAdd={() => setMaking((m) => !m)} adding={making} />
           ) : (
             <SampleTile disabled={reading.phase === "reading"} onTry={() => onRead({ account: SAMPLE_ACCOUNT, network: "testnet" })} />
           )}
         </div>
       )}
+      <AnimatePresence initial={false}>
+        {wallet.me && making && !opened ? (
+          <motion.div key="make-card" exit={{ opacity: 0, transition: exitFast }}>
+            <MakeCardTile account={wallet.me.accountId} cards={cards} onArmed={loadCards} />
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
       <TeachCardSlot />
 
       <AnimatePresence mode="popLayout" initial={false}>

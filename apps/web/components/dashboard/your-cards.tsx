@@ -47,6 +47,8 @@ export function CardsTile({
   error,
   refresh,
   addHref = "/habits",
+  onAdd,
+  adding = false,
   className,
 }: {
   index?: number;
@@ -56,6 +58,9 @@ export function CardsTile({
   refresh: () => void;
   /** Where "+" goes; left out (null) on Habits itself. */
   addHref?: string | null;
+  /** With no addHref: "+" opens "Make your own card" in place instead. */
+  onAdd?: () => void;
+  adding?: boolean;
   className?: string;
 }) {
   const toggle = useCardToggle(refresh);
@@ -71,6 +76,18 @@ export function CardsTile({
           >
             <Plus size={20} weight="bold" />
           </Link>
+        ) : onAdd ? (
+          <button
+            type="button"
+            onClick={onAdd}
+            aria-label="Make your own card"
+            aria-expanded={adding}
+            className="flex size-12 items-center justify-center rounded-full bg-primary text-on-primary transition-colors hover:bg-primary-hi"
+          >
+            <motion.span aria-hidden="true" className="flex" animate={{ rotate: adding ? 45 : 0 }} transition={spring}>
+              <Plus size={20} weight="bold" />
+            </motion.span>
+          </button>
         ) : null}
       </TileHead>
       {shown === null ? (
@@ -83,7 +100,7 @@ export function CardsTile({
           </Loading>
         )
       ) : shown.length === 0 ? (
-        <p className="mt-4 text-[15px] leading-[1.4] text-sub">No cards armed. Find a habit and arm it to start.</p>
+        <p className="mt-4 text-[15px] leading-[1.4] text-sub">{onAdd && !addHref ? "No cards armed. Arm a habit, or make your own with +." : "No cards armed. Find a habit and arm it to start."}</p>
       ) : (
         <ul className="mt-4 flex flex-col gap-4">
           <AnimatePresence initial={false}>

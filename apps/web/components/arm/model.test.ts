@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { encodeCall } from "../../lib/wallet/encode";
 import type { FoundHabit } from "../../lib/types";
 import recorded from "../habits/fixtures/sauce-0.0.11722872.json";
-import { armCopy, armRequest, depositCall, parseAmount, parseLimits } from "./model";
+import { armCopy, armRequest, customArmRequest, depositCall, parseAmount, parseLimits } from "./model";
 
 const found = recorded.habit as unknown as FoundHabit;
 const base = { found, original: found.draft, learnedFrom: "0.0.11722872", network: "testnet" as const };
@@ -27,6 +27,21 @@ describe("which endpoint arms a card", () => {
       confirmed: true,
     });
     expect(armCopy(req, "SAUCE")).toMatchObject({ title: "Arm this pattern for your vault", source: "Learned from 0.0.11722872. It trades from your vault, not theirs." });
+  });
+});
+
+describe("a card you made yourself", () => {
+  it("arms through POST /cards as a confirmed card, titled as yours with no learned-from line", () => {
+    const draft = { ...found.draft, conditions: { ...found.draft.conditions, minMinutesSinceLastTrade: 5, maxExposurePct: 50 } };
+    const req = customArmRequest(draft, "When SAUCE falls 0.4% or more within 1 minute, buy SAUCE with 1 HBAR.", "testnet");
+    expect(req.path).toBe("/cards");
+    expect(req.body).toEqual({
+      sourceText: "Made by you: When SAUCE falls 0.4% or more within 1 minute, buy SAUCE with 1 HBAR.",
+      conditions: draft.conditions,
+      action: draft.action,
+      confirmed: true,
+    });
+    expect(armCopy(req, "SAUCE")).toMatchObject({ title: "Arm your card", source: null });
   });
 });
 
