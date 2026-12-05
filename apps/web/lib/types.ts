@@ -50,11 +50,11 @@ export interface VaultView {
   paused: boolean;
 }
 
+/** GET /status (apps/api/src/routes/status.ts). */
 export interface Status {
   network: string;
   enforcement: string;
   approvalPath: string;
-  ownerKeyInBackend: boolean;
   llmConfigured: boolean;
   chainError: string | null;
   wallet: {
@@ -66,20 +66,13 @@ export interface Status {
     perTradeLimit: number;
     dailyCap: number;
     spentToday: number;
+    /** False after the owner revokes Alter's agent. */
+    agentActive: boolean;
     tokens: WalletToken[];
   } | null;
   agent: Account | null;
-  owner: Account | null;
   topic: { topicId: string; url: string } | null;
-  worker: {
-    lastTickAt: string;
-    secondsAgo: number;
-    configured?: boolean;
-    missing?: string[];
-    armedCards?: number;
-    lastError?: string | null;
-    prices?: Record<string, { symbol: string; priceHbar: number }>;
-  } | null;
+  worker: { lastTickAt: string; secondsAgo: number; configured?: boolean } | null;
   charter: Charter | null;
 }
 
