@@ -25,6 +25,10 @@ COPY --chown=node:node packages packages
 COPY --chown=node:node apps apps
 
 ENV NEXT_TELEMETRY_DISABLED=1
+# Public web values are inlined at build time, so they come in as build args.
+ARG NEXT_PUBLIC_WC_PROJECT_ID=""
+ARG NEXT_PUBLIC_HEDERA_NETWORK=testnet
+ENV NEXT_PUBLIC_WC_PROJECT_ID=$NEXT_PUBLIC_WC_PROJECT_ID NEXT_PUBLIC_HEDERA_NETWORK=$NEXT_PUBLIC_HEDERA_NETWORK
 RUN pnpm --filter "@alter/api..." --filter "@alter/worker..." --filter "@alter/web..." build
 
 ENV NODE_ENV=production

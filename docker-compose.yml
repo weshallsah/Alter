@@ -6,7 +6,10 @@
 
 x-app: &app
   image: alter-app:dev
-  build: .
+  build:
+    context: .
+    args:
+      NEXT_PUBLIC_WC_PROJECT_ID: ${NEXT_PUBLIC_WC_PROJECT_ID:-}
   init: true
   restart: unless-stopped
 
