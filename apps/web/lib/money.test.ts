@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { avatarSrc } from "@/components/avatar";
-import { fetchUsdRate, formatUsd } from "./usd";
+import { formatUsd } from "./money";
+import { parseUsdRate } from "./usd";
 
 describe("formatUsd", () => {
   it("shows cents, sub-cent and large values", () => {
@@ -13,11 +14,9 @@ describe("formatUsd", () => {
   });
 });
 
-describe("fetchUsdRate", () => {
-  afterEach(() => vi.unstubAllGlobals());
-  it("reads cent_equivalent over hbar_equivalent", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ current_rate: { cent_equivalent: 127439, hbar_equivalent: 30000 } }))));
-    expect(await fetchUsdRate()).toBeCloseTo(0.04248, 5);
+describe("parseUsdRate", () => {
+  it("reads cent_equivalent over hbar_equivalent", () => {
+    expect(parseUsdRate({ current_rate: { cent_equivalent: 127439, hbar_equivalent: 30000 } })).toBeCloseTo(0.04248, 5);
   });
 });
 

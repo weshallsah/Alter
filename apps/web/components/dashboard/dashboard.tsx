@@ -15,7 +15,8 @@ import { timeAgo, usePoll } from "@/lib/client";
 import { cx } from "@/lib/cx";
 import { useTokenPrices, type TokenPrice } from "@/lib/prices";
 import type { CardRow, DecisionRow, VaultView } from "@/lib/types";
-import { formatUsd, usdOf, useUsdRate } from "@/lib/usd";
+import { formatUsd, usdOf } from "@/lib/money";
+import { useUsdRate } from "@/lib/usd";
 import { hbarBig, hbarText } from "@/lib/vault-calls";
 import { useVaultState } from "@/lib/vault-state";
 import { useWallet } from "@/lib/wallet";
@@ -70,7 +71,7 @@ interface Holding {
 }
 
 function Body({ view, pending }: { view: VaultView; pending: number }) {
-  const { usdPerHbar: rate } = useUsdRate();
+  const rate = useUsdRate();
   const prices = useTokenPrices(view.tokens.map((t) => t.tokenId));
   const activity = useLive<ActivityResponse>("/activity?range=24h", 20_000);
   const decisions = useLive<{ decisions: DecisionRow[] }>("/decisions?limit=30", 8_000);

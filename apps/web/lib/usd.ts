@@ -1,70 +1,81 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { MIRROR_URL } from "@/lib/wallet/config";
 
-const RATE_URL = "https://testnet.mirrornode.hedera.com/api/v1/network/exchangerate";
-const TTL_MS = 5 * 60_000;
+const TEN_MIN = 10 * 60_000;
 
-// Testnet's exchange-rate file mirrors mainnet's, so this is the real HBAR price.
-let cache: { at: number; usd: number } | null = null;
-let inflight: Promise<number> | null = null;
-
-/** USD per HBAR from the mirror's exchange-rate file: cent_equivalent / hbar_equivalent / 100. */
-export async function fetchUsdRate(): Promise<number> {
-  if (cache && Date.now() - cache.at < TTL_MS) return cache.usd;
-  inflight ??= (async () => {
-    try {
-      const res = await fetch(RATE_URL, { cache: "no-store", signal: AbortSignal.timeout(10_000) });
-      if (!res.ok) throw new Error(`The exchange rate could not be read (HTTP ${res.status}).`);
-      const body = (await res.json()) as { current_rate?: { cent_equivalent?: number; hbar_equivalent?: number } };
-      const cents = body.current_rate?.cent_equivalent;
-      const hbars = body.current_rate?.hbar_equivalent;
-      if (!cents || !hbars) throw new Error("The exchange rate came back empty.");
-      const usd = cents / hbars / 100;
-      cache = { at: Date.now(), usd };
-      return usd;
-    } finally {
-      inflight = null;
-    }
-  })();
-  return inflight;
+/** A mirror read shared by every hook that asks, refreshed at most every ten minutes. */
+function shared<T>(path: string, parse: (body: unknown) => T | null) {
+  let value: T | null = null;
+  let at = 0;
+  let pending: Promise<T | null> | null = null;
+  return {
+    peek: () => value,
+    load(): Promise<T | null> {
+      if (value !== null && Date.now() - at < TEN_MIN) return Promise.resolve(value);
+      pending ??= fetch(`${MIRROR_URL}${path}`, { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((body) => {
+          const next = body ? parse(body) : null;
+          if (next !== null) {
+            value = next;
+            at = Date.now();
+          }
+          return value;
+        })
+        .catch(() => value)
+        .finally(() => {
+          pending = null;
+        });
+      return pending;
+    },
+  };
 }
 
-export interface UsdRate {
-  /** USD for one HBAR; null until read, or when it can't be. */
-  usdPerHbar: number | null;
-  error: string | null;
-}
-
-/** HBAR to USD, read from the Hedera mirror and kept for 5 minutes. */
-export function useUsdRate(): UsdRate {
-  const [state, setState] = useState<UsdRate>(() => ({ usdPerHbar: cache?.usd ?? null, error: null }));
+function useShared<T>(source: ReturnType<typeof shared<T>>): T | null {
+  const [value, setValue] = useState<T | null>(source.peek);
   useEffect(() => {
     let alive = true;
-    const load = () =>
-      fetchUsdRate().then(
-        (usd) => alive && setState({ usdPerHbar: usd, error: null }),
-        (err: Error) => alive && setState((s) => ({ ...s, error: err.message })),
-      );
-    void load();
-    const t = setInterval(load, TTL_MS);
+    void source.load().then((v) => alive && v !== null && setValue(v));
     return () => {
       alive = false;
-      clearInterval(t);
     };
-  }, []);
-  return state;
+  }, [source]);
+  return value;
 }
 
-/** $12.08, $0.42, $0.0042 under a cent, $12,087 from ten thousand. */
-export function formatUsd(n: number, opts: { sign?: boolean } = {}): string {
-  if (!Number.isFinite(n)) return "–";
-  const abs = Math.abs(n);
-  const digits = abs === 0 ? 2 : abs < 0.01 ? 4 : abs >= 10_000 ? 0 : 2;
-  const text = abs.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
-  const sign = n < 0 ? "-" : opts.sign && n > 0 ? "+" : "";
-  return `${sign}$${text}`;
+/** USD per HBAR from the mirror's exchange rate: cent_equivalent / hbar_equivalent cents per HBAR. */
+export function parseUsdRate(body: unknown): number | null {
+  const rate = (body as { current_rate?: { cent_equivalent?: number; hbar_equivalent?: number } } | null)?.current_rate;
+  if (!rate?.cent_equivalent || !rate.hbar_equivalent) return null;
+  return rate.cent_equivalent / rate.hbar_equivalent / 100;
 }
 
-/** HBAR to a USD string, or null while the rate is unknown. */
-export const usdOf = (hbar: number, rate: number | null): string | null => (rate === null ? null : formatUsd(hbar * rate));
+const usdRate = shared("/api/v1/network/exchangerate", parseUsdRate);
+
+/** USD per HBAR, or null until the mirror answers. */
+export function useUsdRate(): number | null {
+  return useShared(usdRate);
+}
+
+/** Tinybar per gas for a contract call, from the mirror's fee schedule. */
+export function parseGasPrice(body: unknown): number | null {
+  const fees = (body as { fees?: { gas?: number; transaction_type?: string }[] } | null)?.fees;
+  const gas = fees?.find((f) => f.transaction_type === "ContractCall")?.gas;
+  return typeof gas === "number" && gas > 0 ? gas : null;
+}
+
+const gasPrice = shared("/api/v1/network/fees", parseGasPrice);
+
+export function useGasPrice(): number | null {
+  return useShared(gasPrice);
+}
+
+/** "$12.08", and small amounts to two significant figures ("$0.0085"). */
+export function usdText(usd: number): string {
+  if (!Number.isFinite(usd)) return "–";
+  if (usd === 0) return "$0";
+  if (Math.abs(usd) < 0.01) return `$${Number(usd.toPrecision(2))}`;
+  return usd.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}

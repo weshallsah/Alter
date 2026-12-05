@@ -7,7 +7,8 @@ import { DropdownMenu, type DropdownMenuItem } from "@/components/ui/dropdown-me
 import { ProfileHeader } from "@/components/ui/profile-menu";
 import { setAdvanced, useAdvanced } from "@/lib/advanced";
 import { setDark, useDark } from "@/lib/theme";
-import { formatUsd, useUsdRate } from "@/lib/usd";
+import { formatUsd } from "@/lib/money";
+import { useUsdRate } from "@/lib/usd";
 import { hbarBig } from "@/lib/vault-calls";
 import { hashscanAccount, useWallet } from "@/lib/wallet";
 
@@ -40,7 +41,7 @@ export function AccountMenu() {
   const [open, setOpen] = useState(false);
   const me = wallet.me;
   const hbar = useAccountHbar(me?.accountId ?? null, open);
-  const { usdPerHbar } = useUsdRate();
+  const usdPerHbar = useUsdRate();
   if (!me) return null;
 
   const items: DropdownMenuItem[] = [
