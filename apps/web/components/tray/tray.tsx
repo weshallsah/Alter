@@ -273,7 +273,8 @@ function TrayPanel({ tray, steps, step, onBack, error, locked, stalled }: TrayPr
             </div>
 
             <motion.div className="relative overflow-hidden" initial={false} animate={{ height: bodyHeight || "auto" }}>
-              <div ref={bodyRef} className="relative px-6 pt-5">
+              {/* pb-1 leaves room for a focused field's outline below the clip. */}
+              <div ref={bodyRef} className="relative px-6 pt-5 pb-1">
                 <AnimatePresence mode="popLayout" initial={false} custom={dir}>
                   <motion.div key={current.key} custom={dir} variants={stepVariants} initial="enter" animate="center" exit="exit">
                     {current.content}
