@@ -14,6 +14,8 @@ every trading bot makes you write rules. most people can't, but they already hav
 
 the habit becomes a card. before you turn it on, alter replays it over your own history so you can see it would've fired when you actually bought. you arm it, and from then on the agent watches the pool and buys for you when the same thing happens again.
 
+it isn't a guess that people trade like this. we ran alter's own habit finder, read only, over the 31 most active saucerswap traders on mainnet: 13 of the 27 with 5 or more swaps (48%) have a habit alter could arm, typically a buy after a 1% drop. method and limits in [docs/habit-study.md](docs/habit-study.md).
+
 ## what you do in the app
 
 1. connect hashpack to log in.

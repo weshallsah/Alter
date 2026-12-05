@@ -428,25 +428,26 @@ export function HabitsPlace() {
     );
   }
   return (
-    <div data-wide className="flex flex-col gap-4 lg:grid lg:grid-cols-3 lg:grid-rows-[auto_1fr] lg:items-start">
-          <AccountBar
-            key={defaultTarget ? `${defaultTarget.network}:${defaultTarget.account}` : "none"}
-            initial={defaultTarget}
-            busy={reading.phase === "reading"}
-            onRead={onRead}
-            className="lg:col-span-2 lg:row-start-1"
-          >
-            {summary}
-          </AccountBar>
-      <div className="lg:col-start-3 lg:row-span-2 lg:row-start-1">
-          {wallet.me ? (
-            <CardsTile index={1} cards={cards} refresh={loadCards} addHref={null} onAdd={() => setMaking((m) => !m)} adding={making} />
-          ) : (
-            <SampleTile disabled={reading.phase === "reading"} onTry={() => onRead({ account: SAMPLE_ACCOUNT, network: "testnet" })} />
-          )}
+    // Two independent columns, not shared grid rows: a shared row grows to fit the tall Your cards tile and
+    // leaves a gap between the account bar and the habits under it.
+    <div data-wide className="flex flex-col gap-4 lg:grid lg:grid-cols-3 lg:items-start">
+      <div className="contents lg:col-span-2 lg:flex lg:min-w-0 lg:flex-col lg:gap-4">
+        <AccountBar
+          key={defaultTarget ? `${defaultTarget.network}:${defaultTarget.account}` : "none"}
+          initial={defaultTarget}
+          busy={reading.phase === "reading"}
+          onRead={onRead}
+        >
+          {summary}
+        </AccountBar>
+        <div className="order-last flex min-w-0 flex-col gap-4 lg:order-none">{below}</div>
       </div>
-      <div className="flex min-w-0 flex-col gap-4 lg:col-span-2 lg:row-start-2">
-        {below}
+      <div className="lg:col-start-3 lg:row-start-1">
+        {wallet.me ? (
+          <CardsTile index={1} cards={cards} refresh={loadCards} addHref={null} onAdd={() => setMaking((m) => !m)} adding={making} />
+        ) : (
+          <SampleTile disabled={reading.phase === "reading"} onTry={() => onRead({ account: SAMPLE_ACCOUNT, network: "testnet" })} />
+        )}
       </div>
     </div>
   );
