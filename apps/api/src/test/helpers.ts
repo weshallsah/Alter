@@ -21,7 +21,7 @@ import type { AppDeps, HistoryResult } from "../deps.js";
 import { DEFAULT_LIMITS } from "../rate-limit.js";
 
 /** Limits high enough that only tests about rate limits ever reach them. */
-const RELAXED = Object.fromEntries(Object.keys(DEFAULT_LIMITS).map((n) => [n, { max: 10_000, windowMs: 60_000 }]));
+export const RELAXED = Object.fromEntries(Object.keys(DEFAULT_LIMITS).map((n) => [n, { max: 10_000, windowMs: 60_000 }]));
 
 export const SECRET = "test-session-secret-0123456789abcdef";
 export const TOKEN = "0.0.1183558";

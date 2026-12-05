@@ -39,7 +39,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   // Before the session lookup: a caller without the proxy secret never reaches the database.
   registerProxyGuard(app, deps);
   registerSession(app, deps);
-  registerRateLimit(app);
+  registerRateLimit(app, deps);
 
   app.register(healthRoutes, { checkDb: deps.checkDb });
   app.register(authRoutes, deps);
