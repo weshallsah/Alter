@@ -1,22 +1,20 @@
 import type { ReactNode } from "react";
-import { HeaderControls } from "@/components/header-controls";
-import { MapRail } from "@/components/map-rail";
 import { PausedNote } from "@/components/paused-note";
 import { PlaceTransition } from "@/components/place-transition";
-import { Wordmark } from "@/components/wordmark";
+import { NavTabs, TopBar } from "@/components/top-bar";
 
 export function Shell({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-dvh">
-      <header className="header-fade fixed inset-x-0 top-0 z-40 flex h-[66px] items-center bg-bg px-[18px] md:h-[82px] md:px-10">
-        <Wordmark />
-        <HeaderControls />
-      </header>
-
-      <MapRail />
-
-      <main className="px-5 pt-[104px] pb-[calc(112px+env(safe-area-inset-bottom))] md:pt-[128px] md:pr-10 md:pb-24 md:pl-[256px] xl:px-[256px] xl:has-[[data-wide]]:pr-10">
-        <div className="mx-auto w-full max-w-[640px] has-[[data-wide]]:max-w-[1280px]">
+      <div className="mx-auto w-full max-w-[1440px] px-4 md:px-10">
+        <TopBar />
+        <div className="-mx-4 mb-4 lg:hidden">
+          <NavTabs layout="row" />
+        </div>
+      </div>
+      <main className="mx-auto w-full max-w-[1440px] px-4 pt-2 pb-[calc(64px+env(safe-area-inset-bottom))] md:px-10 md:pt-4 md:pb-24">
+        {/* Places not yet on the tile grid keep their reading column; data-wide opts a place into the full width. */}
+        <div className="mx-auto w-full max-w-[640px] has-[[data-wide]]:max-w-none">
           <PausedNote />
           <PlaceTransition>{children}</PlaceTransition>
         </div>

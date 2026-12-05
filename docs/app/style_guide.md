@@ -91,7 +91,7 @@ No orange anywhere. No gradients, except the line chart's area fill fading to tr
 **Icons and avatars**
 - Icons: Phosphor everywhere (`@phosphor-icons/react`).
 - Tokens show real logos in 40px circles: HBAR, and SAUCE from SaucerSwap's token list. Unknown tokens get a black circle with a white Phosphor coin.
-- Avatars: DiceBear (open source, CC0 styles `notionists` or `lorelei`), seeded by account ID, 44px circles. The agent has its own fixed avatar.
+- Avatars: our own 3D clay characters in `public/avatars/` (`u00`–`u10.webp`), picked by a stable hash of the account ID, as 44px circles (also 32 and 28). The agent always uses `agent.webp`, wherever it speaks.
 
 **Lists** ("Recent trades")
 - Each row:
