@@ -177,7 +177,8 @@ export function ArmTray({
       if (!arm) throw new Error("Nothing to sign yet.");
       const txIds = [...allowTxs];
       for (const call of arm.calls.slice(txIds.length)) {
-        const txId = await wallet.signCall(call);
+        // The vault may be minutes old, so the check uses the one POST /vault returned.
+        const txId = await wallet.signCall(call, { vault: theVault?.contractId });
         txIds.push(txId);
         setAllowTxs([...txIds]);
         toast({ title: call.label, view: { href: hashscanTx(txId) } });
@@ -195,7 +196,7 @@ export function ArmTray({
       const amount = parseAmount(fund);
       if (!amount.ok) throw new Error(amount.error);
       if (!theVault) throw new Error("Your vault is not ready yet.");
-      const txId = await wallet.signCall(depositCall(theVault.contractId, amount.value));
+      const txId = await wallet.signCall(depositCall(theVault.contractId, amount.value), { vault: theVault.contractId });
       if (!alive()) return;
       setFundTx(txId);
       toast({ title: `${amount.value} HBAR deposited in your vault`, view: { href: hashscanTx(txId) } });

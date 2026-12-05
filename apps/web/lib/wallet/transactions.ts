@@ -8,11 +8,12 @@ import {
   TransactionId,
   type Transaction,
 } from "@hiero-ledger/sdk";
-import type { Call } from "../types";
+import { checkCall } from "./check-call";
 import { encodeCall } from "./encode";
 
-export function contractExecuteTx(call: Call): ContractExecuteTransaction {
-  const enc = encodeCall(call);
+/** Refuses anything but a valid owner call on `vaultId` before it becomes a transaction. */
+export function contractExecuteTx(input: unknown, vaultId: string | null | undefined): ContractExecuteTransaction {
+  const enc = encodeCall(checkCall(input, vaultId));
   const tx = new ContractExecuteTransaction()
     .setContractId(ContractId.fromString(enc.contractId))
     .setGas(enc.gas)

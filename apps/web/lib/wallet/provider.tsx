@@ -24,7 +24,8 @@ export interface Wallet {
   /** Fetches the nonce and the exact message, so the tray can show it before signing. */
   prepareSignIn: () => Promise<SignInRequest>;
   signIn: (prepared?: SignInRequest) => Promise<Me>;
-  signCall: (call: Call) => Promise<string>;
+  /** `vault`: the contract the call must target; defaults to the signed-in vault (pass it for a vault just deployed). */
+  signCall: (call: Call, opts?: { vault?: string }) => Promise<string>;
   signSchedule: (scheduleId: string) => Promise<string>;
   refresh: () => Promise<Me | null>;
 }
@@ -183,13 +184,15 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       setStatus("signing");
       setError(null);
       try {
+        // Built (and checked) before the wallet is asked anything.
+        const tx = await build();
         const b = await backend();
         const connected = (await b.restore()) ?? (await b.connect("any"));
         setAccount(connected);
         if (connected !== signedIn.accountId) {
           throw new Error(`Your wallet is on ${connected}, but you signed in as ${signedIn.accountId}. Switch accounts in your wallet.`);
         }
-        const txId = await b.execute(connected, await build());
+        const txId = await b.execute(connected, tx);
         setStatus("ready");
         return txId;
       } catch (err) {
@@ -200,7 +203,8 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   );
 
   const signCall = useCallback(
-    (call: Call) => execute(async () => (await import("./transactions")).contractExecuteTx(call)),
+    (call: Call, opts?: { vault?: string }) =>
+      execute(async () => (await import("./transactions")).contractExecuteTx(call, opts?.vault ?? meRef.current?.vault?.contractId)),
     [execute],
   );
   const signSchedule = useCallback(

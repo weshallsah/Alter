@@ -52,7 +52,7 @@ describe("call encoding", () => {
 describe("transactions", () => {
   it("builds a ContractExecuteTransaction with contract, gas, calldata and payable amount", () => {
     const c = call({ fn: "deposit", args: [], gas: 80_000, payableHbar: "2" });
-    const tx = freezeForPayer(contractExecuteTx(c), "0.0.5005");
+    const tx = freezeForPayer(contractExecuteTx(c, c.contractId), "0.0.5005");
     const back = Transaction.fromBytes(tx.toBytes()) as ContractExecuteTransaction;
     expect(back).toBeInstanceOf(ContractExecuteTransaction);
     expect(back.contractId?.toString()).toBe(VAULT);

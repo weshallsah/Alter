@@ -62,7 +62,7 @@ describe("dev signer route", () => {
   });
 
   it("signs and executes a vault call paid by its account", async () => {
-    const tx = freezeForPayer(contractExecuteTx({ contractId: "0.0.7001", fn: "setPaused", args: [true], gas: 150_000, label: "Pause" }), "0.0.6006");
+    const tx = freezeForPayer(contractExecuteTx({ contractId: "0.0.7001", fn: "setPaused", args: [true], gas: 150_000, label: "Pause" }, "0.0.7001"), "0.0.6006");
     let seen = false;
     const exec: Executor = async (signed) => {
       seen = true;
@@ -81,7 +81,7 @@ describe("dev signer route", () => {
   });
 
   it("refuses a transaction paid by someone else", async () => {
-    const tx = freezeForPayer(contractExecuteTx({ contractId: "0.0.7001", fn: "setPaused", args: [true], gas: 150_000, label: "Pause" }), "0.0.1");
+    const tx = freezeForPayer(contractExecuteTx({ contractId: "0.0.7001", fn: "setPaused", args: [true], gas: 150_000, label: "Pause" }, "0.0.7001"), "0.0.1");
     const res = await handleDevSigner(
       post({ method: "hedera_signAndExecuteTransaction", params: { signerAccountId: "hedera:testnet:0.0.6006", transactionList: toBase64(tx.toBytes()) } }),
       DEV,

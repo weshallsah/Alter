@@ -1,0 +1,63 @@
+// @vitest-environment jsdom
+import { act, cleanup, render } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { WalletBackend } from "./backend";
+
+const backend = vi.hoisted(() => ({ execute: vi.fn(), restore: vi.fn(async () => "0.0.42") }));
+vi.mock("./config", async (orig) => ({ ...(await orig<object>()), walletConfigured: true }));
+vi.mock("./walletconnect", () => ({ createWalletConnectBackend: async () => backend as unknown as WalletBackend }));
+
+import { WalletProvider, useWallet, type Wallet } from "./provider";
+
+const me = { accountId: "0.0.42", evmAddress: "0x00000000000000000000000000000000000000aa", vault: { contractId: "0.0.7001", address: "0x1234567890abcdef1234567890abcdef12345678", ownerAccountId: "0.0.42", ownerEvm: "0x00000000000000000000000000000000000000aa", deployTx: "0x", url: "" } };
+const pause = { contractId: "0.0.7001", fn: "setPaused" as const, args: [true], gas: 100_000, label: "Pause" };
+
+async function mount(): Promise<{ current: Wallet }> {
+  const ref = { current: null as unknown as Wallet };
+  function Grab() {
+    ref.current = useWallet();
+    return null;
+  }
+  await act(async () => {
+    render(
+      <WalletProvider>
+        <Grab />
+      </WalletProvider>,
+    );
+  });
+  return ref;
+}
+
+beforeEach(() => {
+  backend.execute.mockReset().mockResolvedValue("0.0.42@1.1");
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(me))));
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("WalletProvider.signCall", () => {
+  it("signs a call on the signed-in vault", async () => {
+    const w = await mount();
+    await act(async () => expect(await w.current.signCall(pause)).toBe("0.0.42@1.1"));
+    expect(backend.execute).toHaveBeenCalledTimes(1);
+  });
+
+  it("never hands a call on another contract to the wallet", async () => {
+    const w = await mount();
+    await act(async () => {
+      await expect(w.current.signCall({ ...pause, contractId: "0.0.666" })).rejects.toThrow(/not your vault/);
+    });
+    expect(backend.execute).not.toHaveBeenCalled();
+  });
+
+  it("checks against a vault passed in, for one deployed a moment ago", async () => {
+    const w = await mount();
+    const fresh = { ...pause, contractId: "0.0.8000" };
+    await act(async () => {
+      await expect(w.current.signCall(fresh)).rejects.toThrow(/not your vault/);
+      expect(await w.current.signCall(fresh, { vault: "0.0.8000" })).toBe("0.0.42@1.1");
+    });
+  });
+});
