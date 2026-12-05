@@ -1,8 +1,10 @@
 "use client";
 
-import { AnimatePresence, motion } from "motion/react";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { exitFast, spring } from "@/lib/motion";
+import { ArrowUpRight, CheckCircle, Warning, X } from "@phosphor-icons/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { txSerif } from "@/components/tx/fonts";
+import "@/components/tx/tx.css";
 
 export interface ToastInput {
   title: string;
@@ -25,15 +27,30 @@ export function useToast() {
   return push;
 }
 
+/** Moves the toaster to the top of the top layer, so a toast shows above an open modal dialog. Set here, not in markup, so browsers without popovers still show it. */
+function raise(el: HTMLElement | null) {
+  if (!el || typeof el.showPopover !== "function") return;
+  try {
+    if (!el.hasAttribute("popover")) el.setAttribute("popover", "manual");
+    if (el.matches(":popover-open")) el.hidePopover();
+    el.showPopover();
+  } catch {}
+}
+
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([]);
   const next = useRef(1);
+  const toaster = useRef<HTMLDivElement>(null);
 
   const dismiss = useCallback((id: number) => setItems((all) => all.filter((t) => t.id !== id)), []);
   const push = useCallback((t: ToastInput) => {
     const id = next.current++;
     setItems((all) => [...all.slice(-2), { ...t, id }]);
   }, []);
+
+  useLayoutEffect(() => {
+    if (items.length) raise(toaster.current);
+  }, [items]);
 
   useEffect(() => {
     if (process.env.NODE_ENV !== "development") return;
@@ -45,12 +62,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   return (
     <ToastContext.Provider value={value}>
-      {children}
-      <div
-        aria-live="polite"
-        aria-relevant="additions"
-        className="pointer-events-none fixed inset-x-0 bottom-[calc(76px+env(safe-area-inset-bottom))] z-[60] flex flex-col items-center gap-2 px-3 md:bottom-8"
-      >
+      <div className={txSerif.variable} style={{ display: "contents" }}>
+        {children}
+      </div>
+      <div ref={toaster} aria-live="polite" aria-relevant="additions" className="tx-toaster">
         <AnimatePresence initial={false}>
           {items.map((t) => (
             <Toast key={t.id} item={t} onDone={() => dismiss(t.id)} />
@@ -61,45 +76,59 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 }
 
+/** A timeout that pauses while hovered and resumes with the time it had left. */
+function usePausableTimeout(ms: number, paused: boolean, fire: () => void) {
+  const left = useRef(ms);
+  const fireRef = useRef(fire);
+  useEffect(() => {
+    fireRef.current = fire;
+  });
+  useEffect(() => {
+    if (!ms || paused) return;
+    const started = Date.now();
+    const t = setTimeout(() => fireRef.current(), left.current);
+    return () => {
+      clearTimeout(t);
+      left.current = Math.max(0, left.current - (Date.now() - started));
+    };
+  }, [ms, paused]);
+}
+
 function Toast({ item, onDone }: { item: ToastItem; onDone: () => void }) {
+  const reduce = useReducedMotion();
   const [hover, setHover] = useState(false);
   const duration = item.duration ?? 5000;
-  const done = useRef(onDone);
-  useEffect(() => {
-    done.current = onDone;
-  });
-
-  useEffect(() => {
-    if (!duration || hover) return;
-    const t = setTimeout(() => done.current(), duration);
-    return () => clearTimeout(t);
-  }, [duration, hover]);
+  usePausableTimeout(duration, hover, onDone);
+  const error = item.tone === "error";
 
   return (
     <motion.div
-      layout
-      role={item.tone === "error" ? "alert" : "status"}
-      initial={{ opacity: 0, y: 10, scale: 0.96 }}
-      animate={{ opacity: 1, y: 0, scale: 1, transition: spring }}
-      exit={{ opacity: 0, scale: 0.96, transition: exitFast }}
+      layout={reduce ? false : "position"}
+      role={error ? "alert" : "status"}
+      initial={reduce ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.98 }}
+      animate={{ opacity: 1, y: 0, scale: 1, transition: { duration: 0.18, ease: "easeOut" } }}
+      exit={{ opacity: 0, scale: reduce ? 1 : 0.98, transition: { duration: 0.15, ease: "easeOut" } }}
       onPointerEnter={() => setHover(true)}
       onPointerLeave={() => setHover(false)}
-      className="pointer-events-auto flex max-w-[440px] items-center gap-4 bg-tray py-3 pr-3 pl-[18px] shadow-lift"
-      style={{ borderRadius: 16 }}
+      className="tx-toast"
+      style={{ "--tx-toast-ms": `${duration}ms` } as CSSProperties}
     >
-      <p className={item.tone === "error" ? "text-[15px] leading-[1.35] text-refuse" : "text-[15px] leading-[1.35] text-ink"}>{item.title}</p>
-      <div className="flex flex-none items-center gap-1">
-        {item.view ? (
-          <a href={item.view.href} target="_blank" rel="noreferrer" className="more rounded px-1.5 text-[15px]">
-            {item.view.label ?? "View"} <span aria-hidden="true">›</span>
-          </a>
-        ) : null}
-        <button type="button" className="icon-btn !bg-transparent hover:!bg-chip" onClick={onDone} aria-label="Dismiss">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true" className="!size-3 text-grey">
-            <path d="M6 6l12 12M18 6L6 18" />
-          </svg>
-        </button>
-      </div>
+      {error ? (
+        <Warning weight="fill" className="tx-toast__icon tx-toast__icon--err" aria-hidden="true" />
+      ) : (
+        <CheckCircle weight="fill" className="tx-toast__icon tx-toast__icon--ok" aria-hidden="true" />
+      )}
+      <p className="tx-toast__text">{item.title}</p>
+      {item.view ? (
+        <a href={item.view.href} target="_blank" rel="noreferrer" className="tx-toast__view">
+          {item.view.label ?? "View"}
+          <ArrowUpRight weight="bold" className="ml-1 size-3.5" aria-hidden="true" />
+        </a>
+      ) : null}
+      <button type="button" className="tx-toast__close" onClick={onDone} aria-label="Dismiss">
+        <X weight="bold" aria-hidden="true" />
+      </button>
+      {duration ? <span className="tx-toast__timer" aria-hidden="true" /> : null}
     </motion.div>
   );
 }
