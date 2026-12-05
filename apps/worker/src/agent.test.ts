@@ -4,7 +4,7 @@ import { createDb, createTestDatabase, schema, type TestDatabase } from "@alter/
 import type { Client } from "@hashgraph/sdk";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { tick, type AgentDeps, type ChainOps } from "./agent.js";
+import { LockLost, TICK_LOCK_KEY, tick, type AgentDeps, type ChainOps } from "./agent.js";
 import { encodeHcsMessage } from "./hcs.js";
 
 const SAUCE = "0.0.1183558";
@@ -81,6 +81,8 @@ function fakeChain(wallets: Map<string, WalletState | Error>, schedules: Record<
       calls.hcs.push(HcsMessageSchema.parse(message));
       return ++seq;
     },
+    getTransactionResult: async () => null,
+    findTransactionByMemo: async () => null,
   };
   return { ops, calls };
 }
@@ -109,8 +111,9 @@ describe("worker tick with per-user vaults", () => {
     await db.db.insert(schema.vaults).values({ ownerAccountId: o.owner, ownerEvm: o.vault, contractId: "0.0.1", address: o.vault, deployTx: "0x1" });
   }
 
-  async function addCharter(owner: string, maxTradeAmount: number, version = 1) {
+  async function addCharter(owner: string, maxTradeAmount: number, version = 1, createdAt = new Date()) {
     await db.db.insert(schema.charters).values({
+      createdAt,
       ownerAccountId: owner,
       version,
       hash: `charter-${owner}-v${version}`,
@@ -499,7 +502,7 @@ describe("worker tick with per-user vaults", () => {
         .returning();
       await db.db
         .insert(schema.decisions)
-        .values({ intentId: intent!.id, verdict: "refuse", failedCheck: "paused", checks: [], charterHash: "h", explanation: "e", createdAt: at });
+        .values({ intentId: intent!.id, verdict: "refuse", failedCheck: "paused", checks: [], charterHash: "h", explanation: "e", hcsSequence: 1, createdAt: at });
       return card!;
     };
     const sameDip = await refusedCard(A.owner, 3);
@@ -556,5 +559,273 @@ describe("worker tick with per-user vaults", () => {
       ]),
     );
     expect(answers).toHaveLength(2);
+  });
+  describe("reliability", () => {
+    async function askOf(owner: string) {
+      const [a] = await db.db.select().from(schema.approvals).where(eq(schema.approvals.ownerAccountId, owner));
+      return a!;
+    }
+
+    async function pastTrade(cardId: string, minutesAgo: number) {
+      const at = new Date(Date.now() - minutesAgo * 60_000);
+      const [intent] = await db.db
+        .insert(schema.intents)
+        .values({ cardId, tokenIn: "HBAR", tokenOut: SAUCE, amountIn: 1, expectedSlippageBps: 1, hash: `done-${minutesAgo}`, reason: "r", createdAt: at })
+        .returning();
+      await db.db.insert(schema.decisions).values({
+        intentId: intent!.id,
+        verdict: "allow",
+        checks: [],
+        charterHash: "h",
+        explanation: "e",
+        txId: "0.0.9@1.0",
+        txStatus: "SUCCESS",
+        hcsSequence: 1,
+        createdAt: at,
+      });
+    }
+
+    it("makes no decision under a Charter that is not on HCS yet", async () => {
+      await addVault(A);
+      await addCharter(A.owner, 2);
+      await addCard(A.owner);
+      await seedRise();
+      const { ops, calls } = fakeChain(new Map([[A.vault, wallet(A.vault)]]));
+      ops.submitHcs = async () => {
+        throw new Error("BUSY");
+      };
+
+      await tick(deps(ops));
+
+      expect(calls.swaps).toEqual([]);
+      expect(await db.db.select().from(schema.intents)).toEqual([]);
+      expect(logs.some((l) => l.includes("not on HCS yet"))).toBe(true);
+    });
+
+    it("rewrites a failed HCS entry on a later tick, byte for byte, and stores its sequence", async () => {
+      await addVault(A);
+      await addCharter(A.owner, 2);
+      await addCard(A.owner);
+      await seedRise();
+      const { ops, calls } = fakeChain(new Map([[A.vault, wallet(A.vault)]]));
+      const submit = ops.submitHcs;
+      const failed: string[] = [];
+      ops.submitHcs = async (client, topic, message) => {
+        if (message.type === "decision") {
+          failed.push(encodeHcsMessage(message));
+          throw new Error("BUSY");
+        }
+        return submit(client, topic, message);
+      };
+      await tick(deps(ops));
+      const [first] = await db.db.select().from(schema.decisions);
+      expect(first).toMatchObject({ verdict: "allow", hcsSequence: null });
+
+      ops.submitHcs = submit;
+      await tick(deps(ops));
+
+      const retried = calls.hcs.filter((m) => m.type === "decision");
+      expect(retried.map((m) => encodeHcsMessage(m))).toEqual(failed);
+      const rows = await db.db.select().from(schema.decisions);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.hcsSequence).toBe(2);
+    });
+
+    it("settles an UNKNOWN trade from the mirror node with a settled row", async () => {
+      await addVault(A);
+      await addCharter(A.owner, 2);
+      const card = await addCard(A.owner);
+      await seedRise();
+      const { ops, calls } = fakeChain(new Map([[A.vault, wallet(A.vault)]]));
+      ops.swap = async () => ({ ok: false, txId: "0.0.9@5.0", status: "UNKNOWN", error: "timeout" });
+      await tick(deps(ops));
+      // Still on its way: nothing is settled while the mirror node has no record of it.
+      await tick(deps(ops));
+      expect(await db.db.select().from(schema.decisions).where(eq(schema.decisions.event, "settled"))).toEqual([]);
+
+      ops.getTransactionResult = async (txId) => ({ txId, status: "SUCCESS" });
+      await tick(deps(ops));
+      await tick(deps(ops));
+
+      const settled = await db.db.select().from(schema.decisions).where(eq(schema.decisions.event, "settled"));
+      expect(settled).toHaveLength(1);
+      expect(settled[0]).toMatchObject({ verdict: "allow", txId: "0.0.9@5.0", txStatus: "SUCCESS" });
+      expect(settled[0]!.explanation).toMatch(/went through/);
+      expect(calls.hcs.filter((m) => m.type === "decision" && m.event === "settled")).toEqual([
+        expect.objectContaining({ cardId: card.id, txId: "0.0.9@5.0" }),
+      ]);
+      // The trade gap keeps the card quiet after a trade that may have gone through.
+      expect(await db.db.select().from(schema.intents)).toHaveLength(1);
+    });
+
+    it("recovers the trade of an intent a crashed worker left without a decision", async () => {
+      await addVault(A);
+      await addCharter(A.owner, 2, 1, new Date(Date.now() - 3_600_000));
+      const card = await addCard(A.owner);
+      const [orphan] = await db.db
+        .insert(schema.intents)
+        .values({ cardId: card.id, tokenIn: "HBAR", tokenOut: SAUCE, amountIn: 1, expectedSlippageBps: 1, hash: "crashed", reason: "r", createdAt: new Date(Date.now() - 3 * 60_000) })
+        .returning();
+      const { ops, calls } = fakeChain(new Map([[A.vault, wallet(A.vault)]]));
+      const asked: string[] = [];
+      ops.findTransactionByMemo = async (payer, memo) => {
+        asked.push(`${payer} ${memo}`);
+        return { txId: "0.0.500@1700000000.000000001", status: "CONTRACT_REVERT_EXECUTED" };
+      };
+
+      await tick(deps(ops));
+      await tick(deps(ops));
+
+      expect(asked).toEqual([`0.0.500 alter intent ${orphan!.id}`]);
+      const rows = await db.db.select().from(schema.decisions);
+      expect(rows).toEqual([
+        expect.objectContaining({ intentId: orphan!.id, event: "evaluated", verdict: "allow", txStatus: "CONTRACT_REVERT_EXECUTED", charterHash: `charter-${A.owner}-v1` }),
+      ]);
+      expect(rows[0]!.explanation).toMatch(/stopped after sending this trade.*did not go through/);
+      expect(calls.hcs.filter((m) => m.type === "decision")).toHaveLength(1);
+    });
+
+    it("retries deleting a turned-down schedule until it succeeds", async () => {
+      await addVault(B);
+      await addCharter(B.owner, 0.5);
+      await addCard(B.owner);
+      await seedRise();
+      const wallets = new Map([[B.vault, wallet(B.vault)]]);
+      await tick(deps(fakeChain(wallets).ops));
+      const ask = await askOf(B.owner);
+      await db.db.update(schema.approvals).set({ status: "rejected", decidedAt: new Date() }).where(eq(schema.approvals.id, ask.id));
+
+      const { ops, calls } = fakeChain(wallets);
+      let failures = 2;
+      ops.deleteSchedule = async (_c, id) => {
+        if (failures-- > 0) throw new Error("BUSY");
+        calls.deleted.push(id);
+      };
+      await tick(deps(ops));
+      expect((await askOf(B.owner)).scheduleClosedAt).toBeNull();
+      await tick(deps(ops));
+      await tick(deps(ops));
+      await tick(deps(ops));
+
+      expect(calls.deleted).toEqual([ask.scheduleId]);
+      const closed = await askOf(B.owner);
+      expect(closed.scheduleClosedAt).not.toBeNull();
+      expect(closed.status).toBe("rejected");
+    });
+
+    it("logs a turned-down ask whose schedule ran anyway as executed", async () => {
+      await addVault(B);
+      await addCharter(B.owner, 0.5);
+      const cardB = await addCard(B.owner);
+      await seedRise();
+      const wallets = new Map([[B.vault, wallet(B.vault)]]);
+      await tick(deps(fakeChain(wallets).ops));
+      const ask = await askOf(B.owner);
+      await db.db.update(schema.approvals).set({ status: "rejected", decidedAt: new Date() }).where(eq(schema.approvals.id, ask.id));
+      const first = fakeChain(wallets);
+      first.ops.deleteSchedule = async () => {
+        throw new Error("SCHEDULE_ALREADY_EXECUTED");
+      };
+      await tick(deps(first.ops));
+
+      const later = fakeChain(wallets, { [ask.scheduleId!]: { executedAt: "1700000000.000000001", result: "SUCCESS", gone: null } });
+      await tick(deps(later.ops));
+      await tick(deps(later.ops));
+
+      expect(await askOf(B.owner)).toMatchObject({ status: "approved", txStatus: "SUCCESS", txId: "1700000000.000000001" });
+      const events = (await db.db.select().from(schema.decisions)).map((d) => d.event);
+      expect(events).toEqual(["evaluated", "rejected", "approved"]);
+      const approved = await db.db.select().from(schema.decisions).where(eq(schema.decisions.event, "approved"));
+      expect(approved[0]!.explanation).toMatch(/turned down.*ran\. The trade went through/);
+      expect(later.calls.hcs.filter((m) => m.type === "decision" && m.event === "approved")).toEqual([
+        expect.objectContaining({ cardId: cardB.id, txId: "1700000000.000000001" }),
+      ]);
+    });
+
+    it("closes a pending ask whose schedule cannot be read once its life is over", async () => {
+      await addVault(B);
+      await addCharter(B.owner, 0.5);
+      await addCard(B.owner);
+      await seedRise();
+      const wallets = new Map([[B.vault, wallet(B.vault)]]);
+      await tick(deps(fakeChain(wallets).ops));
+      const ask = await askOf(B.owner);
+      const { ops } = fakeChain(wallets);
+      ops.getScheduleExecution = async () => {
+        throw new Error("mirror 503");
+      };
+      await tick(deps(ops));
+      expect((await askOf(B.owner)).status).toBe("pending");
+
+      await db.db.update(schema.approvals).set({ createdAt: new Date(Date.now() - 36 * 60_000) }).where(eq(schema.approvals.id, ask.id));
+      await tick(deps(ops));
+
+      const closed = await askOf(B.owner);
+      expect(closed.status).toBe("rejected");
+      expect(closed.note).toMatch(/could not be read/);
+    });
+
+    it("waits 5 minutes after a successful trade whatever the card's cooldown", async () => {
+      await addVault(A);
+      await addCharter(A.owner, 2);
+      const card = await addCard(A.owner);
+      await seedRise();
+      await pastTrade(card.id, 3);
+      const { ops, calls } = fakeChain(new Map([[A.vault, wallet(A.vault)]]));
+
+      await tick(deps(ops));
+
+      expect(calls.swaps).toEqual([]);
+      expect(await db.db.select().from(schema.intents)).toHaveLength(1);
+    });
+
+    it("refuses once per day when an owner is over the agent fee allowance", async () => {
+      await addVault(A);
+      await addCharter(A.owner, 2);
+      const card = await addCard(A.owner);
+      await seedRise();
+      // One swap today (~0.06 HBAR in fees) is over an allowance of 0.05.
+      await pastTrade(card.id, 6);
+      const { ops, calls } = fakeChain(new Map([[A.vault, wallet(A.vault)]]));
+      const capped = (): AgentDeps => ({ ...deps(ops), config: { agentId: "0.0.500", agentKey: "unused", topicId: "0.0.600", maxGasHbarPerOwnerDay: 0.05 } });
+
+      await tick(capped());
+      await tick(capped());
+
+      expect(calls.swaps).toEqual([]);
+      const rows = await db.db
+        .select({ verdict: schema.decisions.verdict, failedCheck: schema.decisions.failedCheck, explanation: schema.decisions.explanation })
+        .from(schema.decisions)
+        .innerJoin(schema.intents, eq(schema.decisions.intentId, schema.intents.id))
+        .where(eq(schema.intents.cardId, card.id))
+        .orderBy(schema.decisions.id);
+      expect(rows.map((r) => r.verdict)).toEqual(["allow", "refuse"]);
+      expect(rows[1]).toMatchObject({ failedCheck: "daily_cap" });
+      expect(rows[1]!.explanation).toMatch(/fee allowance/);
+      expect(logs.filter((l) => l.includes("over the agent fee allowance"))).toHaveLength(1);
+    });
+
+    it("stops the tick without trading when the lock connection is lost", async () => {
+      await addVault(A);
+      await addCharter(A.owner, 2);
+      await addCard(A.owner);
+      await seedRise();
+      const { ops, calls } = fakeChain(new Map([[A.vault, wallet(A.vault)]]));
+      const quote = ops.quoteHbarToToken;
+      ops.quoteHbarToToken = async (...args) => {
+        // Kill the connection holding the tick lock, in this test database only.
+        await db.pool.query(
+          `select pg_terminate_backend(l.pid) from pg_locks l
+           where l.locktype = 'advisory' and l.objid::bigint = $1 and l.objsubid = 1
+             and l.database = (select oid from pg_database where datname = current_database())`,
+          [TICK_LOCK_KEY],
+        );
+        return quote(...args);
+      };
+
+      await expect(tick(deps(ops))).rejects.toBeInstanceOf(LockLost);
+      expect(calls.swaps).toEqual([]);
+      expect(await db.db.select().from(schema.decisions)).toEqual([]);
+    });
   });
 });

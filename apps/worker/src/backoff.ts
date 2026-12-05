@@ -1,6 +1,16 @@
 /** The longest a refused card waits before it is evaluated again. */
 export const MAX_BACKOFF_MIN = 30;
 
+/** Least time between a card's trade that went through (or may have) and its next evaluation, whatever its own cooldown. */
+export const MIN_GAP_AFTER_TRADE_MIN = 5;
+
+/** Statuses of a trade that went through, or may have (its receipt was lost). */
+export const TRADED_STATUSES = ["SUCCESS", "UNKNOWN"] as const;
+
+/** True while a card is inside the minimum gap after its last trade. */
+export const inTradeGap = (lastTradeAt: Date | null | undefined, now: Date) =>
+  lastTradeAt != null && now.getTime() < lastTradeAt.getTime() + MIN_GAP_AFTER_TRADE_MIN * 60_000;
+
 /** One of the card's own decisions ("evaluated" rows only), as stored. */
 export interface PastDecision {
   verdict: "allow" | "ask" | "refuse";
@@ -17,7 +27,8 @@ export interface PastDecision {
  */
 export function refusalReason(d: PastDecision): string | null {
   if (d.verdict === "refuse") return d.failedCheck ?? "refused";
-  if (d.verdict === "allow" && d.txStatus !== "SUCCESS") return "onchain_rejected";
+  // UNKNOWN is a trade still to be settled, not a refusal: the trade gap covers it.
+  if (d.verdict === "allow" && d.txStatus !== "SUCCESS" && d.txStatus !== "UNKNOWN") return "onchain_rejected";
   return null;
 }
 

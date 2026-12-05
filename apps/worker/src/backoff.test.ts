@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backingOff, MAX_BACKOFF_MIN, refusalBackoff, type PastDecision } from "./backoff.js";
+import { backingOff, inTradeGap, MAX_BACKOFF_MIN, refusalBackoff, type PastDecision } from "./backoff.js";
 
 const t0 = new Date("2026-12-05T10:00:00Z");
 const refuse = (failedCheck: string, minAgo = 0): PastDecision => ({
@@ -49,5 +49,14 @@ describe("refusalBackoff", () => {
     expect(backingOff(b, new Date(t0.getTime() + 3 * 60_000))).toBe(true);
     expect(backingOff(b, new Date(t0.getTime() + 4 * 60_000))).toBe(false);
     expect(backingOff(null, t0)).toBe(false);
+  });
+});
+
+describe("trade gap", () => {
+  it("keeps a card quiet for 5 minutes after a trade, also one still unsettled", () => {
+    expect(inTradeGap(null, t0)).toBe(false);
+    expect(inTradeGap(new Date(t0.getTime() - 4 * 60_000), t0)).toBe(true);
+    expect(inTradeGap(new Date(t0.getTime() - 5 * 60_000), t0)).toBe(false);
+    expect(refusalBackoff([{ ...allowOk, txStatus: "UNKNOWN" }], 1)).toBeNull();
   });
 });
