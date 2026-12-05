@@ -10,6 +10,8 @@ export interface TrayHandle {
   show: () => void;
   close: () => void;
   triggerRef: RefObject<HTMLButtonElement | null>;
+  /** The trigger's surface classes, so the tray blooms from the trigger's own colour. */
+  surfaceRef: RefObject<string | null>;
 }
 
 export function useTray(): TrayHandle {
@@ -17,10 +19,11 @@ export function useTray(): TrayHandle {
   const [open, setOpen] = useState(false);
   const [opened, setOpened] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const surfaceRef = useRef<string | null>(null);
   const show = useCallback(() => {
     setOpened(true);
     setOpen(true);
   }, []);
   const close = useCallback(() => setOpen(false), []);
-  return { id, open, opened, show, close, triggerRef };
+  return { id, open, opened, show, close, triggerRef, surfaceRef };
 }

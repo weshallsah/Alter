@@ -44,6 +44,12 @@ const surfaceId = (id: string) => `tray-surface-${id}`;
 /** The content waits for ~60% of the surface's travel, so it never hangs outside the growing surface. */
 export const CONTENT_DELAY_S = 0.18;
 
+/** The resting background of a trigger's surface ("bg-accent group-hover:bg-accent-hi" -> "bg-accent"); null when it has none. */
+export function bloomClass(surfaceClassName: string | null | undefined): string | null {
+  const bg = surfaceClassName?.split(/\s+/).find((c) => c.startsWith("bg-") && !c.includes(":"));
+  return bg && bg !== "bg-transparent" && bg !== "bg-tray" ? bg : null;
+}
+
 /**
  * The button a tray grows out of. Its background is the tray's surface: on open it travels
  * from the button to the tray, and back on close.
@@ -61,6 +67,10 @@ export function TrayTrigger({
   radius?: number;
   surfaceClassName?: string;
 } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "type">) {
+  const surfaceRef = tray.surfaceRef;
+  useLayoutEffect(() => {
+    surfaceRef.current = surfaceClassName;
+  }, [surfaceRef, surfaceClassName]);
   return (
     <button
       {...rest}
@@ -150,6 +160,8 @@ const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:n
 
 function TrayPanel({ tray, steps, step, onBack, error, locked, stalled }: TrayProps & { stalled?: () => void }) {
   const titleId = useId();
+  // Read once on open: the trigger's colour at the moment it was pressed.
+  const [bloom] = useState(() => bloomClass(tray.surfaceRef.current));
   const dialogRef = useRef<HTMLDivElement>(null);
   const current = steps[Math.min(step, steps.length - 1)];
   const back = step > 0;
@@ -232,12 +244,15 @@ function TrayPanel({ tray, steps, step, onBack, error, locked, stalled }: TrayPr
             className="absolute inset-0 overflow-hidden bg-tray shadow-lift"
             style={{ borderRadius: 26 }}
           >
-            <motion.span
-              className="absolute inset-0 bg-accent"
-              initial={{ opacity: 1 }}
-              animate={{ opacity: 0, transition: { duration: 0.28, ease: "easeOut" } }}
-              exit={{ opacity: 1, transition: { duration: 0.3, ease: "easeIn" } }}
-            />
+            {bloom ? (
+              <motion.span
+                data-testid="tray-bloom"
+                className={cx("absolute inset-0", bloom)}
+                initial={{ opacity: 1 }}
+                animate={{ opacity: 0, transition: { duration: 0.28, ease: "easeOut" } }}
+                exit={{ opacity: 1, transition: { duration: 0.24, ease: "easeOut" } }}
+              />
+            ) : null}
           </motion.div>
 
           <motion.div
