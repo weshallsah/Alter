@@ -114,7 +114,7 @@ export const AgentEventDetailSchemas = {
       .object({ changePct: z.number().nullable(), thresholdPct: z.number(), windowMin: z.number(), pass: z.boolean() })
       .optional(),
     cooldown: z.object({ pass: z.boolean(), minutesSince: z.number().nullable(), waitMin: z.number() }).optional(),
-    exposure: z.object({ pct: z.number(), maxPct: z.number(), pass: z.boolean() }).optional(),
+    exposure: z.object({ pct: z.number().nullable(), maxPct: z.number(), pass: z.boolean() }).optional(),
   }),
   charter_check: z.object({ name: CheckNameSchema, pass: z.boolean(), detail: z.string() }),
   decision: z.object({
@@ -134,7 +134,7 @@ export const AgentEventDetailSchemas = {
   schedule_created: z.object({ intentId: z.string(), scheduleId: z.string().nullable(), ...failure }),
   schedule_deleted: z.object({ scheduleId: z.string(), ...failure }),
   hcs_write: z.object({
-    type: z.enum(["decision", "charter"]),
+    type: z.enum(["decision", "charter", "card_update"]),
     event: z.string().optional(),
     sequence: z.number().int().nullable(),
     ...failure,

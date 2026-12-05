@@ -17,14 +17,22 @@ import {
   type WalletState,
 } from "@alter/chain";
 import {
+  AGENT_FEE_HBAR,
+  checkCard,
+  errorCategory,
+  priceChangePct,
   evaluate,
   HcsMessageSchema,
   intentHashInput,
   matchCard,
   SCHEDULE_LIFE_MS,
   SIGNED_NOT_YET_EXECUTED,
+  type AgentEventDetail,
   type AgentState,
   type Card,
+  type CardAgentState,
+  type CardEvalOutcome,
+  type MarketState,
   type Charter,
   type CheckName,
   type Decision,
@@ -41,6 +49,9 @@ import { DEFAULT_MAX_GAS_HBAR_PER_OWNER_DAY, type WorkerConfig } from "./config.
 import { encodeHcsMessage, sha256, submitHcsMessage } from "./hcs.js";
 import { buildIntent, expectedSlippageBps, exposurePct, fromTinybar, minOutFor, spotOut, toTinybar } from "./intent.js";
 import type { TickSummary } from "./ticks.js";
+import { pruneEvents, since, Trace, type TraceEvent } from "./trace.js";
+
+export { AGENT_FEE_HBAR };
 
 const { approvals, cards, charters, decisions, intents, pricePoints, vaults, workerStatus } = schema;
 
@@ -81,6 +92,22 @@ export interface AgentDeps {
   chain?: ChainOps;
   /** Throws LockLost when this worker no longer holds the tick lock. Called before anything is sent to Hedera. */
   fence?: () => Promise<void>;
+  /** This tick's step log for the operations console; set by `tick`. */
+  trace?: Trace;
+}
+
+const ev = (deps: AgentDeps, e: TraceEvent) => deps.trace?.add(e);
+const messageOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/** An error step: owner-scoped ones keep the message, global ones only its category. */
+function evError(deps: AgentDeps, where: string, err: unknown, scope: { owner?: string | null; vault?: string | null; cardId?: string | null } = {}) {
+  const message = messageOf(err).slice(0, 300);
+  ev(deps, {
+    kind: "error",
+    status: "fail",
+    ...scope,
+    detail: { category: errorCategory(message), where, ...(scope.owner ? { message } : {}) },
+  });
 }
 
 const ops = (deps: AgentDeps) => deps.chain ?? hederaOps;
@@ -146,10 +173,28 @@ export function decisionMessage(agentId: string, d: DecisionFields, c: LogCtx): 
 
 /** Write an entry to HCS. A failed write is logged and returned as null: the decision is still stored. */
 async function logToHcs(deps: AgentDeps, message: HcsMessage): Promise<number | null> {
+  const scope = {
+    owner: message.type === "card_update" ? null : (message.owner ?? null),
+    vault: message.type === "card_update" ? null : (message.vault ?? null),
+    cardId: message.type === "decision" ? message.cardId : null,
+  };
+  const detail = { type: message.type, ...(message.type === "decision" && message.event ? { event: message.event } : {}) };
+  const started = performance.now();
   try {
-    return await ops(deps).submitHcs(deps.client, deps.config.topicId, message);
+    const sequence = await ops(deps).submitHcs(deps.client, deps.config.topicId, message);
+    ev(deps, { kind: "hcs_write", status: "ok", ...scope, ms: since(started), detail: { ...detail, sequence } });
+    return sequence;
   } catch (err) {
-    deps.log(`HCS write failed: ${err instanceof Error ? err.message : String(err)}`);
+    deps.log(`HCS write failed: ${messageOf(err)}`);
+    const category = errorCategory(`hcs ${messageOf(err)}`);
+    ev(deps, {
+      kind: "hcs_write",
+      status: "fail",
+      ...scope,
+      ms: since(started),
+      detail: { ...detail, sequence: null, category, ...(scope.owner ? { error: messageOf(err).slice(0, 300) } : {}) },
+    });
+    evError(deps, "hcs_write", `hcs ${messageOf(err)}`, scope);
     return null;
   }
 }
@@ -183,9 +228,16 @@ async function announceCharters(deps: AgentDeps): Promise<void> {
 async function recordPrices(deps: AgentDeps, armed: CardRow[], now: Date): Promise<Map<string, PoolState>> {
   const pools = new Map<string, PoolState>();
   for (const tokenId of new Set(armed.map((c) => c.action.tokenOut))) {
+    const started = performance.now();
     try {
       const pool = await ops(deps).getPool(tokenId);
       pools.set(tokenId, pool);
+      ev(deps, {
+        kind: "price_read",
+        status: "ok",
+        ms: since(started),
+        detail: { tokenId, symbol: safeTokenSymbol(pool.token.symbol, tokenId), priceHbar: pool.priceHbar, pool: pool.pair },
+      });
       await deps.db.insert(pricePoints).values({
         tokenId,
         price: pool.priceHbar,
@@ -195,6 +247,7 @@ async function recordPrices(deps: AgentDeps, armed: CardRow[], now: Date): Promi
       });
     } catch (err) {
       deps.log(`price read failed for ${tokenId}: ${err instanceof Error ? err.message : String(err)}`);
+      ev(deps, { kind: "price_read", status: "fail", ms: since(started), detail: { tokenId, category: errorCategory(messageOf(err)) } });
     }
   }
   await deps.db.delete(pricePoints).where(lt(pricePoints.at, new Date(now.getTime() - PRICE_HISTORY_HOURS * 3_600_000)));
@@ -212,8 +265,10 @@ interface Acted {
  * refuse: do nothing.
  */
 async function act(deps: AgentDeps, ctx: VaultCtx, decision: Decision, intent: Intent, pool: PoolState, minOut: bigint): Promise<Acted> {
+  const scope = { owner: ctx.ownerId, vault: ctx.vault, cardId: intent.cardId };
   if (decision.verdict === "ask") {
     await fence(deps);
+    const started = performance.now();
     try {
       const { scheduleId } = await ops(deps).createOwnerSwapSchedule(deps.client, {
         wallet: ctx.vault,
@@ -224,16 +279,42 @@ async function act(deps: AgentDeps, ctx: VaultCtx, decision: Decision, intent: I
         memo: `alter ask ${intent.id}`,
       });
       deps.log(`asked ${ctx.ownerId}: schedule ${scheduleId}`);
+      ev(deps, { kind: "schedule_created", status: "ok", ...scope, ms: since(started), detail: { intentId: intent.id, scheduleId } });
       return { scheduleId };
     } catch (err) {
       deps.log(`could not create the schedule: ${err instanceof Error ? err.message : String(err)}`);
+      const error = messageOf(err).slice(0, 300);
+      ev(deps, {
+        kind: "schedule_created",
+        status: "fail",
+        ...scope,
+        ms: since(started),
+        detail: { intentId: intent.id, scheduleId: null, error, category: errorCategory(error) },
+      });
       return { scheduleId: null };
     }
   }
   if (decision.verdict !== "allow") return {};
   await fence(deps);
-  // The memo ties the transaction to its intent, so a trade sent before a crash can be found on the mirror node.
-  const tx = await ops(deps).swap(deps.client, ctx.vault, [pool.token.address, toTinybar(intent.amountIn), minOut], `alter intent ${intent.id}`);
+  const started = performance.now();
+  const swapEvent = (status: "ok" | "skip" | "fail", txId: string | null, txStatus: string | null, error?: string) =>
+    ev(deps, {
+      kind: "swap_sent",
+      status,
+      ...scope,
+      ms: since(started),
+      detail: { intentId: intent.id, txId, txStatus, amountHbar: intent.amountIn, ...(error ? { error, category: errorCategory(`swap ${error}`) } : {}) },
+    });
+  let tx: TxOutcome;
+  try {
+    // The memo ties the transaction to its intent, so a trade sent before a crash can be found on the mirror node.
+    tx = await ops(deps).swap(deps.client, ctx.vault, [pool.token.address, toTinybar(intent.amountIn), minOut], `alter intent ${intent.id}`);
+  } catch (err) {
+    swapEvent("fail", null, null, messageOf(err).slice(0, 300));
+    throw err;
+  }
+  // skip: sent, but its result is not known yet; reconcile settles it later.
+  swapEvent(tx.ok ? "ok" : tx.status === TX_STATUS_UNKNOWN ? "skip" : "fail", tx.txId ?? null, tx.status ?? null, tx.ok ? undefined : (tx.revert ?? tx.error));
   return { tx };
 }
 
@@ -252,6 +333,22 @@ function refusedRevoked(decision: Decision): Decision {
   };
 }
 
+const round = (n: number, digits: number) => (Number.isFinite(n) ? Number(n.toFixed(digits)) : null);
+
+/** The numbers behind a card's three conditions, for its card_eval step. */
+function conditionDetail(card: Card, market: MarketState, agent: CardAgentState) {
+  const c = card.conditions;
+  const results = checkCard(card, market, agent);
+  const pass = (name: string) => results.find((r) => r.name === name)?.pass ?? false;
+  const change = priceChangePct(market, c.windowMin);
+  const minutesSince = agent.lastTradeAt === null ? null : (Date.parse(market.now) - Date.parse(agent.lastTradeAt)) / 60_000;
+  return {
+    trigger: { changePct: change === null ? null : round(change, 3), thresholdPct: c.priceChangePct, windowMin: c.windowMin, pass: pass("price_change") },
+    cooldown: { pass: pass("cooldown"), minutesSince: minutesSince === null ? null : round(minutesSince, 1), waitMin: c.minMinutesSinceLastTrade },
+    exposure: { pct: round(agent.exposurePct, 2), maxPct: c.maxExposurePct, pass: pass("exposure") },
+  };
+}
+
 async function runCard(
   deps: AgentDeps,
   ctx: VaultCtx,
@@ -265,6 +362,8 @@ async function runCard(
 ): Promise<void> {
   const { db } = deps;
   const tokenId = card.action.tokenOut;
+  const scope = { owner: ctx.ownerId, vault: ctx.vault, cardId: card.id };
+  const skip = (outcome: CardEvalOutcome) => ev(deps, { kind: "card_eval", status: "skip", ...scope, detail: { tokenId, outcome } });
 
   // A card with an ask still waiting for the owner stays quiet.
   const waiting = await db
@@ -273,7 +372,7 @@ async function runCard(
     .innerJoin(intents, eq(approvals.intentId, intents.id))
     .where(and(eq(intents.cardId, card.id), eq(approvals.status, "pending")))
     .limit(1);
-  if (waiting.length > 0) return;
+  if (waiting.length > 0) return skip("waiting_approval");
 
   // At least MIN_GAP_AFTER_TRADE_MIN after a trade that went through or may have, whatever the card's own cooldown.
   const [lastTrade] = await db
@@ -283,9 +382,9 @@ async function runCard(
     .where(and(eq(intents.cardId, card.id), inArray(decisions.txStatus, [...TRADED_STATUSES])))
     .orderBy(desc(decisions.id))
     .limit(1);
-  if (inTradeGap(lastTrade?.at, now)) return;
+  if (inTradeGap(lastTrade?.at, now)) return skip("trade_gap");
   // Over the fee allowance, one refusal per owner per day is logged and the owner's cards stay quiet after it.
-  if (budget.capped && budget.refused) return;
+  if (budget.capped && budget.refused) return skip("gas_capped");
 
   // A card refused again and again for the same reason backs off (doubling, at most 30 minutes),
   // so a banned token or a revoked agent key does not cost an intent and an HCS entry every cooldown.
@@ -302,13 +401,13 @@ async function runCard(
     .where(and(eq(intents.cardId, card.id), eq(decisions.event, "evaluated")))
     .orderBy(desc(decisions.id))
     .limit(12);
-  if (backingOff(refusalBackoff(recent, card.conditions.minMinutesSinceLastTrade), now)) return;
+  if (backingOff(refusalBackoff(recent, card.conditions.minMinutesSinceLastTrade), now)) return skip("backing_off");
 
   const windowStart = new Date(now.getTime() - card.conditions.windowMin * 60_000);
   const revoked = agentRevoked(wallet);
   // A revoked agent refuses once per dip: the move behind the last refusal is still inside the card's window.
   const [newest] = recent;
-  if (revoked && newest?.verdict === "refuse" && newest.failedCheck === "paused" && newest.createdAt >= windowStart) return;
+  if (revoked && newest?.verdict === "refuse" && newest.failedCheck === "paused" && newest.createdAt >= windowStart) return skip("revoked");
   const history = await db
     .select({ at: pricePoints.at, price: pricePoints.price })
     .from(pricePoints)
@@ -329,7 +428,14 @@ async function runCard(
     exposurePct: exposurePct(wallet.balance, held, pool.priceHbar, pool.token.decimals),
   };
   const coreCard: Card = { id: card.id, sourceText: card.sourceText, conditions: card.conditions, action: card.action, status: card.status };
-  if (!matchCard(coreCard, market, cardState)) return;
+  const matched = matchCard(coreCard, market, cardState);
+  ev(deps, {
+    kind: "card_eval",
+    status: matched ? "ok" : "skip",
+    ...scope,
+    detail: { tokenId, outcome: matched ? "trigger" : "no_trigger", ...conditionDetail(coreCard, market, cardState) },
+  });
+  if (!matched) return;
 
   // The card matched: build the intent from a live quote, then let the pure policy engine decide.
   const spot = spotOut(card.action.sizeAmount, pool.priceHbar, pool.token.decimals);
@@ -348,6 +454,13 @@ async function runCard(
   if (budget.capped) budget.refused = true;
   const minOut = minOutFor(spot, charter.maxSlippageBps);
   deps.log(`card ${card.id.slice(0, 8)} matched -> ${decision.verdict}${decision.failedCheck ? ` (${decision.failedCheck})` : ""}`);
+  for (const c of decision.checks) ev(deps, { kind: "charter_check", status: c.pass ? "ok" : "fail", ...scope, detail: { name: c.name, pass: c.pass, detail: c.detail } });
+  ev(deps, {
+    kind: "decision",
+    status: "ok",
+    ...scope,
+    detail: { verdict: decision.verdict, rule: decision.failedCheck ?? null, intentId: intent.id, tokenId, amountHbar: intent.amountIn },
+  });
 
   // Stored before anything is sent: after a crash this intent, still without a decision, keeps the card in cooldown.
   const intentHash = sha256(intentHashInput(intent));
@@ -415,6 +528,11 @@ async function runCard(
   });
 }
 
+/** A reconcile step of one owner's ask or trade. */
+function reconciled(deps: AgentDeps, owner: string, detail: AgentEventDetail<"reconcile">, scope: { vault?: string | null; cardId?: string | null } = {}) {
+  ev(deps, { kind: "reconcile", status: "ok", owner, ...scope, detail });
+}
+
 /** Start of the note on an ask whose schedule can no longer run. */
 const SCHEDULE_GONE_NOTE = "The scheduled transaction can no longer be signed";
 /** A pending ask whose schedule cannot be read is closed this long after it was made: its schedule has lapsed by then. */
@@ -442,13 +560,18 @@ async function syncSignedSchedules(deps: AgentDeps): Promise<void> {
           .set({ txStatus: `SCHEDULE_${run.gone.toUpperCase()}`, note })
           .where(and(eq(approvals.id, a.id), eq(approvals.txStatus, SIGNED_NOT_YET_EXECUTED)))
           .returning({ id: approvals.id });
-        if (closed.length) deps.log(`schedule ${a.scheduleId ?? "(none)"} ${run.gone} after it was signed; the ask is closed`);
+        if (closed.length) {
+          deps.log(`schedule ${a.scheduleId ?? "(none)"} ${run.gone} after it was signed; the ask is closed`);
+          reconciled(deps, a.ownerAccountId, { what: "ask_signed_gone", approvalId: a.id, scheduleId: a.scheduleId, txStatus: `SCHEDULE_${run.gone.toUpperCase()}` });
+        }
         continue;
       }
       if (!run.executedAt || !run.result) continue;
       await deps.db.update(approvals).set({ txId: run.executedAt, txStatus: run.result }).where(eq(approvals.id, a.id));
+      reconciled(deps, a.ownerAccountId, { what: "ask_signed_result", approvalId: a.id, scheduleId: a.scheduleId, txId: run.executedAt, txStatus: run.result });
     } catch (err) {
       deps.log(`could not read schedule ${a.scheduleId}: ${err instanceof Error ? err.message : String(err)}`);
+      evError(deps, "schedule_read", err, { owner: a.ownerAccountId });
     }
   }
 
@@ -464,7 +587,10 @@ async function syncSignedSchedules(deps: AgentDeps): Promise<void> {
           .set({ status: "rejected", note: `${SCHEDULE_GONE_NOTE} (${run.gone})`, decidedAt: new Date() })
           .where(and(eq(approvals.id, a.id), eq(approvals.status, "pending")))
           .returning({ id: approvals.id });
-        if (closed.length) deps.log(`schedule ${a.scheduleId} ${run.gone} without being signed; the ask is closed`);
+        if (closed.length) {
+          deps.log(`schedule ${a.scheduleId} ${run.gone} without being signed; the ask is closed`);
+          reconciled(deps, a.ownerAccountId, { what: "ask_closed", approvalId: a.id, scheduleId: a.scheduleId, txStatus: `SCHEDULE_${run.gone.toUpperCase()}` });
+        }
         continue;
       }
       // Wait until the mirror node shows how the scheduled call ended; never record a guess.
@@ -474,9 +600,13 @@ async function syncSignedSchedules(deps: AgentDeps): Promise<void> {
         .set({ status: "approved", txId: run.executedAt, txStatus: run.result, decidedAt: new Date() })
         .where(and(eq(approvals.id, a.id), eq(approvals.status, "pending")))
         .returning({ id: approvals.id });
-      if (updated.length) deps.log(`schedule ${a.scheduleId} was signed on Hedera outside the dashboard: ${run.result}`);
+      if (updated.length) {
+        deps.log(`schedule ${a.scheduleId} was signed on Hedera outside the dashboard: ${run.result}`);
+        reconciled(deps, a.ownerAccountId, { what: "ask_approved_elsewhere", approvalId: a.id, scheduleId: a.scheduleId, txId: run.executedAt, txStatus: run.result });
+      }
     } catch (err) {
       deps.log(`could not read schedule ${a.scheduleId}: ${err instanceof Error ? err.message : String(err)}`);
+      evError(deps, "schedule_read", err, { owner: a.ownerAccountId });
       // An unreadable ask must not mute its card forever; closeTurnedDownSchedules checks it again later.
       if (Date.now() - a.createdAt.getTime() < UNREADABLE_ASK_CLOSE_MS) continue;
       const closed = await deps.db
@@ -484,7 +614,10 @@ async function syncSignedSchedules(deps: AgentDeps): Promise<void> {
         .set({ status: "rejected", note: `${SCHEDULE_GONE_NOTE} (expired; its status could not be read)`, decidedAt: new Date() })
         .where(and(eq(approvals.id, a.id), eq(approvals.status, "pending")))
         .returning({ id: approvals.id });
-      if (closed.length) deps.log(`ask ${a.id.slice(0, 8)} closed: schedule ${a.scheduleId} unreadable past its life`);
+      if (closed.length) {
+        deps.log(`ask ${a.id.slice(0, 8)} closed: schedule ${a.scheduleId} unreadable past its life`);
+        reconciled(deps, a.ownerAccountId, { what: "ask_closed", approvalId: a.id, scheduleId: a.scheduleId, txStatus: null });
+      }
     }
   }
 }
@@ -518,7 +651,8 @@ async function logOwnerAnswers(deps: AgentDeps): Promise<void> {
     const gone = !approved && (approval.note ?? "").startsWith(SCHEDULE_GONE_NOTE);
     // Withdraw the proposal so it can never be signed later; a failed delete is retried by closeTurnedDownSchedules.
     let closedNow = approved || !approval.scheduleId;
-    if (!approved && approval.scheduleId && !gone) closedNow = await withdrawSchedule(deps, approval.scheduleId);
+    const scope = { owner: approval.ownerAccountId, vault, cardId: intent.cardId };
+    if (!approved && approval.scheduleId && !gone) closedNow = await withdrawSchedule(deps, approval.scheduleId, scope);
 
     const now = new Date();
     const answer = {
@@ -554,17 +688,31 @@ async function logOwnerAnswers(deps: AgentDeps): Promise<void> {
         .where(eq(approvals.id, approval.id));
     });
     deps.log(`owner ${approval.status} ask ${approval.id.slice(0, 8)}; logged to HCS as #${hcsSequence ?? "?"}`);
+    reconciled(
+      deps,
+      approval.ownerAccountId,
+      { what: "answer_logged", approvalId: approval.id, intentId: intent.id, scheduleId: approval.scheduleId, txId: approval.txId, txStatus: approval.txStatus },
+      scope,
+    );
   }
 }
 
 /** Delete a schedule the owner turned down. False when the delete failed; it is retried on a later tick. */
-async function withdrawSchedule(deps: AgentDeps, scheduleId: string): Promise<boolean> {
+async function withdrawSchedule(
+  deps: AgentDeps,
+  scheduleId: string,
+  scope: { owner: string; vault: string | null; cardId: string },
+): Promise<boolean> {
   await fence(deps);
+  const started = performance.now();
   try {
     await ops(deps).deleteSchedule(deps.client, scheduleId);
+    ev(deps, { kind: "schedule_deleted", status: "ok", ...scope, ms: since(started), detail: { scheduleId } });
     return true;
   } catch (err) {
     deps.log(`could not delete schedule ${scheduleId}: ${err instanceof Error ? err.message : String(err)}`);
+    const error = messageOf(err).slice(0, 300);
+    ev(deps, { kind: "schedule_deleted", status: "fail", ...scope, ms: since(started), detail: { scheduleId, error, category: errorCategory(error) } });
     return false;
   }
 }
@@ -588,11 +736,13 @@ async function closeTurnedDownSchedules(deps: AgentDeps): Promise<void> {
     .limit(RECONCILE_BATCH);
   for (const { approval, intent, evidenceHash, vault } of open) {
     const scheduleId = approval.scheduleId!;
+    const scope = { owner: approval.ownerAccountId, vault, cardId: intent.cardId };
     let run;
     try {
       run = await ops(deps).getScheduleExecution(scheduleId);
     } catch (err) {
       deps.log(`could not read schedule ${scheduleId}: ${err instanceof Error ? err.message : String(err)}`);
+      evError(deps, "schedule_read", err, scope);
       continue;
     }
     if (run.executedAt) {
@@ -627,11 +777,18 @@ async function closeTurnedDownSchedules(deps: AgentDeps): Promise<void> {
           .where(eq(approvals.id, approval.id));
       });
       deps.log(`schedule ${scheduleId} ran after the owner turned it down: ${run.result}`);
+      reconciled(
+        deps,
+        approval.ownerAccountId,
+        { what: "schedule_ran_after_reject", approvalId: approval.id, intentId: intent.id, scheduleId, txId: run.executedAt, txStatus: run.result },
+        scope,
+      );
       continue;
     }
-    if (!run.gone && !(await withdrawSchedule(deps, scheduleId))) continue;
+    if (!run.gone && !(await withdrawSchedule(deps, scheduleId, scope))) continue;
     await db.update(approvals).set({ scheduleClosedAt: new Date() }).where(eq(approvals.id, approval.id));
     deps.log(`schedule ${scheduleId} of a turned-down ask is closed (${run.gone ?? "deleted"})`);
+    reconciled(deps, approval.ownerAccountId, { what: "schedule_closed", approvalId: approval.id, intentId: intent.id, scheduleId, txStatus: run.gone ?? "deleted" }, scope);
   }
 }
 
@@ -651,15 +808,18 @@ async function retryHcs(deps: AgentDeps): Promise<void> {
     .orderBy(asc(decisions.id))
     .limit(HCS_RETRY_BATCH);
   for (const { d, intent, owner, evidenceHash, vault } of rows) {
+    const scope = { owner, vault, cardId: intent.cardId };
     const message = decisionMessage(deps.config.agentId, d, { intent, owner, vault, evidenceHash });
     try {
       encodeHcsMessage(HcsMessageSchema.parse(message));
     } catch (err) {
       unloggable.add(d.id);
       deps.log(`decision ${d.id} cannot be written to HCS: ${err instanceof Error ? err.message : String(err)}`);
+      ev(deps, { kind: "hcs_retry", status: "fail", ...scope, detail: { decisionId: d.id, sequence: null, error: messageOf(err).slice(0, 300), category: "hcs" } });
       continue;
     }
     const seq = await logToHcs(deps, message);
+    ev(deps, { kind: "hcs_retry", status: seq === null ? "fail" : "ok", ...scope, detail: { decisionId: d.id, sequence: seq } });
     if (seq === null) return;
     await deps.db.update(decisions).set({ hcsSequence: seq }).where(and(eq(decisions.id, d.id), isNull(decisions.hcsSequence)));
     deps.log(`decision ${d.id} written to HCS as #${seq} on retry`);
@@ -713,6 +873,7 @@ async function reconcileTrades(deps: AgentDeps, now: Date): Promise<void> {
       else continue;
     } catch (err) {
       deps.log(`could not read trade ${txId}: ${err instanceof Error ? err.message : String(err)}`);
+      evError(deps, "trade_read", err, { owner, vault, cardId: intent.cardId });
       continue;
     }
     const row = {
@@ -730,6 +891,7 @@ async function reconcileTrades(deps: AgentDeps, now: Date): Promise<void> {
     const hcsSequence = await logToHcs(deps, decisionMessage(deps.config.agentId, row, { intent, owner, vault, evidenceHash }));
     await db.insert(decisions).values({ ...row, hcsSequence });
     deps.log(`trade ${txId} settled: ${status}`);
+    reconciled(deps, owner, { what: "trade_settled", intentId: d.intentId, txId, txStatus: status }, { vault, cardId: intent.cardId });
   }
 
   const orphans = await db
@@ -753,6 +915,7 @@ async function reconcileTrades(deps: AgentDeps, now: Date): Promise<void> {
       found = await ops(deps).findTransactionByMemo(deps.config.agentId, `alter intent ${intent.id}`, from, new Date(intent.createdAt.getTime() + 5 * 60_000));
     } catch (err) {
       deps.log(`could not look up the trade of intent ${intent.id.slice(0, 8)}: ${err instanceof Error ? err.message : String(err)}`);
+      evError(deps, "trade_lookup", err, { owner, vault, cardId: intent.cardId });
       continue;
     }
     // Only allowed trades carry this memo; an intent with nothing on Hedera traded nothing and keeps only its cooldown.
@@ -782,11 +945,10 @@ async function reconcileTrades(deps: AgentDeps, now: Date): Promise<void> {
     const hcsSequence = await logToHcs(deps, decisionMessage(deps.config.agentId, row, { intent, owner, vault, evidenceHash }));
     await db.insert(decisions).values({ ...row, hcsSequence });
     deps.log(`trade ${found.txId} of intent ${intent.id.slice(0, 8)} recovered: ${found.status}`);
+    reconciled(deps, owner, { what: "orphan_recovered", intentId: intent.id, txId: found.txId, txStatus: found.status }, { vault, cardId: intent.cardId });
   }
 }
 
-/** Measured fees the agent pays, in HBAR: a vault swap (~0.06), a schedule create or delete, an HCS entry. */
-export const AGENT_FEE_HBAR = { swap: 0.06, schedule: 0.06, hcs: 0.001 } as const;
 
 /** The agent's fee spend for one owner in one UTC day, and whether the one refusal it causes was already made. */
 export interface GasBudget {
@@ -845,6 +1007,41 @@ export const TICK_LOCK_KEY = 0x414c5452;
  * deploy, a stray replica) that finds the lock taken skips its tick.
  */
 export async function tick(deps: AgentDeps): Promise<TickSummary> {
+  const trace = new Trace();
+  const traced: AgentDeps = { ...deps, trace };
+  const started = performance.now();
+  trace.add({ kind: "tick_start", status: "ok", detail: {} });
+  let summary: TickSummary | undefined;
+  let failure: unknown = null;
+  try {
+    summary = await lockedTick(traced);
+    return summary;
+  } catch (err) {
+    failure = err;
+    evError(traced, "tick", err);
+    throw err;
+  } finally {
+    const durationMs = since(started);
+    const errorText = failure !== null ? messageOf(failure) : (summary?.error ?? null);
+    trace.add({
+      kind: "tick_end",
+      status: failure !== null ? "fail" : summary?.skipped ? "skip" : "ok",
+      ms: durationMs,
+      detail: {
+        vaultsRead: summary?.vaultsRead ?? 0,
+        cardsEvaluated: trace.count("card_eval"),
+        triggers: trace.count("card_eval", (d) => d.outcome === "trigger"),
+        decisions: trace.count("decision"),
+        durationMs,
+        error: errorText === null ? null : errorCategory(errorText),
+      },
+    });
+    // Never fails the tick: a failed write is logged and dropped.
+    await trace.flush(deps.db, deps.log);
+  }
+}
+
+async function lockedTick(deps: AgentDeps): Promise<TickSummary> {
   const conn = await deps.db.$client.connect();
   let broken: Error | undefined;
   // A dropped lock connection must not crash the process; the fence reports it instead.
@@ -856,8 +1053,11 @@ export async function tick(deps: AgentDeps): Promise<TickSummary> {
     const { rows } = await conn.query<{ locked: boolean }>("select pg_try_advisory_lock($1) as locked", [TICK_LOCK_KEY]);
     if (!rows[0]?.locked) {
       deps.log("another worker is running a tick; skipped");
+      ev(deps, { kind: "lock", status: "skip", detail: { acquired: false } });
       return { vaultsRead: 0, skipped: true };
     }
+    ev(deps, { kind: "lock", status: "ok", detail: { acquired: true } });
+    await pruneEvents(deps.db, deps.log);
     // Fencing: before anything is sent, the lock must still be held on this very connection.
     const fenceCheck = async () => {
       let held = false;
@@ -883,6 +1083,38 @@ export async function tick(deps: AgentDeps): Promise<TickSummary> {
     // A connection that could not unlock is dropped, which frees the lock.
     conn.off("error", onError);
     conn.release(broken);
+  }
+}
+
+const hbar = (tinybar: bigint) => Number(tinybar) / 1e8;
+
+/** Read the owner's vault, with a vault_read step either way. */
+async function readVault(deps: AgentDeps, ctx: VaultCtx): Promise<WalletState> {
+  const scope = { owner: ctx.ownerId, vault: ctx.vault };
+  const started = performance.now();
+  try {
+    const w = await ops(deps).readWallet(ctx.vault);
+    ev(deps, {
+      kind: "vault_read",
+      status: "ok",
+      ...scope,
+      ms: since(started),
+      detail: {
+        vault: ctx.vault,
+        balanceHbar: hbar(w.balance),
+        tokens: w.tokens.map((t) => ({ tokenId: t.tokenId, balance: t.balance.toString() })),
+        paused: w.paused,
+        agentSet: !agentRevoked(w),
+        spentTodayHbar: hbar(w.spentToday),
+        perTradeLimitHbar: hbar(w.perTradeLimit),
+        dailyCapHbar: hbar(w.dailyCap),
+      },
+    });
+    return w;
+  } catch (err) {
+    const error = messageOf(err).slice(0, 300);
+    ev(deps, { kind: "vault_read", status: "fail", ...scope, ms: since(started), detail: { vault: ctx.vault, error, category: errorCategory(error) } });
+    throw err;
   }
 }
 
@@ -915,7 +1147,13 @@ async function runTick(deps: AgentDeps): Promise<TickSummary> {
   let chartersFound = 0;
   for (const [ownerId, ownerCards] of byOwner) {
     const vaultRow = vaultOf.get(ownerId);
+    const skipAll = (outcome: CardEvalOutcome, vault: string | null) => {
+      for (const card of ownerCards) {
+        ev(deps, { kind: "card_eval", status: "skip", owner: ownerId, vault, cardId: card.id, detail: { tokenId: card.action.tokenOut, outcome } });
+      }
+    };
     if (!vaultRow) {
+      skipAll("no_vault", null);
       ownersWithoutVault.push(ownerId);
       deps.log(`warning: ${ownerCards.length} armed card(s) of ${ownerId} skipped: no vault`);
       continue;
@@ -930,35 +1168,42 @@ async function runTick(deps: AgentDeps): Promise<TickSummary> {
         .limit(1);
       if (!charterRow) {
         deps.log(`armed card(s) of ${ownerId} skipped: no charter`);
+        skipAll("no_charter", ctx.vault);
         continue;
       }
       chartersFound++;
       // Every decision is made under a Charter already announced on HCS; announceCharters retries it next tick.
       if (charterRow.hcsSequence === null) {
         deps.log(`armed card(s) of ${ownerId} wait: charter v${charterRow.version} is not on HCS yet`);
+        skipAll("charter_pending", ctx.vault);
         continue;
       }
       const budget = await gasBudget(deps, ownerId, now);
-      const wallet = await ops(deps).readWallet(ctx.vault);
+      const wallet = await readVault(deps, ctx);
       vaultsRun++;
       const charter = charterFromRow(charterRow);
       // One state per vault per tick, so two of its cards firing together share its daily cap.
       const state: AgentState = { paused: wallet.paused, spentTodayAmount: fromTinybar(wallet.spentToday) };
       for (const card of ownerCards) {
         const pool = pools.get(card.action.tokenOut);
-        if (!pool) continue;
+        if (!pool) {
+          ev(deps, { kind: "card_eval", status: "skip", owner: ownerId, vault: ctx.vault, cardId: card.id, detail: { tokenId: card.action.tokenOut, outcome: "no_price" } });
+          continue;
+        }
         try {
           await runCard(deps, ctx, card, charter, pool, wallet, state, budget, now);
         } catch (err) {
           if (err instanceof LockLost) throw err;
           lastError = err instanceof Error ? err.message : String(err);
           deps.log(`card ${card.id.slice(0, 8)} failed: ${lastError}`);
+          evError(deps, "card", err, { owner: ownerId, vault: ctx.vault, cardId: card.id });
         }
       }
     } catch (err) {
       if (err instanceof LockLost) throw err;
       lastError = err instanceof Error ? err.message : String(err);
       deps.log(`vault ${ctx.vault} of ${ownerId} failed: ${lastError}`);
+      evError(deps, "vault", err, { owner: ownerId, vault: ctx.vault });
     }
   }
 
