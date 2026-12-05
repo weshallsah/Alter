@@ -2,6 +2,7 @@ import type { Db } from "@alter/db";
 import Fastify, { type FastifyInstance } from "fastify";
 import { z } from "zod";
 import { HttpError, type AppDeps } from "./deps.js";
+import { activityRoutes } from "./routes/activity.js";
 import { approvalRoutes } from "./routes/approvals.js";
 import { authRoutes } from "./routes/auth.js";
 import { cardRoutes } from "./routes/cards.js";
@@ -44,6 +45,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.register(decisionRoutes, deps);
   app.register(approvalRoutes, deps);
   app.register(walletRoutes, deps);
+  app.register(activityRoutes, deps);
 
   return app;
 }

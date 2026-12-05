@@ -6,6 +6,7 @@ import {
   getToken,
   getVaultAllowlist,
   isTokenAllowed,
+  mirrorGet,
   readWallet,
   type AccountIdentity,
   type Address,
@@ -31,6 +32,8 @@ export interface ChainOps {
   vaultAllowlist(vault: Address): Promise<string[]>;
   /** An account (0.0.x or EVM address) as the mirror node knows it, or null when it does not. */
   lookupAccount(idOrAddress: string): Promise<{ accountId: string; evmAddress: Address } | null>;
+  /** Messages on an HCS topic so far (the newest message's sequence number), 0 when it has none. */
+  topicMessageCount(topicId: string): Promise<number>;
 }
 
 const DEPLOY_ENV = ["AGENT_ACCOUNT_ID", "AGENT_KEY", "SAUCERSWAP_ROUTER", "WHBAR_TOKEN_ID", "HEDERA_RPC_URL"];
@@ -55,6 +58,9 @@ export const liveChain: ChainOps = {
     getAccount(idOrAddress)
       .then((a) => ({ accountId: a.account, evmAddress: a.evm_address.toLowerCase() as Address }))
       .catch(() => null),
+  topicMessageCount: async (topicId) =>
+    (await mirrorGet<{ messages: { sequence_number: number }[] }>(`/api/v1/topics/${topicId}/messages?order=desc&limit=1`)).messages[0]
+      ?.sequence_number ?? 0,
 };
 
 /** Looks each entry up on every call, so a test can swap one after the app is built. */
