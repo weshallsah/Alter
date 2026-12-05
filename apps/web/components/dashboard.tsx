@@ -4,11 +4,12 @@ import { ActivityPanel } from "@/components/activity-panel";
 import { ErrorNote } from "@/components/bits";
 import { HabitsPanel } from "@/components/habits-panel";
 import { MetricsPanel } from "@/components/metrics-panel";
+import { SuggestionsPanel } from "@/components/suggestions-panel";
 import { TeachPanel } from "@/components/teach-panel";
 import { WalletPanel } from "@/components/wallet-panel";
 import { usePoll } from "@/lib/client";
 import { useConfig } from "@/lib/config";
-import type { Status } from "@/lib/types";
+import type { Proposal, Status } from "@/lib/types";
 
 function AgentLine({ status }: { status: Status }) {
   const w = status.worker;
@@ -45,6 +46,7 @@ const STEPS = [
 export function Dashboard() {
   const status = usePoll<Status>("/status");
   const config = useConfig();
+  const proposals = usePoll<{ proposals: Proposal[] }>("/proposals", 10_000);
 
   return (
     <div className="space-y-4">
@@ -86,6 +88,7 @@ export function Dashboard() {
 
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
         <div className="min-w-0 space-y-4 lg:col-span-5">
+          <SuggestionsPanel proposals={proposals} />
           <HabitsPanel />
           <TeachPanel status={status} />
         </div>

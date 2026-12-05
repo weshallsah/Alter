@@ -322,3 +322,15 @@ export interface OverallMetrics {
   firstTradeAt: string | null;
   since: string | null;
 }
+
+/** A rule change the agent suggests for a card (GET /proposals). Only a proposal until the owner confirms it. */
+export interface Proposal {
+  id: string;
+  cardId: string;
+  cardStatus: string;
+  change: { field: "action.sizeAmount"; from: number; to: number };
+  reason: string;
+  currentSentence: string;
+  proposedSentence: string;
+  createdAt: string;
+}

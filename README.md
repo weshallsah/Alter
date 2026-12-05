@@ -20,6 +20,8 @@ Alter is **self-hosted and single-user**: one owner runs the whole stack on thei
 
 A second way to make a card: describe the rule in plain text in the Teach panel. A model fills in the card's fields and asks a question when a required one is missing; you read the card and every assumption, and only your confirmation arms it (see below).
 
+**Suggestions.** When you reject a card's asks twice and its size is above your per-trade limit, the agent suggests lowering the size to the limit (a fixed rule in `packages/core/src/feedback.ts`, not a model). A suggestion is only a proposal: the Suggestions panel shows the card before and after, and the card changes only when you accept and confirm the changed card. Declining changes nothing. An accepted change is written to HCS as a `card_update` diff.
+
 Every decision, including every refusal, is written to a Hedera Consensus Service (HCS) topic together with the hash of the evidence the card was built from.
 
 ### What a habit is, exactly
@@ -166,7 +168,7 @@ The topic's submit key is the agent's key and it has no admin key, so only the a
 - `type: "charter"` — the hash of each Charter version, written before any decision made under it.
 - `type: "decision"` — every allow, ask and refuse; a second entry with `event: "approved"` or `"rejected"` when the owner answers an ask.
 - `evidenceHash` on a decision is the sha256 of the habit and its evidence trade IDs: it ties what the agent did to the trades it learned from.
-- `type: "card_update"` — written by an earlier version (a feedback feature that was removed). Old entries stay on the topic; nothing writes this type now.
+- `type: "card_update"` — a change to a card the owner accepted and confirmed from a suggestion, as a diff (`{"action.sizeAmount": [5, 2]}`).
 
 The log is **tamper-evident, nothing more**. It shows what the agent recorded, in order, with consensus timestamps. It does not prove the agent's reasoning was right, and it is not a claim of verified reasoning, learning or profit.
 

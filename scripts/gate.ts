@@ -121,10 +121,11 @@ const gates: Record<string, () => Promise<void>> = {
     const base = { v: 1, type: "decision", agent: "0.0.1", intentHash: "a", cardId: "b", verdict: "allow", failedCheck: null, charterHash: "c", txId: null, ts: new Date().toISOString() };
     check("e", "HCS decision entry carries evidenceHash", HcsDecisionMessageSchema.parse({ ...base, evidenceHash: "abc" }).evidenceHash === "abc");
     check("e", "HCS entries without it stay valid", HcsDecisionMessageSchema.safeParse(base).success);
-    const stale = ["apps", "packages", "scripts"]
-      .flatMap((d) => sourceFiles(join(root, d)))
-      .filter((f) => !f.endsWith("gate.ts") && /compile\.js|feedback\.js|proposeChange|\/cards\/compile|\/proposals/.test(readFileSync(f, "utf8")));
-    check("e", "cut code is gone (compile, feedback, proposals)", stale.length === 0, stale.map((f) => f.slice(root.length)).join(", "));
+    // Suggestions are a fixed rule, never a model, and accepting one needs the owner's confirmation.
+    const feedback = readFileSync(join(root, "packages/core/src/feedback.ts"), "utf8");
+    check("e", "suggestions come from a fixed rule (feedback.ts imports no LLM code)", !/llm|anthropic|completeJson/i.test(feedback));
+    const proposalsRoute = readFileSync(join(root, "apps/api/src/routes/proposals.ts"), "utf8");
+    check("e", "accepting a suggestion requires confirmed: true", /accept: z\.literal\(true\), confirmed: z\.literal\(true\)/.test(proposalsRoute));
     check("e", "migration for the habit columns exists", existsSync(join(root, "packages/db/drizzle/0002_habits.sql")));
   },
 

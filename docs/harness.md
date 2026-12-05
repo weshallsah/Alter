@@ -11,7 +11,7 @@ Gate results are appended to `docs/gate_log.md` by `scripts/gate.ts`.
 | B2 | Seed history | B1 | `scripts/seed-history.ts`, `docs/seed_run.md` (tx links) | lead | **owner approves before it runs (first on-chain run)**; after: reader returns about 20 owner swaps | owner, script | yes |
 | C | Habit extraction | contract | `packages/core/src/habits.ts`, fixtures, tests | worker | `gate c`: tests green, including the no-habit fixture and the 4-trade (below minimum) fixture | tests, then reviewer | yes |
 | D | Replay | C | `packages/core/src/replay.ts`, tests | same worker as C | `gate d`: tests green; report has no profit or loss field | tests, then reviewer | yes |
-| E | Act and log | C | evidence hash on cards and HCS entries, migration, cut code removed | lead | `gate e`: tests green; HCS decision schema carries `evidenceHash`; no import of compile or feedback remains | tests | yes |
+| E | Act and log | C | evidence hash on cards and HCS entries, migration; suggestions restored (item 4) | lead | `gate e`: tests green; HCS decision schema carries `evidenceHash`; suggestions come from a fixed rule and accepting one needs `confirmed: true` | tests | yes |
 | F | Ask, and the full run | B to E | `scripts/gate-run.ts`, `docs/gate_run.md` | lead | `gate f`: the seven steps of the plan's gate each print PASS with a transaction or schedule ID | script, owner reads the log | yes |
 | G | Dashboard | API contract | Habits, Wallet, Activity panels; `/habits` routes | worker (web), lead (API) | `gate g`: API tests and web tests green; build passes; the three sample jobs give the expected result through the API | tests, then reviewer | partly |
 | R | Review | all | `docs/review_log.md` | reviewer agents that wrote none of it | every dimension 8+; the 3 worst findings fixed and re-scored | reviewers | no |
@@ -69,4 +69,4 @@ readPoolPrices(tokenId: string, network: Network, range: { from: Date; to: Date 
 7. **Evidence hash**: stored on the card and written in every HCS decision entry made by that card as the optional field `evidenceHash`. Old entries stay valid.
 8. **Arming** is offered only for habits found on the owner's own testnet account, and the request must carry the evidence hash the owner was shown (409 if the history changed). Other accounts and mainnet are view-only.
 9. **Rejecting** a habit stores a card with the new status `rejected`, so it is not offered again.
-10. **Cut code is deleted**, not hidden. The `proposals` table and the `card_update` HCS type stay readable because entries already exist; nothing writes them any more.
+10. **Suggestions are back (item 4 of docs/remaining.md).** `packages/core/src/feedback.ts` is a fixed rule, not a model. A suggestion is only a proposal: accepting it is the owner confirming the changed card, and the worker writes the diff to HCS as `card_update`.

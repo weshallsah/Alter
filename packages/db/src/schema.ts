@@ -1,4 +1,4 @@
-import type { CardAction, CardConditions, CardEvidence, Check, Habit } from "@alter/core";
+import type { CardAction, CardChange, CardConditions, CardEvidence, Check, Habit } from "@alter/core";
 import {
   bigint,
   bigserial,
@@ -142,13 +142,17 @@ export const workerStatus = pgTable("worker_status", {
   detail: jsonb("detail").$type<Record<string, unknown>>().notNull(),
 });
 
-/** No longer written or read (the feedback feature was cut). Kept so existing rows are not dropped. */
+/**
+ * A rule change the agent suggests for a card after the owner rejected its asks twice
+ * (a fixed rule in @alter/core, not a model). Nothing changes unless the owner accepts
+ * it and confirms the changed card.
+ */
 export const proposals = pgTable("proposals", {
   id: uuid("id").primaryKey().defaultRandom(),
   cardId: uuid("card_id")
     .notNull()
     .references(() => cards.id),
-  change: jsonb("change").$type<{ field: string; from: number; to: number }>().notNull(),
+  change: jsonb("change").$type<Pick<CardChange, "field" | "from" | "to">>().notNull(),
   reason: text("reason").notNull(),
   status: proposalStatus("status").notNull().default("pending"),
   /** Sequence number of the HCS entry that logged the accepted change. */

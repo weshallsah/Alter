@@ -188,3 +188,12 @@ Appended by `scripts/gate.ts` and `scripts/gate-run.ts`.
 - PASS [g] sample job 1: the seeded owner account shows one habit, labelled seeded: 20 trades (20 seeded), 1 habit(s), 16 supporting buys, replay fired 16, paired with 16 evidence buys, 0 extra, 4 missed
 - PASS [g] sample job 2: the market-mover account shows 0 habits: 75 trades, 0 habits
 - PASS [g] sample job 3: a mainnet account is read, view only: 131 trades, 0 habit(s)
+
+## 2026-12-05T12:57:07.632Z gate e: PASS
+
+- PASS [e] @alter/worker tests: Tests  26 passed (26)
+- PASS [e] HCS decision entry carries evidenceHash
+- PASS [e] HCS entries without it stay valid
+- PASS [e] suggestions come from a fixed rule (feedback.ts imports no LLM code)
+- PASS [e] accepting a suggestion requires confirmed: true
+- PASS [e] migration for the habit columns exists

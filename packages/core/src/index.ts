@@ -15,3 +15,4 @@ export {
   type ExtractHabitsOptions,
 } from "./habits.js";
 export { replayCard, type ReplayOptions } from "./replay.js";
+export { applyChange, proposeChange, REJECTIONS_BEFORE_PROPOSAL, type CardChange } from "./feedback.js";
