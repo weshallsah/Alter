@@ -122,3 +122,67 @@ export function shownExplanation(d: { event: string; verdict: Verdict; failedChe
   const vault = at >= 0 ? d.explanation.slice(at).trim() : "Your vault refused the trade on-chain.";
   return `${vault} Your Charter would have allowed it.`;
 }
+
+const VAULT_REASONS: [string, (sym: string, amt: string) => string][] = [
+  ["no longer holds its key", () => "Alter's key was revoked"],
+  ["the vault is paused", () => "it is paused"],
+  ["token is not allowed", (sym) => `${sym} isn't allowed in it`],
+  ["per-trade limit", (_s, amt) => `${amt} HBAR is over its per-trade limit`],
+  ["daily cap", () => "today's cap is used up"],
+  ["does not hold enough", () => "it doesn't hold enough HBAR"],
+];
+
+const num = (n: number) => String(Number(n.toFixed(8)));
+const detailOf = (d: Pick<DecisionLike, "checks">, name: string) => d.checks.find((c) => c.name === name)?.detail ?? "";
+
+interface DecisionLike {
+  event: string;
+  verdict: Verdict;
+  failedCheck: string | null;
+  txStatus: string | null;
+  explanation: string;
+  checks: { name: string; pass: boolean; detail: string }[];
+  intent: { amountIn: number; tokenOut: string; tokenOutSymbol: string | null };
+}
+
+/** One short line to the owner for a log row: what happened and why, in the second person. */
+export function plainLine(d: DecisionLike): string {
+  const sym = d.intent.tokenOutSymbol ?? d.intent.tokenOut;
+  const amt = num(d.intent.amountIn);
+  if (d.event === "approved") return `You signed. Alter bought ${amt} HBAR of ${sym}.`;
+  if (d.event === "rejected") return `You declined. Alter didn't buy ${sym}.`;
+  const { verdict, rule } = shownVerdict(d);
+  if (verdict === "allow") return `Alter bought ${amt} HBAR of ${sym}.`;
+  if (verdict === "ask") {
+    const limit = detailOf(d, "per_trade_limit").match(/per-trade limit is ([\d.]+) HBAR/)?.[1];
+    return limit ? `Asked you: ${amt} HBAR is over your ${limit} HBAR per-trade limit.` : `Asked you: ${amt} HBAR is over your per-trade limit.`;
+  }
+  if (rule === "onchain_rejected") {
+    const found = VAULT_REASONS.find(([key]) => d.explanation.includes(key));
+    return found ? `Refused by your vault: ${found[1](sym, amt)}.` : "Refused by your vault.";
+  }
+  if (rule === "paused") return "Refused: you paused Alter.";
+  if (rule === "token_banned") return `Refused: ${sym} is on your banned list.`;
+  if (rule === "token_allowlisted") return `Refused: ${sym} isn't on your allowed list.`;
+  if (rule === "daily_cap") {
+    const cap = detailOf(d, "daily_cap").match(/daily cap of ([\d.]+) HBAR/)?.[1];
+    return cap ? `Refused: ${amt} HBAR more would pass your ${cap} HBAR daily cap.` : `Refused: ${amt} HBAR more would pass your daily cap.`;
+  }
+  if (rule === "slippage") {
+    const m = detailOf(d, "slippage").match(/slippage is ([\d.]+%); the Charter allows at most ([\d.]+%)/);
+    return m ? `Refused: the price would move ${m[1]}, over your ${m[2]} limit.` : "Refused: the price would move too much.";
+  }
+  return "Refused by your Charter.";
+}
+
+/** The words after a refusal count, by rule: "1 by your vault", "2 at the daily cap". */
+export const RULE_COUNTS: Record<string, string> = {
+  paused: "while paused",
+  token_banned: "banned token",
+  token_allowlisted: "token not allowed",
+  slippage: "price moved too much",
+  daily_cap: "at the daily cap",
+  per_trade_limit: "over the per-trade limit",
+  onchain_rejected: "by your vault",
+  other: "other",
+};

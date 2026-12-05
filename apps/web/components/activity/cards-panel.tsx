@@ -5,14 +5,14 @@ import { cx } from "@/lib/cx";
 import { NumberMorph } from "./number-morph";
 import { Panel, PanelEmpty } from "./panel";
 import { agoText, count } from "./scale";
-import { RANGES, RULES, type ActivityCard, type Range } from "./types";
+import { RANGES, RULE_COUNTS, type ActivityCard, type Range } from "./types";
 
 const STATUS: Record<string, string> = { armed: "Armed", paused: "Paused", pending_allow: "Waiting for your signature" };
 
 const refusals = (c: ActivityCard) =>
   Object.entries(c.refusedByRule)
     .sort((a, b) => b[1] - a[1])
-    .map(([rule, n]) => `${RULES[rule] ?? rule} ${n}`)
+    .map(([rule, n]) => `${n} ${RULE_COUNTS[rule] ?? rule}`)
     .join(", ");
 
 export function CardsPanel({

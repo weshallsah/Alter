@@ -9,18 +9,12 @@ import { exitFast, spring } from "@/lib/motion";
 import type { DecisionRow, Verdict } from "@/lib/types";
 import { verdictColor } from "./decisions-panel";
 import { Panel, PanelEmpty } from "./panel";
-import { agoText, hbar } from "./scale";
-import { RULES, shownExplanation, shownVerdict, VERDICTS, type ActivityCard } from "./types";
+import { agoText } from "./scale";
+import { plainLine, shownExplanation, shownVerdict, VERDICTS, type ActivityCard } from "./types";
 
 type VerdictFilter = Verdict | "all";
 
 const FILTERS: { id: VerdictFilter; label: string }[] = [{ id: "all", label: "All" }, ...VERDICTS.map((v) => ({ id: v.id, label: v.label }))];
-
-function headline(d: DecisionRow): string {
-  if (d.event === "approved") return "You signed";
-  if (d.event === "rejected") return "You declined";
-  return VERDICTS.find((v) => v.id === shownVerdict(d).verdict)!.label;
-}
 
 /** Every decision for your vault, newest first, as the agent wrote it to HCS. */
 export function LogPanel({
@@ -134,21 +128,19 @@ export function LogPanel({
 }
 
 function LogRow({ d, now }: { d: DecisionRow; now: number }) {
-  const amount = `${hbar(d.intent.amountIn)} HBAR of ${d.intent.tokenOutSymbol ?? d.intent.tokenOut}`;
   const shown = shownVerdict(d);
-  const rule = shown.rule ? (RULES[shown.rule] ?? shown.rule) : null;
   const advanced = useAdvanced();
+  const link = advanced ? "font-mono text-[11.5px]" : "text-[13px]";
   return (
     <>
-      <div className="flex items-center gap-2">
-        <span aria-hidden="true" className="size-2 flex-none rounded-full" style={{ background: verdictColor(shown.verdict) }} />
-        <span className="text-[14px] font-medium tracking-[-0.005em] text-ink">{headline(d)}</span>
-        <span className="truncate text-[13px] text-sub">{rule ? `${rule} · ${amount}` : amount}</span>
-        <time dateTime={d.createdAt} className="ml-auto flex-none text-[12px] text-grey" title={new Date(d.createdAt).toLocaleString()}>
+      <div className="flex items-baseline gap-2">
+        <span aria-hidden="true" className="size-2 flex-none translate-y-[-1px] rounded-full" style={{ background: verdictColor(shown.verdict) }} />
+        <span className="min-w-0 text-[15px] leading-[1.4] tracking-[-0.01em] text-ink">{plainLine(d)}</span>
+        <time dateTime={d.createdAt} className="ml-auto flex-none pl-3 text-[12px] text-grey" title={new Date(d.createdAt).toLocaleString()}>
           {agoText(now - Date.parse(d.createdAt))}
         </time>
       </div>
-      <p className={cx("mt-1 pl-4 text-[13px] leading-[18px] text-sub", !advanced && "line-clamp-2")}>{shownExplanation(d)}</p>
+      {advanced ? <p className="mt-1 pl-4 text-[13px] leading-[18px] text-sub">{shownExplanation(d)}</p> : null}
       {advanced && d.checks.length ? (
         <ul className="mt-1.5 flex flex-col gap-0.5 pl-4 font-mono text-[11.5px] leading-4">
           {d.checks.map((c) => (
@@ -160,13 +152,13 @@ function LogRow({ d, now }: { d: DecisionRow; now: number }) {
           ))}
         </ul>
       ) : null}
-      <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 pl-4 font-mono text-[11.5px]">
+      <div className={cx("mt-1 flex flex-wrap gap-x-4 gap-y-1 pl-4", link)}>
         {d.hcsUrl && d.hcsSequence !== null ? (
           <a href={d.hcsUrl} target="_blank" rel="noreferrer" className="more">
-            HCS #{d.hcsSequence} ›
+            {advanced ? `HCS #${d.hcsSequence}` : "Proof on Hedera"} ›
           </a>
         ) : (
-          <span className="text-grey">Not on HCS yet</span>
+          <span className="text-grey">{advanced ? "Not on HCS yet" : "Proof on its way"}</span>
         )}
         {d.txUrl ? (
           <a href={d.txUrl} target="_blank" rel="noreferrer" className="more">
