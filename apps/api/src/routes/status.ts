@@ -1,11 +1,13 @@
 import { safeTokenSymbol } from "@alter/core";
 import {
+  demoMode,
   getAccount,
   getPool,
   getToken,
   hashscanAccount,
   hashscanContract,
   hashscanTopic,
+  networkName,
   readWallet,
   type Address,
 } from "@alter/chain";
@@ -83,7 +85,7 @@ export const statusRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
       chain = await readChain();
     } catch (err) {
       app.log.warn(err);
-      chainError = "Could not read Hedera testnet (mirror node) just now.";
+      chainError = `Could not read Hedera ${networkName()} (mirror node) just now.`;
     }
 
     let worker = null;
@@ -94,7 +96,8 @@ export const statusRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     }
 
     const value = {
-      network: "testnet",
+      network: networkName(),
+      demo: demoMode(),
       /** Where the limits are enforced: the wallet contract checks pause, allowlist, per-trade limit and daily cap. */
       enforcement: "on-chain",
       /** How an approved ask is executed: the owner signs a transaction the agent scheduled. */

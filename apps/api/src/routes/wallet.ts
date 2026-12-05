@@ -1,4 +1,4 @@
-import { getAccount, hashscanTx, type Address, type TxOutcome } from "@alter/chain";
+import { getAccount, hashscanTx, networkName, type Address, type TxOutcome } from "@alter/chain";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import { HttpError, requireOwner, type AppDeps } from "../deps.js";
@@ -46,7 +46,7 @@ export const walletRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
       return { wallet: value };
     } catch (err) {
       app.log.warn(err);
-      throw new HttpError(502, "Could not read the smart wallet from Hedera testnet (mirror node) just now.");
+      throw new HttpError(502, `Could not read the smart wallet from Hedera ${networkName()} (mirror node) just now.`);
     }
   });
 
@@ -85,7 +85,7 @@ export const walletRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     let accountId: string | null = null;
     if (parsed.kind === "account") {
       const account = await getAccount(parsed.accountId).catch(() => null);
-      if (!account) throw new HttpError(400, `Account ${parsed.accountId} was not found on Hedera testnet.`);
+      if (!account) throw new HttpError(400, `Account ${parsed.accountId} was not found on Hedera ${networkName()}.`);
       address = account.evm_address.toLowerCase() as Address;
       accountId = account.account;
     } else {

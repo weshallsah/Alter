@@ -14,7 +14,7 @@ export const ExtractionSchema = z.object({
   token: z
     .string()
     .nullable()
-    .describe("the token to trade, exactly as the owner wrote it (a symbol like SAUCE or an ID like 0.0.123); null if not stated"),
+    .describe("the token to trade, exactly as the owner wrote it (a symbol or an ID like 0.0.123); null if not stated"),
   action: z.enum(["buy", "sell", "other"]).nullable().describe("what the rule does with the token; null if not stated"),
   direction: z.enum(["rise", "fall"]).nullable().describe("the price move that triggers the rule; null if not stated"),
   percent: z.number().nullable().describe("size of the price move in percent, as a positive number; null if not stated"),
@@ -105,7 +105,7 @@ export function cardFromExtraction(sourceText: string, raw: Extraction, known: K
   if (!x.isTradingRule) {
     return {
       status: "questions",
-      questions: ['I could not read that as a trading rule. Try: "when SAUCE falls 2% within 10 minutes, buy 1 HBAR of it".'],
+      questions: [`I could not read that as a trading rule. Try: "when ${known[0]?.symbol ?? "<token>"} falls 2% within 10 minutes, buy 1 HBAR of it".`],
     };
   }
   if (x.action === "sell" || x.action === "other") {

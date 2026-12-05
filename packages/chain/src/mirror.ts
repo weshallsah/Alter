@@ -88,6 +88,8 @@ export interface TokenInfo {
   tokenId: string;
   address: Address;
   symbol: string;
+  /** The token's full name, as its creator set it. */
+  name: string;
   decimals: number;
 }
 
@@ -96,8 +98,8 @@ export async function getToken(tokenId: string, network?: Network): Promise<Toke
   const key = `${network ?? ""}:${tokenId}`;
   const hit = tokenCache.get(key);
   if (hit) return hit;
-  const body = await mirrorGet<{ symbol: string; decimals: string }>(`/api/v1/tokens/${tokenId}`, network, network ? 2 : 0);
-  const info = { tokenId, address: idToAddress(tokenId), symbol: body.symbol, decimals: Number(body.decimals) };
+  const body = await mirrorGet<{ symbol: string; name?: string; decimals: string }>(`/api/v1/tokens/${tokenId}`, network, network ? 2 : 0);
+  const info = { tokenId, address: idToAddress(tokenId), symbol: body.symbol, name: body.name ?? body.symbol, decimals: Number(body.decimals) };
   tokenCache.set(key, info);
   return info;
 }

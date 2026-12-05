@@ -1,4 +1,4 @@
-import { HASHSCAN } from "@alter/chain";
+import { hashscanSchedule } from "@alter/chain";
 import { ApprovalInputSchema, renderCard } from "@alter/core";
 import { schema } from "@alter/db";
 import { and, desc, eq } from "drizzle-orm";
@@ -26,7 +26,7 @@ export const approvalRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => 
     return {
       approvals: rows.map(({ approval, intent, card }) => ({
         ...approval,
-        scheduleUrl: approval.scheduleId ? `${HASHSCAN}/schedule/${approval.scheduleId}` : null,
+        scheduleUrl: approval.scheduleId ? hashscanSchedule(approval.scheduleId) : null,
         intent: {
           id: intent.id,
           tokenOut: intent.tokenOut,

@@ -1,4 +1,4 @@
-import { getToken } from "@alter/chain";
+import { demoMode, getToken, networkName } from "@alter/chain";
 import { CardInputSchema, renderCard, safeTokenSymbol } from "@alter/core";
 import { schema } from "@alter/db";
 import { desc, eq } from "drizzle-orm";
@@ -8,6 +8,7 @@ import { pauseOtherArmedCards } from "../card-arming.js";
 import { cardMetrics, emptyMetrics, evidenceFromHabit } from "../card-metrics.js";
 import { cardFromExtraction, type KnownToken } from "../compile.js";
 import { HttpError, requireDb, type AppDeps } from "../deps.js";
+import { vaultTokens } from "../tokens.js";
 
 const { cards, charters, decisions, intents } = schema;
 
@@ -55,8 +56,13 @@ export const cardRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
           .map(async (r) => ({
             ...(await present(r)),
             metrics: metrics.get(r.id) ?? emptyMetrics(),
-            evidence: r.evidence ?? (r.habit ? evidenceFromHabit(r.habit) : null),
-            evidenceSource: r.evidence ? "recorded" : r.habit ? "habit" : null,
+            // A card learned from seeded demo trades shows that evidence only in demo mode.
+            ...(r.seeded && !demoMode()
+              ? { evidence: null, evidenceSource: "seeded-hidden" as const }
+              : {
+                  evidence: r.evidence ?? (r.habit ? evidenceFromHabit(r.habit) : null),
+                  evidenceSource: r.evidence ? ("recorded" as const) : r.habit ? ("habit" as const) : null,
+                }),
           })),
       ),
     };
@@ -72,11 +78,15 @@ export const cardRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     const { text } = CompileBodySchema.parse(req.body);
     if (!deps.extract) throw new HttpError(503, "Card compiling needs LLM_API_KEY in .env.");
 
-    // Tokens the owner may name by symbol: the ones in their Charter, plus SAUCE from .env.
+    // Tokens the owner may name by symbol: the vault's allowlist (read from the chain) and the ones in their Charter.
     const [charter] = await requireDb(deps).select().from(charters).orderBy(desc(charters.version)).limit(1);
-    const ids = new Set([...(charter?.allowedTokens ?? []), ...(charter?.bannedTokens ?? [])]);
-    if (process.env.SAUCE_TOKEN_ID) ids.add(process.env.SAUCE_TOKEN_ID);
-    const known: KnownToken[] = await Promise.all([...ids].map(async (tokenId) => ({ tokenId, symbol: await symbolOf(tokenId) })));
+    const onChain = await vaultTokens().catch((err) => {
+      app.log.warn(err);
+      return [];
+    });
+    const known: KnownToken[] = onChain.map((t) => ({ tokenId: t.tokenId, symbol: t.symbol }));
+    const more = [...(charter?.allowedTokens ?? []), ...(charter?.bannedTokens ?? [])].filter((id) => !known.some((k) => k.tokenId === id));
+    known.push(...(await Promise.all(more.map(async (tokenId) => ({ tokenId, symbol: await symbolOf(tokenId) })))));
 
     let extraction;
     try {
@@ -97,7 +107,7 @@ export const cardRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     const { confirmed: _confirmed, ...input } = CreateBodySchema.parse(req.body);
     const db = requireDb(deps);
     await getToken(input.action.tokenOut).catch(() => {
-      throw new HttpError(400, `Token ${input.action.tokenOut} was not found on Hedera testnet.`);
+      throw new HttpError(400, `Token ${input.action.tokenOut} was not found on Hedera ${networkName()}.`);
     });
     const row = await db.transaction(async (tx) => {
       await pauseOtherArmedCards(tx, input.action.tokenOut);

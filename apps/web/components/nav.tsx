@@ -1,3 +1,5 @@
+import { NetworkLabel } from "@/components/network-label";
+
 const links = [
   { href: "/#habits", label: "Habits" },
   { href: "/#activity", label: "Activity" },
@@ -20,7 +22,7 @@ export function Nav() {
             </li>
           ))}
         </ul>
-        <span className="text-muted-foreground text-xs sm:ml-auto">Hedera testnet only · not real funds</span>
+        <NetworkLabel />
       </nav>
     </header>
   );

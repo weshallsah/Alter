@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { getToken } from "@alter/chain";
+import { demoMode, getToken, hashscanTx, networkName } from "@alter/chain";
 import {
   CardConditionsSchema,
   NetworkSchema,
@@ -23,6 +23,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import { pauseOtherArmedCards } from "../card-arming.js";
 import { evidenceAtArm } from "../card-metrics.js";
+import { HABIT_DEFAULTS, readHabitSettings, type HabitSettings } from "../config.js";
 import { HttpError, requireDb, type AppDeps, type HistoryResult } from "../deps.js";
 
 const { cards } = schema;
@@ -30,7 +31,7 @@ const { cards } = schema;
 const AccountIdSchema = z.string().regex(/^0\.0\.\d+$/, "expected a Hedera account ID like 0.0.1234");
 const QuerySchema = z.object({
   account: AccountIdSchema.optional(),
-  network: NetworkSchema.default("testnet"),
+  network: NetworkSchema.default(() => ownNetwork()),
   /** "1" reads the history again, skipping the one-minute cache. */
   refresh: z.enum(["0", "1"]).default("0"),
 });
@@ -50,7 +51,25 @@ const RejectBodySchema = z.object({ token: z.string() });
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 const eqId = (id: string) => eq(cards.id, id);
-const explorerTx = (network: Network, txId: string) => `https://hashscan.io/${network}/transaction/${txId}`;
+const explorerTx = (network: Network, txId: string) => hashscanTx(txId, network);
+/** The network the owner's vault lives on (HEDERA_NETWORK); habits can be armed only there. */
+const ownNetwork = (): Network => {
+  const parsed = NetworkSchema.safeParse(networkName());
+  return parsed.success ? parsed.data : "testnet";
+};
+
+/**
+ * Seeded demo trades (made by scripts/seed-history.ts) and the saved sample are shown only
+ * in demo mode. Outside it they are dropped before any habit is looked for.
+ */
+export function historyForMode(history: HistoryResult, demo: boolean): HistoryResult {
+  if (demo) return history;
+  if (history.source === "sample") throw new HttpError(503, "The saved sample history is shown only in demo mode (ALTER_DEMO=1).");
+  const seeded = new Set(history.seededTxIds ?? []);
+  if (seeded.size === 0) return history;
+  const trades = history.trades.filter((t) => !seeded.has(t.txId));
+  return { ...history, trades, seededTxIds: [], hiddenSeededCount: history.trades.length - trades.length };
+}
 
 // History reads cost many mirror-node calls; the same account is not re-read within a minute.
 const CACHE_MS = 60_000;
@@ -79,13 +98,22 @@ export interface FoundHabit {
 }
 
 /** Extract habits from a history and attach evidence, a draft card and its replay. Pure apart from `symbolOf`. */
-export async function analyse(history: HistoryResult, network: Network, symbolOf: (tokenId: string) => Promise<string>) {
+export async function analyse(
+  history: HistoryResult,
+  network: Network,
+  symbolOf: (tokenId: string) => Promise<string>,
+  settings: HabitSettings = HABIT_DEFAULTS,
+) {
   const seededIds = new Set(history.seededTxIds ?? []);
-  const habits = extractHabits(history.trades, history.pricesByToken);
+  const habits = extractHabits(history.trades, history.pricesByToken, {
+    windowsMin: settings.windowsMin,
+    minDipPct: settings.minDipPct,
+    minTrades: settings.minTrades,
+  });
   const found: FoundHabit[] = [];
   for (const habit of habits) {
     const tokenSymbol = await symbolOf(habit.token);
-    const draft = habitToCard(habit);
+    const draft = habitToCard(habit, { maxExposurePct: settings.maxExposurePct });
     const prices = history.pricesByToken[habit.token] ?? [];
     const evidenceIds = new Set(habit.evidenceTxIds);
     // The replay covers the owner's own trading period for this token: from one window before
@@ -120,10 +148,11 @@ export async function analyse(history: HistoryResult, network: Network, symbolOf
 
 export const habitRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
   const ownerId = () => process.env.OWNER_ACCOUNT_ID;
+  const settings = () => readHabitSettings();
   const lookUp =
     deps.tokenSymbol ??
     ((tokenId: string, network: Network) =>
-      network === "testnet" ? getToken(tokenId).then((t) => t.symbol) : Promise.resolve(tokenId));
+      (network === ownNetwork() ? getToken(tokenId) : getToken(tokenId, network)).then((t) => t.symbol));
   // A token's symbol is set by whoever created the token, so only a short plain one is shown; otherwise the ID.
   const symbolOf = (network: Network) => (tokenId: string) =>
     lookUp(tokenId, network)
@@ -134,7 +163,7 @@ export const habitRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     if (!deps.history) throw new HttpError(503, "Reading trade history is not configured on this server.");
     const key = `${network}:${account}`;
     const hit = historyCache.get(key);
-    if (!fresh && hit && Date.now() - hit.at < CACHE_MS) return hit.value;
+    if (!fresh && hit && Date.now() - hit.at < CACHE_MS) return historyForMode(hit.value, demoMode());
     let value: HistoryResult;
     try {
       value = await deps.history(account, network);
@@ -145,7 +174,7 @@ export const habitRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     }
     if (historyCache.size > 50) historyCache.clear();
     historyCache.set(key, { at: Date.now(), value });
-    return value;
+    return historyForMode(value, demoMode());
   }
 
   /** One LLM call may re-word the sentence. It is kept only if it passes the guard in @alter/core: the same numbers, plain words only. */
@@ -169,17 +198,17 @@ export const habitRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
   /**
    * Habits found in an account's SaucerSwap history, each with its evidence
    * trades, a draft card and the replay of that card over the same period.
-   * Any account on testnet or mainnet can be read; only the owner's own
-   * testnet habits can be armed.
+   * Any account on testnet or mainnet can be read; only the owner's own habits,
+   * on the configured network, can be armed.
    */
   app.get("/habits", async (req) => {
     const q = QuerySchema.parse(req.query);
     const account = q.account ?? ownerId();
     if (!account) throw new HttpError(400, "Give an account ID, or set OWNER_ACCOUNT_ID in .env.");
-    const isOwner = q.network === "testnet" && account === ownerId();
+    const isOwner = q.network === ownNetwork() && account === ownerId();
 
     const history = await readHistory(account, q.network, q.refresh === "1");
-    const found = await Promise.all((await analyse(history, q.network, symbolOf(q.network))).map(word));
+    const found = await Promise.all((await analyse(history, q.network, symbolOf(q.network), settings())).map(word));
 
     // What the owner already decided about each token's habit.
     const decided = new Map<string, { id: string; status: string; evidenceHash: string | null; sentence: string }>();
@@ -209,6 +238,9 @@ export const habitRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
       period: { from: history.from, to: history.to },
       tradeCount: history.trades.length,
       seededTradeCount: (history.seededTxIds ?? []).length,
+      demo: demoMode(),
+      hiddenSeededCount: history.hiddenSeededCount ?? 0,
+      minTrades: settings().minTrades,
       habits: found.map((f) => ({ ...f, card: decided.get(f.habit.token) ?? null })),
     };
   });
@@ -217,8 +249,9 @@ export const habitRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
   async function ownerHabit(token: string): Promise<FoundHabit & { history: HistoryResult }> {
     const account = ownerId();
     if (!account) throw new HttpError(503, "OWNER_ACCOUNT_ID is not set in .env.");
-    const history = await readHistory(account, "testnet");
-    const found = (await analyse(history, "testnet", symbolOf("testnet"))).find((f) => f.habit.token === token);
+    const network = ownNetwork();
+    const history = await readHistory(account, network);
+    const found = (await analyse(history, network, symbolOf(network), settings())).find((f) => f.habit.token === token);
     if (!found) throw new HttpError(404, "No habit for that token in the owner's history.");
     return { ...found, history };
   }

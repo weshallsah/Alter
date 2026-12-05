@@ -31,11 +31,11 @@ export interface Backoff {
 
 /**
  * Back off a card that keeps being refused for the same reason: after the n-th refusal in
- * a row it waits base × 2^n minutes, at most MAX_BACKOFF_MIN. `base` is the card's own
+ * a row it waits base × 2^n minutes, at most `maxMin` (WORKER_MAX_BACKOFF_MIN, default MAX_BACKOFF_MIN). `base` is the card's own
  * cooldown (at least 1 minute). A different reason or a decision that was not refused
  * ends the streak. `recent` is newest first.
  */
-export function refusalBackoff(recent: PastDecision[], cooldownMin: number): Backoff | null {
+export function refusalBackoff(recent: PastDecision[], cooldownMin: number, maxMin: number = MAX_BACKOFF_MIN): Backoff | null {
   const newest = recent[0];
   if (!newest) return null;
   const reason = refusalReason(newest);
@@ -46,7 +46,7 @@ export function refusalBackoff(recent: PastDecision[], cooldownMin: number): Bac
     streak++;
   }
   const base = Math.max(1, cooldownMin);
-  const waitMin = Math.min(MAX_BACKOFF_MIN, base * 2 ** streak);
+  const waitMin = Math.min(Math.max(1, maxMin), base * 2 ** streak);
   return { reason, streak, waitMin, until: new Date(newest.createdAt.getTime() + waitMin * 60_000) };
 }
 

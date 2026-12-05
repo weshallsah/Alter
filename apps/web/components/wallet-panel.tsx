@@ -307,7 +307,7 @@ export function WalletPanel({ status }: { status: Poll<Status> }) {
 
         {s && (
           <div className="space-y-1.5">
-            <SectionTitle>On Hedera testnet</SectionTitle>
+            <SectionTitle>On Hedera {s.network}</SectionTitle>
             {s.agent && (
               <Row label="Agent fee account">
                 <ExtLink href={s.agent.url}>{s.agent.accountId}</ExtLink>
@@ -329,7 +329,7 @@ export function WalletPanel({ status }: { status: Poll<Status> }) {
 
         {s?.ownerKeyInBackend && (
           <p className="text-muted-foreground border-t pt-3 text-xs">
-            Demo shortcut: owner actions on this page are signed with a testnet owner key held by the server. In a real
+            Demo shortcut: owner actions on this page are signed with a {s.network} owner key held by the server. In a real
             product the owner would sign them in their own wallet.
           </p>
         )}

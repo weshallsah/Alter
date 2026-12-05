@@ -1,10 +1,21 @@
 import { habitSentenceVariants, type PricePoint, type Trade } from "@alter/core";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
 import type { HistoryResult } from "./deps.js";
 import { clearHabitCache } from "./routes/habits.js";
 
 const TOKEN = "0.0.1183558";
+
+// The fixture's trades are all marked seeded, so these tests run in demo mode, where seeded
+// trades are kept and labelled. Outside demo mode they are dropped (config.test.ts).
+const demoBefore = process.env.ALTER_DEMO;
+beforeAll(() => {
+  process.env.ALTER_DEMO = "1";
+});
+afterAll(() => {
+  if (demoBefore === undefined) delete process.env.ALTER_DEMO;
+  else process.env.ALTER_DEMO = demoBefore;
+});
 const T0 = Date.parse("2026-12-01T10:00:00.000Z");
 const iso = (ms: number) => new Date(ms).toISOString();
 

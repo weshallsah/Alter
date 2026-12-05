@@ -201,6 +201,9 @@ describe("habitToCard", () => {
     expect(card.conditions.minMinutesSinceLastTrade).toBe(1);
     expect(card.conditions.priceChangePct).toBe(-0.01);
   });
+  it("uses a configured exposure stop", () => {
+    expect(habitToCard(clearHabitFound(), { maxExposurePct: 25 }).conditions.maxExposurePct).toBe(25);
+  });
 });
 
 describe("habitSentence", () => {

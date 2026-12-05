@@ -9,7 +9,7 @@ import { analyse, clearHabitCache } from "./routes/habits.js";
 // No network in tests: the token lookup answers SAUCE.
 vi.mock("@alter/chain", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@alter/chain")>()),
-  getToken: async (tokenId: string) => ({ tokenId, address: "0x0000000000000000000000000000000000120f46", symbol: "SAUCE", decimals: 6 }),
+  getToken: async (tokenId: string) => ({ tokenId, address: "0x0000000000000000000000000000000000120f46", symbol: "SAUCE", name: "SAUCE", decimals: 6 }),
 }));
 
 const SAUCE = "0.0.1183558";

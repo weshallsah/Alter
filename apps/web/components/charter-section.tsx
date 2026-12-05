@@ -5,6 +5,7 @@ import { ErrorNote, OkNote, SectionTitle } from "@/components/bits";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Textarea } from "@/components/ui/input";
 import { api, useAction, type Poll } from "@/lib/client";
+import { exampleToken, useConfig } from "@/lib/config";
 import type { Charter, Status } from "@/lib/types";
 
 const splitIds = (text: string) =>
@@ -22,7 +23,15 @@ interface CharterForm {
   statement: string;
 }
 
-const EMPTY: CharterForm = { allowed: "", banned: "", maxTrade: "2", dailyCap: "10", slippagePct: "1", statement: "" };
+/** With no saved Charter, the form starts from the limits the vault enforces now (read from the chain). */
+const fromVault = (w: Status["wallet"]): CharterForm => ({
+  allowed: "",
+  banned: "",
+  maxTrade: w ? String(w.perTradeLimit) : "",
+  dailyCap: w ? String(w.dailyCap) : "",
+  slippagePct: "1",
+  statement: "",
+});
 
 const toForm = (c: Charter): CharterForm => ({
   allowed: c.allowedTokens.join(", "),
@@ -36,9 +45,12 @@ const toForm = (c: Charter): CharterForm => ({
 /** The owner's limits. Saving writes them to the wallet contract and logs the Charter to HCS. */
 export function CharterSection({ status }: { status: Poll<Status> }) {
   const charter = status.data?.charter ?? null;
-  const [form, setForm] = useState<CharterForm>(EMPTY);
+  const [form, setForm] = useState<CharterForm>(() => fromVault(status.data?.wallet ?? null));
   const [loadedVersion, setLoadedVersion] = useState<number | null>(null);
   const action = useAction();
+  const config = useConfig().data;
+  const example = exampleToken(config);
+  const allowedNow = config?.tokens ?? [];
 
   // Fill the form from the saved Charter once per version, so polling never overwrites typing.
   useEffect(() => {
@@ -47,6 +59,12 @@ export function CharterSection({ status }: { status: Poll<Status> }) {
       setLoadedVersion(charter.version);
     }
   }, [charter, loadedVersion]);
+
+  // No Charter yet: once the vault has been read, start from the limits it enforces.
+  const wallet = status.data?.wallet ?? null;
+  useEffect(() => {
+    if (!charter && wallet && form.maxTrade === "" && form.dailyCap === "") setForm((f) => ({ ...f, ...fromVault(wallet), allowed: f.allowed, statement: f.statement }));
+  }, [charter, wallet, form.maxTrade, form.dailyCap]);
 
   const set = (key: keyof CharterForm) => (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value });
 
@@ -88,8 +106,15 @@ export function CharterSection({ status }: { status: Poll<Status> }) {
 
       <div className="space-y-1.5">
         <Label htmlFor="allowed">Allowed tokens</Label>
-        <Input id="allowed" placeholder="for example 0.0.1183558" value={form.allowed} onChange={set("allowed")} />
-        <p className="text-muted-foreground text-xs">Hedera token IDs, separated by commas. SAUCE on testnet is 0.0.1183558.</p>
+        <Input id="allowed" placeholder={example ? `for example ${example.tokenId}` : "0.0.x"} value={form.allowed} onChange={set("allowed")} />
+        <p className="text-muted-foreground text-xs">
+          Hedera token IDs, separated by commas.{" "}
+          {allowedNow.length > 0
+            ? `The vault allows now: ${allowedNow.map((t) => `${t.symbol} (${t.tokenId})`).join(", ")}.`
+            : config
+              ? "The vault allows no token yet."
+              : ""}
+        </p>
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="banned">Banned tokens</Label>
@@ -116,7 +141,7 @@ export function CharterSection({ status }: { status: Poll<Status> }) {
         <Label htmlFor="statement">In your own words</Label>
         <Textarea
           id="statement"
-          placeholder="Trade small amounts of SAUCE with my HBAR. Ask me before anything large."
+          placeholder={`Trade small amounts of ${example?.symbol ?? "one token"} with my HBAR. Ask me before anything large.`}
           value={form.statement}
           onChange={set("statement")}
         />

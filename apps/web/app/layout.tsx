@@ -5,7 +5,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Alter",
-  description: "Control dashboard for a personal trading agent on Hedera testnet",
+  description: "Control dashboard for a personal trading agent on Hedera",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

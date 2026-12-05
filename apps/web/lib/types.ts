@@ -50,8 +50,30 @@ export interface VaultView {
   paused: boolean;
 }
 
+/** A token the vault allows, with its details from the mirror node. */
+export interface LiveToken {
+  tokenId: string;
+  symbol: string;
+  name: string;
+  decimals: number;
+}
+
+/** GET /config: this deployment, from config and the chain. */
+export interface AppConfig {
+  network: string;
+  hashscanUrl: string;
+  mirrorUrl: string;
+  vault: { id: string | null; address: string | null };
+  demo: boolean;
+  habit: { windowsMin: number[]; minDipPct: number; minTrades: number; maxExposurePct: number };
+  warnings: string[];
+  tokens: LiveToken[];
+  tokensError: string | null;
+}
+
 export interface Status {
   network: string;
+  demo: boolean;
   enforcement: string;
   approvalPath: string;
   ownerKeyInBackend: boolean;
@@ -114,7 +136,8 @@ export interface CardRow extends CardDraft {
   /** For a history-learned card: the trades it rests on and its backtest. Null for chat-taught cards. */
   evidence: CardEvidence | null;
   /** "recorded": stored when the card was armed. "habit": rebuilt from the stored habit (no backtest). */
-  evidenceSource: "recorded" | "habit" | null;
+  /** "seeded-hidden": learned from seeded demo trades, which are shown only in demo mode. */
+  evidenceSource: "recorded" | "habit" | "seeded-hidden" | null;
 }
 
 /** Operational counts from the decisions table. Never a price, profit or loss. */
@@ -242,7 +265,7 @@ export interface FoundHabit {
 export interface HabitsResponse {
   account: string;
   network: Network;
-  /** Arming is offered only for the owner's own testnet account. */
+  /** Arming is offered only for the owner's own account, on the configured network. */
   isOwner: boolean;
   source: "live" | "sample";
   label: string | null;
@@ -250,5 +273,11 @@ export interface HabitsResponse {
   period: { from: string; to: string };
   tradeCount: number;
   seededTradeCount: number;
+  /** Demo mode: seeded and sample data are included (and labelled). Off: they are left out. */
+  demo: boolean;
+  /** Seeded demo trades left out because demo mode is off. */
+  hiddenSeededCount: number;
+  /** Supporting buys a habit needs (HABIT_MIN_TRADES). */
+  minTrades: number;
   habits: FoundHabit[];
 }

@@ -31,6 +31,8 @@ export interface HistoryResult {
   to: string;
   /** Transaction IDs made by scripts/seed-history.ts (seeded demo data). */
   seededTxIds?: string[];
+  /** Seeded trades left out because demo mode is off. */
+  hiddenSeededCount?: number;
 }
 
 /** An error with an HTTP status and a message that is safe to show the owner. */

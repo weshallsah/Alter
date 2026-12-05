@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
 import { api, fmt, timeAgo, useAction, usePoll } from "@/lib/client";
+import { useConfig } from "@/lib/config";
 import {
   durationParts,
   durationWords,
@@ -36,6 +37,15 @@ function SeededBadge() {
     <Badge variant="outline" className="border-ask/60 text-ask">
       Seeded demo data
     </Badge>
+  );
+}
+
+/** A card learned from seeded demo trades: its evidence is shown only in demo mode. */
+function SeededHiddenNote() {
+  return (
+    <p className="text-muted-foreground text-xs">
+      This card was learned from seeded demo trades. Its evidence is shown only in demo mode (ALTER_DEMO=1).
+    </p>
   );
 }
 
@@ -445,7 +455,7 @@ function HabitItem({
             )}
           </>
         ) : (
-          <p className="text-muted-foreground text-xs">View only: habits can be armed only for the owner&apos;s own testnet account.</p>
+          <p className="text-muted-foreground text-xs">View only: habits can be armed only for the owner&apos;s own account, on this app&apos;s network.</p>
         )}
         <ErrorNote>{action.error}</ErrorNote>
         <OkNote>{action.note}</OkNote>
@@ -454,6 +464,7 @@ function HabitItem({
       {liveCard && liveCard.status !== "rejected" && (
         <div className="space-y-4 rounded-md border p-3">
           {liveCard.evidence && <CardEvidenceBlock evidence={liveCard.evidence} source={liveCard.evidenceSource} />}
+          {liveCard.evidenceSource === "seeded-hidden" && <SeededHiddenNote />}
           <OperationalMetrics metrics={liveCard.metrics} />
         </div>
       )}
@@ -463,8 +474,11 @@ function HabitItem({
 
 function TryAccount({ viewing, busy, onLook, onBack }: { viewing: Target | null; busy: boolean; onLook: (t: Target) => void; onBack: () => void }) {
   const [account, setAccount] = useState("");
-  const [network, setNetwork] = useState<Network>("testnet");
+  const configNetwork = useConfig().data?.network;
+  const [network, setNetwork] = useState<Network | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Until the owner picks one, the network is the one this app is configured for.
+  const shownNetwork: Network = network ?? (configNetwork === "mainnet" ? "mainnet" : "testnet");
 
   return (
     <form
@@ -476,7 +490,7 @@ function TryAccount({ viewing, busy, onLook, onBack }: { viewing: Target | null;
           return;
         }
         setError(null);
-        onLook({ account: account.trim(), network });
+        onLook({ account: account.trim(), network: shownNetwork });
       }}
     >
       <SectionTitle>Try any account ID</SectionTitle>
@@ -496,7 +510,7 @@ function TryAccount({ viewing, busy, onLook, onBack }: { viewing: Target | null;
           <select
             id="tryNetwork"
             className="border-input h-9 rounded-md border bg-transparent px-2 text-sm"
-            value={network}
+            value={shownNetwork}
             onChange={(e) => setNetwork(e.target.value as Network)}
           >
             <option value="testnet">testnet</option>
@@ -515,7 +529,7 @@ function TryAccount({ viewing, busy, onLook, onBack }: { viewing: Target | null;
         )}
       </div>
       <ErrorNote>{error}</ErrorNote>
-      <p className="text-muted-foreground text-xs">Read only. Nothing is signed or sent, on testnet or mainnet.</p>
+      <p className="text-muted-foreground text-xs">Read only. Nothing is signed or sent, on either network.</p>
     </form>
   );
 }
@@ -549,6 +563,7 @@ function OtherCards({ cards, onChanged }: { cards: CardRow[]; onChanged: () => v
               </Button>
               <div className="mt-3 space-y-3">
                 {card.evidence && <CardEvidenceBlock evidence={card.evidence} source={card.evidenceSource} />}
+                {card.evidenceSource === "seeded-hidden" && <SeededHiddenNote />}
                 <OperationalMetrics metrics={card.metrics} />
               </div>
             </li>
@@ -673,7 +688,7 @@ export function HabitsPanel() {
             <>
               {data.source === "sample" && (
                 <p role="note" className="border-ask/50 bg-ask/10 rounded-md border px-3 py-2 text-sm font-medium">
-                  Sample data, not read from the network
+                  Demo mode: sample data, not read from the network
                   {data.label && <span className="text-muted-foreground block text-xs font-normal">{data.label}</span>}
                 </p>
               )}
@@ -681,7 +696,7 @@ export function HabitsPanel() {
                 <div role="note" className="border-ask/50 bg-ask/10 space-y-1 rounded-md border px-3 py-2">
                   <SeededBadge />
                   <p className="text-xs">
-                    These are real testnet swaps made by a script to stage a history
+                    Demo mode: these are real {data.network} swaps made by a script to stage a history
                     {data.seededTradeCount > 0 ? ` (${data.seededTradeCount} of ${data.tradeCount} trades).` : "."}
                   </p>
                 </div>
@@ -693,9 +708,14 @@ export function HabitsPanel() {
                 {readAt && ` · read ${timeAgo(readAt)}`}
               </p>
               {data.note && <p className="text-muted-foreground text-xs">{data.note}</p>}
+              {data.hiddenSeededCount > 0 && (
+                <p className="text-muted-foreground text-xs">
+                  {data.hiddenSeededCount} seeded demo trade{data.hiddenSeededCount === 1 ? " is" : "s are"} left out: demo mode is off.
+                </p>
+              )}
               {data.habits.length === 0 && (
                 <p className="rounded-md border px-3 py-3 text-sm">
-                  A habit needs at least 5 buys of one token that follow a price drop.
+                  A habit needs at least {data.minTrades} buys of one token that follow a price drop.
                   <span className="text-muted-foreground block text-xs">
                     This history has none, and nothing is made up when there is none. Try another account below.
                   </span>

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label, Textarea } from "@/components/ui/input";
 import { api, useAction, type Poll } from "@/lib/client";
+import { exampleToken, useConfig } from "@/lib/config";
 import type { CardDraft, CompileResult, Status } from "@/lib/types";
 
 const pct = (n: number) => `${n > 0 ? "+" : ""}${n}%`;
@@ -40,6 +41,8 @@ export function TeachPanel({ status, onSaved }: { status: Poll<Status>; onSaved?
   const [result, setResult] = useState<CompileResult | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const action = useAction();
+  const config = useConfig();
+  const token = exampleToken(config.data);
 
   const compile = () =>
     action.run(async () => {
@@ -72,7 +75,11 @@ export function TeachPanel({ status, onSaved }: { status: Poll<Status>; onSaved?
           <Label htmlFor="cardText">The rule, in your words</Label>
           <Textarea
             id="cardText"
-            placeholder="When SAUCE falls 1% within 5 minutes, buy 1 HBAR of it. Wait 10 minutes between trades."
+            placeholder={
+              token
+                ? `When ${token.symbol} falls 1% within 5 minutes, buy 1 HBAR of it. Wait 10 minutes between trades.`
+                : "When <token> falls 1% within 5 minutes, buy 1 HBAR of it. Wait 10 minutes between trades."
+            }
             value={text}
             onChange={(e) => {
               setText(e.target.value);
@@ -85,6 +92,10 @@ export function TeachPanel({ status, onSaved }: { status: Poll<Status>; onSaved?
           {action.busy && !result ? "Reading…" : "Build the card"}
         </Button>
         {!llmConfigured && <p className="text-muted-foreground text-xs">Building a card from text needs LLM_API_KEY in .env.</p>}
+        {config.data && config.data.tokens.length === 0 && !config.data.tokensError && (
+          <p className="text-muted-foreground text-xs">The vault allows no token yet. Add one to the Charter first.</p>
+        )}
+        <ErrorNote>{config.data?.tokensError}</ErrorNote>
 
         {result?.status === "questions" && (
           <div role="status" className="border-ask/40 bg-ask/10 space-y-1 rounded-md border px-3 py-2 text-sm">

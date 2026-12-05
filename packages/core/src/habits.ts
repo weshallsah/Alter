@@ -273,14 +273,14 @@ export const DEFAULT_HABIT_MAX_EXPOSURE_PCT = 50;
  * it; the wait is half the median gap, in whole minutes, at least 1; the card
  * stops at DEFAULT_HABIT_MAX_EXPOSURE_PCT of the wallet.
  */
-export function habitToCard(habit: Habit): CardInput {
+export function habitToCard(habit: Habit, opts: { maxExposurePct?: number } = {}): CardInput {
   return CardInputSchema.parse({
     sourceText: habitSentence(habit),
     conditions: {
       priceChangePct: Math.min(round(0.8 * habit.medianDipPct, 2), -0.01),
       windowMin: habit.windowMin,
       minMinutesSinceLastTrade: Math.max(1, Math.floor(habit.medianGapMin / 2)),
-      maxExposurePct: DEFAULT_HABIT_MAX_EXPOSURE_PCT,
+      maxExposurePct: opts.maxExposurePct ?? DEFAULT_HABIT_MAX_EXPOSURE_PCT,
     },
     action: { tokenOut: habit.token, sizeAmount: habit.medianSize },
   });

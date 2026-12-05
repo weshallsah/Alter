@@ -6,6 +6,7 @@ import { HabitsPanel } from "@/components/habits-panel";
 import { TeachPanel } from "@/components/teach-panel";
 import { WalletPanel } from "@/components/wallet-panel";
 import { usePoll } from "@/lib/client";
+import { useConfig } from "@/lib/config";
 import type { Status } from "@/lib/types";
 
 function AgentLine({ status }: { status: Status }) {
@@ -36,6 +37,7 @@ const STEPS = [
 /** The whole dashboard: Habits (and Teach, the second way to make a card), Activity and Wallet. Status is polled every 3 seconds; the history read behind Habits is not. */
 export function Dashboard() {
   const status = usePoll<Status>("/status");
+  const config = useConfig();
 
   return (
     <div className="space-y-4">
@@ -63,6 +65,15 @@ export function Dashboard() {
         </ol>
       </div>
 
+      {config.data?.demo && (
+        <p role="note" className="border-ask/50 bg-ask/10 rounded-md border px-3 py-2 text-sm">
+          <span className="font-medium">Demo mode is on.</span> Seeded demo trades and the saved sample history may appear, and each is
+          labelled. Turn ALTER_DEMO off to see live data only.
+        </p>
+      )}
+      {config.data?.warnings.map((w) => (
+        <ErrorNote key={w}>{w}</ErrorNote>
+      ))}
       <ErrorNote>{status.error}</ErrorNote>
       <ErrorNote>{status.data?.chainError}</ErrorNote>
 

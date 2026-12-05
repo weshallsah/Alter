@@ -182,7 +182,7 @@ async function runCard(
     .where(and(eq(intents.cardId, card.id), eq(decisions.event, "evaluated")))
     .orderBy(desc(decisions.id))
     .limit(12);
-  if (backingOff(refusalBackoff(recent, card.conditions.minMinutesSinceLastTrade), now)) return;
+  if (backingOff(refusalBackoff(recent, card.conditions.minMinutesSinceLastTrade, deps.config.maxBackoffMin), now)) return;
 
   const windowStart = new Date(now.getTime() - card.conditions.windowMin * 60_000);
   const history = await db

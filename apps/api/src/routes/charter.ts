@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { getToken } from "@alter/chain";
+import { getToken, networkName } from "@alter/chain";
 import { CharterInputSchema, charterHashInput } from "@alter/core";
 import { schema } from "@alter/db";
 import { desc } from "drizzle-orm";
@@ -7,6 +7,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { HttpError, requireDb, type AppDeps } from "../deps.js";
 import type { SyncStep } from "../owner.js";
 import { clearStatusCache } from "./status.js";
+import { clearTokenCache } from "../tokens.js";
 
 const { charters } = schema;
 
@@ -40,7 +41,7 @@ export const charterRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     }
     for (const tokenId of [...input.allowedTokens, ...input.bannedTokens]) {
       await getToken(tokenId).catch(() => {
-        throw new HttpError(400, `Token ${tokenId} was not found on Hedera testnet.`);
+        throw new HttpError(400, `Token ${tokenId} was not found on Hedera ${networkName()}.`);
       });
     }
 
@@ -51,6 +52,7 @@ export const charterRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     let onChain: SyncStep[];
     try {
       onChain = await owner.syncCharter(input);
+      clearTokenCache();
     } catch (err) {
       clearStatusCache();
       throw new HttpError(
