@@ -20,6 +20,7 @@ export function PlaceState({
   hint,
   action,
   illustration,
+  lead,
 }: {
   art?: ArtName;
   artWidth?: number;
@@ -27,10 +28,13 @@ export function PlaceState({
   hint?: string;
   action?: ReactNode;
   illustration?: IllustrationName;
+  /** A line above the title, such as whose account this is. */
+  lead?: ReactNode;
 }) {
   return (
     <div className="tile flex flex-col items-center px-6 py-12 text-center">
       {illustration ? <Illustration name={illustration} size={160} className="mb-6" /> : null}
+      {lead ? <div className="mb-4">{lead}</div> : null}
       <p className="max-w-[440px] font-serif text-[26px] leading-[1.2] tracking-[-0.01em] text-balance text-ink">{title}</p>
       {hint ? <p className="mt-3 max-w-[380px] text-[15px] leading-[1.4] tracking-[-0.01em] text-balance text-sub">{hint}</p> : null}
       {action ? <div className="mt-7">{action}</div> : null}

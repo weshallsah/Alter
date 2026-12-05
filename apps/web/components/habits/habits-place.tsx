@@ -4,6 +4,7 @@ import Link from "next/link";
 import { AnimatePresence, motion, useReducedMotion, type Variants } from "motion/react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AccountChip } from "@/components/account-chip";
 import { ArmTray, type PendingArm } from "@/components/arm/arm-tray";
 import { armRequest } from "@/components/arm/model";
 import { TokenMark } from "@/components/dashboard/rows";
@@ -12,9 +13,11 @@ import { Illustration } from "@/components/illustration";
 import { CardsTile } from "@/components/dashboard/your-cards";
 import { PlaceState } from "@/components/place";
 import { useToast } from "@/components/toast";
+import { Loading, Skeleton } from "@/components/ui/skeleton";
+import { cx } from "@/lib/cx";
 import { api } from "@/lib/client";
 import { exitFast, spring } from "@/lib/motion";
-import { habitsHeading, isAccountId, SAMPLE_ACCOUNT } from "@/lib/habits";
+import { isAccountId, SAMPLE_ACCOUNT } from "@/lib/habits";
 import type { CardRow, FoundHabit, Network } from "@/lib/types";
 import { useWallet } from "@/lib/wallet";
 import { AccountBar } from "./account-bar";
@@ -22,7 +25,7 @@ import { Disclosure } from "./bits";
 import { EditTray } from "./edit-tray";
 import { HabitCard, type CardState } from "./habit-card";
 import { HabitDetail } from "./habit-detail";
-import { editedDraft, isEdited, runReplay, type HabitEditValues } from "./model";
+import { editedDraft, isEdited, runReplay, shortDate, type HabitEditValues } from "./model";
 import { ReadingStages } from "./reading";
 import { CardMetricsSlot, TeachCardSlot } from "./slots";
 import { useHabitReading, type Target } from "./use-habits";
@@ -155,16 +158,20 @@ export function HabitsPlace() {
 
   const summary =
     data && target && habits.length > 0 ? (
-      <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-1 text-[14px] leading-[1.4] text-sub" data-testid="read-summary">
-        <span>
-          <span className="text-ink tabular-nums">{data.account}</span> on {networkName(data.network)}: {data.tradeCount} swap{data.tradeCount === 1 ? "" : "s"}
-          {data.seededTradeCount > 0 ? `, ${data.seededTradeCount === data.tradeCount ? "all" : data.seededTradeCount} made by Alter's seed script` : ""}.
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2" data-testid="read-summary">
+        <AccountChip id={data.account} />
+        <span className="text-[14px] leading-5 text-sub tabular-nums">
+          {data.tradeCount} trade{data.tradeCount === 1 ? "" : "s"} · since {shortDate(data.period.from)}
+          {data.seededTradeCount > 0 ? ` · ${data.seededTradeCount === data.tradeCount ? "all" : data.seededTradeCount} seeded by Alter` : ""}
         </span>
-        <button type="button" className="more rounded" onClick={() => onRead(target, true)}>
+        <NetworkChip network={data.network} />
+        <button type="button" className="more ml-auto rounded text-[14px]" onClick={() => onRead(target, true)}>
           Read again <span aria-hidden="true">›</span>
         </button>
-      </p>
+      </div>
     ) : null;
+  const readingMine = Boolean(target && target.account === mine);
+  const whose = (t: Target) => (t.account === mine ? "your" : `${t.account}'s`);
 
   return (
     <div data-wide className="flex flex-col gap-4">
@@ -198,28 +205,56 @@ export function HabitsPlace() {
         ) : null}
 
         {reading.phase === "reading" || reading.phase === "error" ? (
-          <motion.div key="reading" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: exitFast }}>
-            <Tile label="Reading history" className="lg:w-2/3">
-              <div className="flex items-start gap-6">
-                <div className="min-w-0 flex-1">
-                  <TileHead title="Reading history" />
-                  <div className="mt-4">
-                    <ReadingStages stages={reading.stages} />
-                  </div>
-                </div>
-                <Illustration name={reading.phase === "error" ? "error" : "habits-read"} size={96} className="hidden sm:block" />
+          <motion.div key="reading" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: exitFast }} className="flex flex-col gap-4">
+            <Tile label="Reading history" className="relative lg:w-2/3" data-testid="reading">
+              <Illustration name={reading.phase === "error" ? "error" : "habits-read"} size={96} className="absolute top-5 right-5 md:top-6 md:right-7" />
+              <div className="flex flex-wrap items-center gap-2 pr-24">
+                <AccountChip id={reading.target.account} size="md" />
+                <NetworkChip network={reading.target.network} />
+              </div>
+              <h2 className="serif-title mt-5 pr-24 text-ink">
+                {reading.phase === "error"
+                  ? `Couldn't read ${whose(reading.target)} trades`
+                  : readingMine
+                    ? "Reading your SaucerSwap trades"
+                    : `Reading ${reading.target.account}'s trades`}
+              </h2>
+              <div className="mt-5">
+                <ReadingStages stages={reading.stages} mine={readingMine} />
               </div>
               {reading.phase === "error" ? (
-                <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
-                  <p role="alert" className="text-[15px] leading-[1.4] text-refuse">
+                <div className="mt-4">
+                  <p role="alert" className="text-[15px] leading-[1.4] text-sub">
                     {reading.error}
                   </p>
-                  <button type="button" className="pill pill-primary h-12" onClick={() => onRead(reading.target, true)}>
-                    Try again
-                  </button>
+                  <div className="mt-5 flex flex-wrap gap-2">
+                    <button type="button" className="pill pill-primary h-12" onClick={() => onRead(reading.target, true)}>
+                      Try again
+                    </button>
+                    {reading.target.account !== SAMPLE_ACCOUNT ? (
+                      <button type="button" className="pill pill-secondary h-12" onClick={() => onRead({ account: SAMPLE_ACCOUNT, network: "testnet" })}>
+                        Try a sample account
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
               ) : null}
             </Tile>
+            {reading.phase === "reading" ? (
+              <Loading label="Looking for habits" className="flex flex-col gap-4 md:grid md:grid-cols-2 lg:grid-cols-3">
+                {[0, 1, 2].map((i) => (
+                  <div key={i} className={cx("tile flex flex-col gap-4", i > 0 && "hidden md:flex", i > 1 && "md:hidden lg:flex")}>
+                    <div className="flex items-center gap-3">
+                      <Skeleton width={44} height={44} radius={22} />
+                      <Skeleton width="40%" height={14} />
+                    </div>
+                    <Skeleton width="92%" height={16} />
+                    <Skeleton width="70%" height={16} />
+                    <Skeleton width="100%" height={56} radius={28} className="mt-2" />
+                  </div>
+                ))}
+              </Loading>
+            ) : null}
           </motion.div>
         ) : null}
 
@@ -228,8 +263,18 @@ export function HabitsPlace() {
             {habits.length === 0 ? (
               <PlaceState
                 illustration="habits-read"
-                title={habitsHeading(0, data.tradeCount)}
-                hint={emptyReason(data.tradeCount, data.account, data.network)}
+                lead={
+                  <span className="inline-flex flex-wrap items-center justify-center gap-2">
+                    <AccountChip id={data.account} />
+                    <NetworkChip network={data.network} />
+                  </span>
+                }
+                title={
+                  data.tradeCount === 0
+                    ? `No SaucerSwap trades found for ${data.account === mine ? "you" : data.account} yet.`
+                    : `No habit in ${data.account === mine ? "your" : "these"} ${data.tradeCount} trade${data.tradeCount === 1 ? "" : "s"} yet.`
+                }
+                hint={emptyReason(data.tradeCount, data.account === mine)}
                 action={
                   <div className="flex flex-wrap justify-center gap-2">
                     {data.account !== SAMPLE_ACCOUNT ? (
@@ -247,6 +292,7 @@ export function HabitsPlace() {
               <HabitDetail
                 key={opened.evidenceHash}
                 found={opened}
+                account={data.account}
                 draft={editedDraft(opened.draft, edits[keyOf(opened)] ?? null)}
                 replay={openedReplay}
                 prices={prices[opened.evidenceHash]}
@@ -269,6 +315,8 @@ export function HabitsPlace() {
                         network,
                       })}
                       tokenSymbol={opened.tokenSymbol}
+                      label="Arm this card"
+                      pastel
                       armed={stateOf(opened) === "armed"}
                       disabledReason={network === "mainnet" ? "Alter trades on testnet, so mainnet habits are read-only." : null}
                       pending={pendings[armKey(opened)] ?? null}
@@ -286,29 +334,34 @@ export function HabitsPlace() {
                         loadCards();
                       }}
                     />
-                    <div className="flex gap-2">
-                      {stateOf(opened) === null ? (
-                        <EditTray
-                          current={editedDraft(opened.draft, edits[keyOf(opened)] ?? null)}
-                          original={opened.draft}
-                          tokenSymbol={opened.tokenSymbol}
-                          windowMin={opened.draft.conditions.windowMin}
-                          onSave={(e) =>
-                            setEdits((all) => {
-                              const next = { ...all };
-                              if (e) next[keyOf(opened)] = e;
-                              else delete next[keyOf(opened)];
-                              return next;
-                            })
-                          }
-                        />
-                      ) : null}
-                      {own || stateOf(opened) === null ? (
-                        <button type="button" className="pill pill-secondary flex-1" onClick={() => void reject(opened)}>
-                          Reject
-                        </button>
-                      ) : null}
-                    </div>
+                    {stateOf(opened) === null ? (
+                      <EditTray
+                        current={editedDraft(opened.draft, edits[keyOf(opened)] ?? null)}
+                        original={opened.draft}
+                        tokenSymbol={opened.tokenSymbol}
+                        windowMin={opened.draft.conditions.windowMin}
+                        label="Change numbers"
+                        surfaceClassName="bg-white/70 group-hover:bg-white"
+                        className="pill w-full text-on-pastel"
+                        onSave={(e) =>
+                          setEdits((all) => {
+                            const next = { ...all };
+                            if (e) next[keyOf(opened)] = e;
+                            else delete next[keyOf(opened)];
+                            return next;
+                          })
+                        }
+                      />
+                    ) : null}
+                    {own || stateOf(opened) === null ? (
+                      <button
+                        type="button"
+                        className="mx-auto mt-1 h-10 rounded-full px-4 text-[14px] text-on-pastel/70 underline-offset-4 hover:text-on-pastel hover:underline"
+                        onClick={() => void reject(opened)}
+                      >
+                        Not my habit, reject it
+                      </button>
+                    ) : null}
                   </>
                 }
               />
@@ -394,9 +447,12 @@ function sameConditions(a: CardRow["conditions"], b: CardRow["conditions"]): boo
   return a.priceChangePct === b.priceChangePct && a.windowMin === b.windowMin && a.minMinutesSinceLastTrade === b.minMinutesSinceLastTrade && a.maxExposurePct === b.maxExposurePct;
 }
 
-const networkName = (n: Network) => (n === "mainnet" ? "Mainnet" : "Testnet");
+/** "on testnet": a small grey chip, so the network stays out of the sentences. */
+function NetworkChip({ network }: { network: Network }) {
+  return <span className="inline-flex h-6 flex-none items-center rounded-full bg-bg px-2.5 text-[12px] leading-none text-sub">on {network}</span>;
+}
 
-function emptyReason(tradeCount: number, account: string, network: Network): string {
-  if (tradeCount === 0) return `${account} made no direct SaucerSwap swaps on ${networkName(network)} in the last year.`;
-  return "No token was bought at least 5 times after a drop of 0.2% or more, so there is no habit to make a card from.";
+function emptyReason(tradeCount: number, mine: boolean): string {
+  if (tradeCount === 0) return `${mine ? "You made" : "This account made"} no direct SaucerSwap swaps in the last year. A sample account shows what Alter finds.`;
+  return "Alter looks for a token bought at least 5 times after a drop of 0.2% or more. None was, so there is no card to make yet.";
 }

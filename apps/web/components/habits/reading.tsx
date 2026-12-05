@@ -4,8 +4,8 @@ import { AnimatePresence, motion } from "motion/react";
 import { cx } from "@/lib/cx";
 import type { Stage } from "./use-habits";
 
-/** The three real steps of Learn, each ticked off with what it found. */
-export function ReadingStages({ stages }: { stages: Stage[] }) {
+/** The three real steps of Learn, in plain words, each ticked off with what it found. */
+export function ReadingStages({ stages, mine }: { stages: Stage[]; mine: boolean }) {
   return (
     <ol role="status" aria-live="polite" aria-label="Reading history" className="flex flex-col">
       {stages.map((s) => (
@@ -13,7 +13,7 @@ export function ReadingStages({ stages }: { stages: Stage[] }) {
           <StageMark state={s.state} />
           <div className="min-w-0 flex-1">
             <p className={cx("text-[16px] leading-[1.4] tracking-[-0.01em] transition-colors duration-200", s.state === "waiting" ? "text-sub" : "text-ink")}>
-              {s.label}
+              {s.key === "history" ? (mine ? "Finding your swaps" : "Finding their swaps") : s.label}
             </p>
             <p className="min-h-[18px] text-[13px] leading-[18px] text-sub">
               <AnimatePresence initial={false} mode="popLayout">
@@ -36,7 +36,13 @@ function StageMark({ state }: { state: Stage["state"] }) {
     <span aria-label={state} className="relative mt-[3px] flex size-[18px] flex-none items-center justify-center">
       <AnimatePresence initial={false} mode="popLayout">
         {state === "active" ? (
-          <motion.span key="spin" className="absolute inset-[1px] animate-spin rounded-full border-2 border-line border-t-ink motion-reduce:animate-none" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} />
+          <motion.span
+            key="spin"
+            className="absolute inset-[1px] animate-spin rounded-full border-2 border-line border-t-ink motion-reduce:animate-none"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+          />
         ) : state === "done" ? (
           <motion.svg
             key="done"
@@ -53,7 +59,17 @@ function StageMark({ state }: { state: Stage["state"] }) {
             <motion.path d="M5 12.5l4.5 4.5L19 7.5" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.3, ease: [0.19, 1, 0.22, 1] }} />
           </motion.svg>
         ) : state === "error" ? (
-          <motion.svg key="err" viewBox="0 0 24 24" className="absolute inset-0 text-refuse" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+          <motion.svg
+            key="err"
+            viewBox="0 0 24 24"
+            className="absolute inset-0 text-refuse"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+          >
             <path d="M7 7l10 10M17 7L7 17" />
           </motion.svg>
         ) : (

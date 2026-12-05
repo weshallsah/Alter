@@ -12,6 +12,8 @@ export function createState(o = {}) {
     noPrices: o.noPrices ?? false,
     emptyHabits: o.emptyHabits ?? false,
     chatReady: o.chatReady ?? true,
+    habitsDelay: o.habitsDelay ?? 0,
+    habitsError: o.habitsError ?? false,
     wallet: { ...F.wallet(), ...(o.wallet ?? {}) },
     approvals: o.approvals ?? [F.approval("a1", 6)],
     decisions: o.decisions ?? F.decisions(),
@@ -109,6 +111,8 @@ export async function mock(page, state, base) {
     if (p.startsWith("/network")) return json(F.network(url.searchParams.get("range") ?? "1h"));
     if (p === "/habits" && m === "GET") {
       const acc = url.searchParams.get("account");
+      if (state.habitsDelay) await sleep(state.habitsDelay);
+      if (state.habitsError) return json({ error: "SaucerSwap's history did not answer in time. Try again in a moment." }, 502);
       return json(state.emptyHabits ? F.habitsEmpty(acc) : F.habits(acc));
     }
     if (p === "/chat" && m === "GET") return json({ ready: state.chatReady });
