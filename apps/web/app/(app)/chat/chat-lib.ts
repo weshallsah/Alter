@@ -22,8 +22,7 @@ export interface Command {
 }
 
 export type Block =
-  | { type: "card"; id: string; result: CompiledCard; armed?: { cardId: string; txIds: string[] } }
-  | { type: "command"; id: string; command: Command; done?: { txIds: string[] } };
+  { type: "card"; id: string; result: CompiledCard; armed?: { cardId: string; txIds: string[] } } | { type: "command"; id: string; command: Command; done?: { txIds: string[] } };
 
 export interface ChatMessage {
   id: string;
@@ -85,7 +84,15 @@ export function toWire(messages: ChatMessage[]): { role: "user" | "assistant"; c
         ? `(Showed a draft card: ${b.result.sentence}${b.armed ? " The owner armed it." : " Not armed yet."})`
         : `(Prepared for the owner to review: ${b.command.summary}.${b.done ? " The owner signed it." : " Not signed yet."})`,
     );
-    const content = [m.text.replace(REF, "").replace(/[ \t]+([.,;:])/g, "$1").trim(), ...notes].filter(Boolean).join("\n\n");
+    const content = [
+      m.text
+        .replace(REF, "")
+        .replace(/[ \t]+([.,;:])/g, "$1")
+        .trim(),
+      ...notes,
+    ]
+      .filter(Boolean)
+      .join("\n\n");
     if (content) out.push({ role: "assistant", content: content.slice(0, 8000) });
   }
   return out;
@@ -147,6 +154,35 @@ export function parseRich(text: string, streaming = false): Para[] {
 
 /** The refs an answer cites, in order, once each. */
 export const citedRefs = (text: string) => [...new Set([...text.matchAll(REF)].map((m) => m[1]!))];
+
+/** How a citation reads inside the sentence: a plain lead-in and the words that link ("on " + "4 Dec at 14:02"). */
+export function refPhrase(s: Source, lead = true): { lead: string; link: string } {
+  const on = (w: string) => (lead ? `${w} ` : "");
+  switch (s.kind) {
+    case "decision": {
+      const when = s.label.split(" · ").slice(1).join(" · ") || s.label;
+      const m = /^(\d{1,2} \w+) (\d{1,2}:\d{2})$/.exec(when);
+      return { lead: on("on"), link: m ? `${m[1]} at ${m[2]}` : when };
+    }
+    case "charter":
+      return { lead: on("in"), link: "your Charter" };
+    case "vault":
+      return { lead: on("in"), link: "your vault" };
+    case "card":
+      return { lead: on("on"), link: `your ${s.label}` };
+    case "replay":
+      return { lead: on("in"), link: `the ${s.label}` };
+  }
+}
+
+/** The quiet line under an answer: "From decision #41 · Charter v3". */
+export function sourceLine(text: string, sources: Record<string, Source>): string | null {
+  const names = citedRefs(text)
+    .map((r) => sources[r])
+    .filter((s): s is Source => Boolean(s))
+    .map((s) => (s.kind === "decision" ? `decision #${s.id}` : s.kind === "vault" ? "your vault" : s.label));
+  return names.length ? `From ${names.join(" · ")}` : null;
+}
 
 /** Three first prompts, drawn from the owner's real cards; with none, from teaching one. */
 export function starterPrompts(cards: Pick<CardRow, "status" | "tokenSymbol">[]): string[] {

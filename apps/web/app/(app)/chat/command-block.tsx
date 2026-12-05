@@ -5,7 +5,10 @@ import { useEffect, useRef, useState } from "react";
 import { useToast } from "@/components/toast";
 import { TextMorph, Tray, TrayTrigger, useTray, type TrayStep } from "@/components/tray";
 import { summarize, TxError, TxReview, TxSending, TxSuccess, TxWaiting, useTxMachine, type TxPhase } from "@/components/tx";
+import { Illustration, type IllustrationName } from "@/components/illustration";
 import { api } from "@/lib/client";
+import { usdOf } from "@/lib/money";
+import { useUsdRate } from "@/lib/usd";
 import { hashscanTx, useWallet } from "@/lib/wallet";
 import type { Command } from "./chat-lib";
 
@@ -26,27 +29,47 @@ const DONE_WORDS: Record<string, string> = {
   arm_card: "The card is armed.",
 };
 
-/** A change Alter prepared: one row in the answer, a review tray with the exact values, then your wallet signs. */
+const ART: Record<string, IllustrationName> = {
+  deposit: "deposit",
+  withdraw: "withdraw",
+  set_limits: "charter",
+  allow_token: "charter",
+  disallow_token: "charter",
+  pause_agent: "revoke-key",
+  resume_agent: "revoke-key",
+  pause_card: "card-armed",
+  arm_card: "card-armed",
+};
+
+/** A change Alter prepared, as a tile: what it does, what it costs and how many signatures, then a review your wallet signs. */
 export function CommandBlock({ command, done, onDone }: { command: Command; done?: { txIds: string[] }; onDone: (txIds: string[]) => void }) {
+  const rate = useUsdRate();
   const n = command.calls.length;
-  const note = n ? (n === 1 ? "Your wallet signs one call" : `Your wallet signs ${n} calls`) : "No signature needed";
+  const sum = summarize(command.calls);
+  const hbar = sum.spend?.hbar ?? sum.get?.hbar ?? null;
+  const usd = hbar !== null ? usdOf(hbar, rate) : null;
+  const signs = n ? (n === 1 ? "your wallet signs once" : `your wallet signs ${n} times`) : "nothing to sign";
+  const line = [usd, usd ? signs : signs.charAt(0).toUpperCase() + signs.slice(1)].filter(Boolean).join(" · ");
   return (
-    <div className="flex flex-col gap-4 rounded-[24px] bg-bg p-5 sm:flex-row sm:items-center md:p-6">
-      <div className="min-w-0 flex-1">
-        <p className="text-[16px] leading-5 font-medium tracking-[-0.01em] text-ink">{command.summary}</p>
-        <p className="mt-1 text-[13px] leading-[18px] text-sub">
-          {done ? (
-            done.txIds.length ? (
-              <a href={hashscanTx(done.txIds.at(-1)!)} target="_blank" rel="noreferrer" className="more">
-                Signed · View <span aria-hidden="true">›</span>
-              </a>
+    <div className="tile flex flex-col gap-4 sm:flex-row sm:items-center">
+      <div className="flex min-w-0 flex-1 items-center gap-4">
+        <Illustration name={ART[command.kind] ?? "ask"} size={56} className="flex-none" />
+        <div className="min-w-0">
+          <p className="text-[17px] leading-6 font-medium tracking-[-0.01em] text-ink">{command.summary}</p>
+          <p className="mt-0.5 text-[14px] leading-5 text-sub tabular-nums">
+            {done ? (
+              done.txIds.length ? (
+                <a href={hashscanTx(done.txIds.at(-1)!)} target="_blank" rel="noreferrer" className="more">
+                  Signed · View <span aria-hidden="true">›</span>
+                </a>
+              ) : (
+                "Confirmed, nothing signed"
+              )
             ) : (
-              "Confirmed, nothing signed"
-            )
-          ) : (
-            note
-          )}
-        </p>
+              line
+            )}
+          </p>
+        </div>
       </div>
       <CommandTray command={command} done={done} onDone={onDone} />
     </div>
@@ -152,9 +175,9 @@ function CommandTray({ command, done, onDone }: { command: Command; done?: { txI
     <>
       <TrayTrigger
         tray={tray}
-        radius={24}
-        surfaceClassName={done ? "bg-tile" : "bg-primary group-hover:bg-primary-hi"}
-        className={done ? "pill h-12 flex-none text-sub" : "pill h-12 flex-none text-on-primary"}
+        radius={999}
+        surfaceClassName={done ? "bg-tile-hi" : "bg-primary group-hover:bg-primary-hi"}
+        className={done ? "pill h-12 flex-none px-6 text-sub" : "pill h-12 flex-none px-6 text-on-primary"}
         disabled={Boolean(done)}
         aria-label={done ? `${command.summary}: done` : `Review: ${command.summary}`}
       >

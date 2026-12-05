@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { Wallet as WalletIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import { TokenMark } from "@/components/dashboard/rows";
+import { Chip } from "@/components/dashboard/tile";
 import { useToast } from "@/components/toast";
 import { TextMorph, Tray, TrayTrigger, useTray, type TrayStep } from "@/components/tray";
 import { claimFirst, TxError, TxReview, TxSending, TxSuccess, TxWaiting, useTxMachine } from "@/components/tx";
@@ -12,41 +13,62 @@ import type { CreatedCard } from "@/lib/types";
 import { hashscanTx, useWallet } from "@/lib/wallet";
 import { cardFigures, type CompiledCard } from "./chat-lib";
 
-/** The card a chat-taught rule becomes: its sentence, its numbers and what Alter assumed. */
-export function CardPreview({ result, armed, onArmed }: { result: CompiledCard; armed?: { cardId: string; txIds: string[] }; onArmed: (cardId: string, txIds: string[]) => void }) {
+/** The card a chat-taught rule becomes: a tile with its sentence, its numbers, and arm or edit. */
+export function CardPreview({
+  result,
+  armed,
+  onArmed,
+  onEdit,
+}: {
+  result: CompiledCard;
+  armed?: { cardId: string; txIds: string[] };
+  onArmed: (cardId: string, txIds: string[]) => void;
+  onEdit: () => void;
+}) {
   const figures = cardFigures(result.card);
+  // With no exposure limit the default applies, which is not worth a line; anything else Alter assumed is.
+  const notes = result.assumptions.filter((a) => !(result.card.conditions.maxExposurePct >= 100 && /exposure/i.test(a)));
   return (
-    <article className="rounded-[24px] bg-bg p-5 md:p-6" aria-label={`Draft card: ${result.sentence}`}>
+    <article className="tile" aria-label={`${armed ? "Armed" : "Draft"} card: ${result.sentence}`}>
       <div className="flex items-center gap-3">
         <TokenMark symbol={result.tokenSymbol} />
-        <div className="min-w-0 flex-1">
-          <p className="text-[16px] leading-5 font-medium text-ink">{result.tokenSymbol} card</p>
-          <p className="text-[13px] leading-[18px] text-sub">{armed ? "Armed" : "Draft, not saved"}</p>
-        </div>
+        <p className="min-w-0 flex-1 truncate text-[17px] leading-6 font-medium tracking-[-0.01em] text-ink">{result.tokenSymbol} card</p>
+        <Chip>{armed ? "Armed" : "Draft"}</Chip>
       </div>
-      <p className="mt-4 text-[20px] leading-[1.35] tracking-[-0.015em] text-pretty text-ink">{result.sentence}</p>
-      <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
+      <p className="mt-5 text-[17px] leading-[1.5] tracking-[-0.01em] text-pretty text-ink">{result.sentence}</p>
+      <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-4">
         {figures.map((f) => (
-          <div key={f.label}>
-            <dt className="text-[13px] leading-4 text-sub">{f.label}</dt>
-            <dd className="mt-1 text-[20px] leading-6 font-medium tracking-[-0.02em] text-ink tabular-nums">{f.value}</dd>
-          </div>
+          <Figure key={f.label} label={f.label} value={f.value} />
         ))}
       </dl>
-      {result.assumptions.length ? (
-        <ul className="mt-5 flex flex-col gap-1">
-          {result.assumptions.map((a) => (
-            <li key={a} className="text-[13px] leading-[1.4] text-sub">
-              {a}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-[13px] leading-[1.35] text-sub">{armed ? "Armed. The agent is watching it." : "Nothing is saved until you arm it."}</p>
-        <ArmTray result={result} armed={armed} onArmed={onArmed} />
+      {notes.length ? <p className="mt-5 text-[13px] leading-[1.45] text-sub">{notes.join(" ")}</p> : null}
+      <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:items-center">
+        <p className="flex-1 text-[13px] leading-[1.4] text-sub">{armed ? "Armed. The agent is watching it." : "Nothing is saved until you arm it."}</p>
+        <div className="flex gap-2">
+          {armed ? null : (
+            <button type="button" onClick={onEdit} className="pill pill-secondary h-12 flex-1 px-6 sm:flex-none">
+              Edit
+            </button>
+          )}
+          <ArmTray result={result} armed={armed} onArmed={onArmed} />
+        </div>
       </div>
     </article>
+  );
+}
+
+/** "Within" over "24 hours": the number in serif, its unit a thin space after in grey. */
+function Figure({ label, value }: { label: string; value: string }) {
+  const m = /^([\d.,]+)\s*(.*)$/.exec(value);
+  const [num, unit] = m ? [m[1]!, m[2]!] : [value, ""];
+  return (
+    <div className="min-w-0">
+      <dt className="text-[13px] leading-[18px] text-sub">{label}</dt>
+      <dd className="mt-1.5 flex items-baseline whitespace-nowrap text-ink">
+        <span className="money text-[22px] leading-7">{num}</span>
+        {unit ? <span className="text-[15px] leading-5 text-sub">{unit === "%" ? unit : `\u2009${unit}`}</span> : null}
+      </dd>
+    </div>
   );
 }
 
@@ -178,9 +200,9 @@ function ArmTray({ result, armed, onArmed }: { result: CompiledCard; armed?: { c
     <>
       <TrayTrigger
         tray={tray}
-        radius={24}
-        surfaceClassName={armed ? "bg-tile" : "bg-primary group-hover:bg-primary-hi"}
-        className={armed ? "pill h-12 flex-none text-sub" : "pill h-12 flex-none text-on-primary"}
+        radius={999}
+        surfaceClassName={armed ? "bg-tile-hi" : "bg-primary group-hover:bg-primary-hi"}
+        className={armed ? "pill h-12 flex-1 px-6 text-sub sm:flex-none" : "pill h-12 flex-1 px-6 text-on-primary sm:flex-none"}
         disabled={Boolean(armed)}
         aria-label={armed ? "Card armed" : "Arm card"}
       >

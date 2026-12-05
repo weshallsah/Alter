@@ -1,11 +1,10 @@
 "use client";
 
-import { ArrowRight } from "@phosphor-icons/react";
+import { NotePencil, ShieldCheck } from "@phosphor-icons/react";
 import { motion } from "motion/react";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Illustration } from "@/components/illustration";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ConnectTray } from "@/components/connect-tray";
-import { Tile, TileHead } from "@/components/dashboard/tile";
+import { Illustration } from "@/components/illustration";
 import { PlaceState } from "@/components/place";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/client";
@@ -14,15 +13,17 @@ import { spring } from "@/lib/motion";
 import type { CardRow } from "@/lib/types";
 import { useWallet } from "@/lib/wallet";
 import { starterPrompts } from "./chat-lib";
-import { Composer } from "./composer";
+import { Composer, type ComposerHandle } from "./composer";
 import { MessageView } from "./message";
 import { useChat } from "./use-chat";
 
-/** The conversation fills the screen; main's bottom padding is cancelled so the composer docks on the bottom edge. */
-const COLUMN = "flex flex-col lg:col-span-2 -mb-[calc(64px+env(safe-area-inset-bottom))] md:-mb-24";
-const CONVERSATION = "tile flex min-h-[calc(100dvh-236px)] flex-col md:min-h-[calc(100dvh-264px)]";
-const DOCK = "sticky bottom-0 z-20 bg-bg pt-3 pb-[calc(8px+env(safe-area-inset-bottom))] md:pb-4";
-const GRID = "flex flex-col gap-4 lg:grid lg:grid-cols-3 lg:items-start";
+/** The conversation sits on the page in one 760 column; a 320 side column joins it on wide screens once there is something said. */
+const GRID = "mx-auto flex w-full max-w-[1128px] justify-center gap-12";
+/** main's bottom padding is cancelled so the composer docks on the bottom edge. */
+const COLUMN = "flex w-full max-w-[760px] min-w-0 flex-col min-h-[calc(100dvh-140px)] md:min-h-[calc(100dvh-160px)] -mb-[calc(64px+env(safe-area-inset-bottom))] md:-mb-24";
+const DOCK = "sticky bottom-0 z-20 bg-bg pt-3 pb-[env(safe-area-inset-bottom)]";
+/** The column header (44) plus the conversation's top padding (24): the side column starts level with the first message. */
+const FIRST_LINE = "pt-[68px]";
 
 export function ChatPlace() {
   const wallet = useWallet();
@@ -42,6 +43,7 @@ export function ChatPlace() {
 
 function Conversation({ accountId }: { accountId: string }) {
   const chat = useChat(accountId);
+  const composer = useRef<ComposerHandle>(null);
   const [cards, setCards] = useState<Pick<CardRow, "status" | "tokenSymbol">[] | null>(null);
 
   useEffect(() => {
@@ -83,93 +85,113 @@ function Conversation({ accountId }: { accountId: string }) {
   return (
     <div data-wide className={GRID}>
       <div className={COLUMN}>
-        <section aria-label="Conversation" className={CONVERSATION}>
-          <div className={cx("flex flex-1 flex-col gap-7", empty ? "justify-center" : "justify-end")}>
-            {empty ? (
-              <Welcome noKey={noKey}>
-                {noKey ? null : (
-                  <div className="mt-8 w-full max-w-[520px] lg:hidden">
-                    <Starters prompts={prompts} onPick={send} disabled={!canAsk} />
-                  </div>
-                )}
-              </Welcome>
-            ) : (
-              chat.messages.map((m) => <MessageView key={m.id} message={m} accountId={accountId} fresh={!chat.restored.has(m.id)} onBlock={chat.updateBlock} />)
-            )}
-          </div>
+        <header className="flex h-11 items-center justify-end">
+          {!empty && !chat.streaming ? (
+            <button type="button" onClick={chat.reset} aria-label="New chat" title="New chat" className="round-btn hover:bg-tile-hi">
+              <NotePencil size={20} />
+            </button>
+          ) : null}
+        </header>
+
+        <section aria-label="Conversation" className={cx("flex flex-1 flex-col", empty ? "justify-center" : "gap-8 pt-6 pb-10")}>
+          {empty ? (
+            <Welcome noKey={noKey} prompts={noKey ? null : prompts} onPick={send} disabled={!canAsk} />
+          ) : (
+            chat.messages.map((m, i) => (
+              <MessageView
+                key={m.id}
+                message={m}
+                fresh={!chat.restored.has(m.id)}
+                // Alter's face once per reply group.
+                showAvatar={chat.messages[i - 1]?.role !== "assistant"}
+                onBlock={chat.updateBlock}
+                onEdit={(text) => composer.current?.fill(text)}
+              />
+            ))
+          )}
         </section>
+
         <div className={DOCK}>
+          {empty && !noKey ? (
+            <div className="-mx-4 mb-3 overflow-x-auto px-4 [scrollbar-width:none] md:hidden">
+              <Starters prompts={prompts} onPick={send} disabled={!canAsk} row />
+            </div>
+          ) : null}
           <Composer
+            ref={composer}
             streaming={chat.streaming}
             disabled={!canAsk}
             onSend={send}
             onStop={chat.stop}
             error={shownError}
             onRetry={chat.error && !chat.streaming ? chat.retry : undefined}
-            aside={
-              !empty && !chat.streaming ? (
-                <button type="button" onClick={chat.reset} className="more rounded px-1 text-[13px]">
-                  New chat
-                </button>
-              ) : null
+            note={
+              <>
+                <ShieldCheck size={14} aria-hidden="true" className="flex-none" />
+                <span className="md:hidden">Alter never signs. Your wallet does.</span>
+                <span className="hidden md:inline">Alter never signs. Anything that moves funds opens a review your wallet signs.</span>
+              </>
             }
           />
         </div>
       </div>
 
-      <aside className="hidden flex-col gap-4 lg:sticky lg:top-6 lg:flex" aria-label="About chat">
-        <Tile index={1} label="Try asking">
-          <TileHead title="Try asking" />
-          <div className="mt-4">
-            <Starters prompts={prompts} onPick={send} disabled={!canAsk || chat.streaming} />
+      {empty ? null : (
+        <aside className="hidden w-[320px] flex-none lg:block" aria-label="Suggestions">
+          <div className={cx("sticky top-0", FIRST_LINE)}>
+            <h2 className="text-[15px] leading-5 font-medium tracking-[-0.01em] text-ink">Try asking</h2>
+            <div className="mt-4">
+              <Starters prompts={prompts} onPick={send} disabled={!canAsk || chat.streaming} />
+            </div>
           </div>
-        </Tile>
-        <Tile index={2} label="Alter never signs">
-          <TileHead title="Alter never signs" />
-          <p className="mt-3 text-[15px] leading-[1.45] text-sub">
-            It can teach a card, answer from your own decisions, and prepare a change. Anything that moves funds or changes your vault opens a review your wallet signs.
-          </p>
-        </Tile>
-      </aside>
+        </aside>
+      )}
     </div>
   );
 }
 
-function Welcome({ noKey, children }: { noKey: boolean; children?: ReactNode }) {
+function Welcome({ noKey, prompts, onPick, disabled }: { noKey: boolean; prompts: string[] | null; onPick: (p: string) => void; disabled: boolean }) {
   return (
-    <div className="flex flex-col items-center py-6 text-center">
-      <Illustration name={noKey ? "error" : "chat"} size={160} />
-      <p className="mt-6 max-w-[440px] font-serif text-[26px] leading-[1.2] tracking-[-0.01em] text-balance text-ink">
-        {noKey ? "Chat needs a model key on this server." : "Ask Alter about your cards."}
-      </p>
-      <p className="mt-3 max-w-[400px] text-[15px] leading-[1.4] text-balance text-sub">
+    <div className="flex flex-col items-center py-8 text-center">
+      <Illustration name={noKey ? "error" : "chat"} size={160} eager />
+      <h1 className="mt-6 max-w-[440px] font-serif text-[30px] leading-9 tracking-[-0.01em] text-balance text-ink">
+        {noKey ? "Chat needs a model key on this server" : "Ask Alter about your cards"}
+      </h1>
+      <p className="mt-3 max-w-[420px] text-[15px] leading-[1.45] text-balance text-sub">
         {noKey ? "Everything else in Alter works without it." : "Teach it a card, ask why it did something, or tell it what to change."}
       </p>
-      {children}
+      {noKey ? null : (
+        <div className="mt-8 hidden max-w-[600px] md:block">
+          <Starters prompts={prompts} onPick={onPick} disabled={disabled} center />
+        </div>
+      )}
     </div>
   );
 }
 
-function Starters({ prompts, onPick, disabled }: { prompts: string[] | null; onPick: (p: string) => void; disabled: boolean }) {
+/** Suggestions as soft pills: they wrap in a column, or run in one scrolling row above the composer on a phone. */
+function Starters({ prompts, onPick, disabled, row, center }: { prompts: string[] | null; onPick: (p: string) => void; disabled: boolean; row?: boolean; center?: boolean }) {
   return (
-    <ul className="flex w-full flex-col gap-1" aria-label="Try asking">
+    <ul className={cx("flex gap-2", row ? "w-max" : "flex-wrap", center && "justify-center")} aria-label="Try asking">
       {prompts
         ? prompts.map((p, i) => (
-            <motion.li key={p} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring, delay: 0.04 * i }}>
+            <motion.li key={p} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring, delay: 0.04 * i }} className="flex">
               <button
                 type="button"
                 disabled={disabled}
                 onClick={() => onPick(p)}
-                className="group -mx-3 flex min-h-[52px] w-[calc(100%+24px)] items-center justify-between gap-4 rounded-[16px] px-3 py-2.5 text-left text-[15px] leading-[1.35] tracking-[-0.01em] text-ink transition-colors hover:bg-tile-hi disabled:opacity-60"
+                className={cx(
+                  "min-h-10 rounded-[20px] bg-bubble px-4 py-2.5 text-left text-[15px] leading-5 tracking-[-0.01em] text-ink transition-colors duration-150 hover:bg-tile-hi disabled:opacity-60",
+                  row && "whitespace-nowrap",
+                )}
               >
-                <span>{p}</span>
-                <ArrowRight size={16} weight="bold" aria-hidden="true" className="flex-none text-sub transition-transform duration-150 group-hover:translate-x-0.5" />
+                {p}
               </button>
             </motion.li>
           ))
-        : [0, 1, 2].map((i) => (
-            <li key={i} className="py-2">
-              <Skeleton height={20} radius={6} />
+        : [168, 216, 132].map((w, i) => (
+            <li key={i}>
+              <Skeleton width={w} height={40} radius={20} />
             </li>
           ))}
     </ul>
@@ -180,23 +202,14 @@ function ChatSkeleton() {
   return (
     <div data-wide className={GRID} role="status" aria-label="Loading">
       <div className={COLUMN}>
-        <div className={cx(CONVERSATION, "items-center justify-center")}>
-          <Skeleton width={44} height={44} radius="50%" />
-          <Skeleton className="mt-5" width={280} height={26} radius={8} />
+        <div className="h-11" />
+        <div className="flex flex-1 flex-col items-center justify-center">
+          <Skeleton width={160} height={160} radius={32} />
+          <Skeleton className="mt-6" width={320} height={32} radius={8} />
         </div>
         <div className={DOCK}>
           <Skeleton height={56} radius={28} />
-          <div className="h-[30px]" />
-        </div>
-      </div>
-      <div className="hidden flex-col gap-4 lg:flex">
-        <div className="tile">
-          <Skeleton width={120} height={18} radius={6} />
-          <div className="mt-5 flex flex-col gap-4">
-            {[0, 1, 2].map((i) => (
-              <Skeleton key={i} height={20} radius={6} />
-            ))}
-          </div>
+          <div className="h-9" />
         </div>
       </div>
     </div>

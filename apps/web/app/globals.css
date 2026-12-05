@@ -6,6 +6,7 @@
   --bg: #ffffff;
   --tile: #f5f5f5;
   --tile-hi: #ebebeb;
+  --bubble: #f2f2f2;
   --ink: #0a0a0a;
   --sub: #6b6b6b;
   --line: #e7e7e7;
@@ -45,6 +46,7 @@
   --bg: #0e0e10;
   --tile: #18181b;
   --tile-hi: #232327;
+  --bubble: #1f1f23;
   --ink: #f5f5f5;
   --sub: #a1a1aa;
   --line: #27272a;
@@ -70,6 +72,7 @@
   --color-bg: var(--bg);
   --color-tile: var(--tile);
   --color-tile-hi: var(--tile-hi);
+  --color-bubble: var(--bubble);
   --color-ink: var(--ink);
   --color-sub: var(--sub);
   --color-line: var(--line);

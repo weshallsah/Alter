@@ -2,13 +2,15 @@
 
 import { ArrowUp, Stop } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
-import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { cx } from "@/lib/cx";
 
 const MAX_HEIGHT = 200;
 
 export interface ComposerHandle {
   focus: () => void;
+  /** Puts text in the field to edit, cursor at the end. */
+  fill: (text: string) => void;
 }
 
 /** The message field: grows with the text, ⏎ sends, ⇧⏎ breaks the line; the send button becomes stop while Alter answers. */
@@ -22,13 +24,28 @@ export const Composer = forwardRef<
     /** The reserved line under the field: an error in plain words, with an optional action. */
     error?: string | null;
     onRetry?: () => void;
-    /** Shown at the right of the reserved line. */
-    aside?: React.ReactNode;
+    /** The quiet line shown there when nothing is wrong. */
+    note?: ReactNode;
   }
->(function Composer({ streaming, disabled, onSend, onStop, error, onRetry, aside }, ref) {
+>(function Composer({ streaming, disabled, onSend, onStop, error, onRetry, note }, ref) {
   const [text, setText] = useState("");
   const area = useRef<HTMLTextAreaElement>(null);
-  useImperativeHandle(ref, () => ({ focus: () => area.current?.focus() }), []);
+  useImperativeHandle(
+    ref,
+    () => ({
+      focus: () => area.current?.focus(),
+      fill: (t: string) => {
+        setText(t);
+        requestAnimationFrame(() => {
+          const el = area.current;
+          if (!el) return;
+          el.focus();
+          el.setSelectionRange(t.length, t.length);
+        });
+      },
+    }),
+    [],
+  );
 
   useLayoutEffect(() => {
     const el = area.current;
@@ -61,8 +78,8 @@ export const Composer = forwardRef<
           submit();
         }}
         className={cx(
-          "flex min-h-14 items-end gap-2 rounded-[28px] bg-tile py-1.5 pr-1.5 pl-6 transition-shadow duration-200",
-          "has-[textarea:focus-visible]:shadow-[inset_0_0_0_1.5px_color-mix(in_srgb,var(--ink)_35%,transparent)]",
+          "flex min-h-14 items-end gap-2 rounded-[28px] bg-bg py-2 pr-2 pl-6 shadow-[inset_0_0_0_1px_var(--line)] transition-shadow duration-200",
+          "has-[textarea:focus-visible]:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--ink)_40%,transparent)]",
           disabled && "opacity-60",
         )}
       >
@@ -76,25 +93,24 @@ export const Composer = forwardRef<
           placeholder="Message Alter"
           aria-label="Message Alter"
           enterKeyHint="send"
-          className="block min-h-[24px] flex-1 resize-none bg-transparent py-[11px] text-[16px] leading-6 tracking-[-0.01em] text-ink outline-none placeholder:text-sub disabled:cursor-not-allowed"
+          className="block min-h-[24px] flex-1 resize-none bg-transparent py-[8px] text-[16px] leading-6 tracking-[-0.01em] text-ink outline-none placeholder:text-sub disabled:cursor-not-allowed"
         />
         <SendStop streaming={streaming} canSend={canSend} onStop={onStop} />
       </form>
-      <div className="flex min-h-[30px] items-center justify-between gap-3 px-6 pt-1">
-        <p aria-live="polite" className="flex min-w-0 items-center gap-2 text-[13px] leading-[1.35] text-refuse">
-          {error ? (
-            <>
-              <span>{error}</span>
-              {onRetry ? (
-                <button type="button" onClick={onRetry} className="more flex-none rounded px-1 text-[13px]">
-                  Try again
-                </button>
-              ) : null}
-            </>
-          ) : null}
-        </p>
-        {aside ? <div className="flex-none">{aside}</div> : null}
-      </div>
+      <p aria-live="polite" className={cx("flex min-h-9 items-center justify-center gap-1.5 px-6 text-center text-[13px] leading-[1.35]", error ? "text-refuse" : "text-sub")}>
+        {error ? (
+          <>
+            <span>{error}</span>
+            {onRetry ? (
+              <button type="button" onClick={onRetry} className="more flex-none rounded px-1 text-[13px]">
+                Try again
+              </button>
+            ) : null}
+          </>
+        ) : (
+          note
+        )}
+      </p>
     </div>
   );
 });
@@ -105,6 +121,7 @@ const iconMotion = {
   exit: { opacity: 0, scale: 0.8 },
 };
 
+/** Black once there is something to send (or to stop); grey while the field is empty. */
 function SendStop({ streaming, canSend, onStop }: { streaming: boolean; canSend: boolean; onStop: () => void }) {
   const live = streaming || canSend;
   return (
@@ -114,18 +131,18 @@ function SendStop({ streaming, canSend, onStop }: { streaming: boolean; canSend:
       disabled={!live}
       aria-label={streaming ? "Stop answering" : "Send"}
       className={cx(
-        "relative flex size-11 flex-none items-center justify-center rounded-full bg-primary text-on-primary transition-[background-color,opacity,transform] duration-200 active:scale-[0.94]",
-        live ? "hover:bg-primary-hi" : "opacity-30",
+        "relative flex size-10 flex-none items-center justify-center rounded-full transition-[background-color,color,transform] duration-200 active:scale-[0.94]",
+        live ? "bg-primary text-on-primary hover:bg-primary-hi" : "bg-tile-hi text-sub",
       )}
     >
       <AnimatePresence mode="popLayout" initial={false}>
         {streaming ? (
           <motion.span key="stop" className="flex" aria-hidden="true" {...iconMotion}>
-            <Stop size={16} weight="fill" />
+            <Stop size={14} weight="fill" />
           </motion.span>
         ) : (
           <motion.span key="send" className="flex" aria-hidden="true" {...iconMotion}>
-            <ArrowUp size={20} weight="bold" />
+            <ArrowUp size={18} weight="bold" />
           </motion.span>
         )}
       </AnimatePresence>
