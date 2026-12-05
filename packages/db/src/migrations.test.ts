@@ -101,6 +101,12 @@ describe("migration 0003 on a fresh database", () => {
       i.rows[0].id,
     ]);
     await expect(db.pool.query(`UPDATE decisions SET explanation = 'x'`)).rejects.toThrow(/append-only/);
+    // Only a missing HCS sequence may be filled in, once, with every other column unchanged.
+    await expect(db.pool.query(`UPDATE decisions SET hcs_sequence = 7, explanation = 'x'`)).rejects.toThrow(/append-only/);
+    await db.pool.query(`UPDATE decisions SET hcs_sequence = 7`);
+    await expect(db.pool.query(`UPDATE decisions SET hcs_sequence = 8`)).rejects.toThrow(/append-only/);
+    await expect(db.pool.query(`UPDATE decisions SET hcs_sequence = NULL`)).rejects.toThrow(/append-only/);
+    expect((await db.pool.query(`SELECT hcs_sequence, explanation FROM decisions`)).rows).toEqual([{ hcs_sequence: "7", explanation: "e" }]);
     await expect(db.pool.query(`DELETE FROM decisions`)).rejects.toThrow(/append-only/);
     await expect(db.pool.query(`TRUNCATE decisions CASCADE`)).rejects.toThrow(/append-only/);
   });
@@ -239,6 +245,37 @@ describe("migration 0008 (hashed session ids)", () => {
     await runMigrations(db.url);
     expect(await appliedCount(db)).toBe(LATEST);
     expect((await db.pool.query(`SELECT 1 FROM sessions`)).rowCount).toBe(0);
+  });
+});
+
+describe("migration 0010 (approval schedule closed)", () => {
+  it("leaves only turned-down asks with a schedule open", async () => {
+    db = await createTestDatabase({ folder: folderBefore("0010") });
+    const c = await db.pool.query(`${card("0.0.1")} RETURNING id`);
+    const i = await db.pool.query(
+      `INSERT INTO intents (card_id, token_in, token_out, amount_in, expected_slippage_bps, hash, reason)
+       VALUES ($1, 'HBAR', '${TOKEN}', 1, 1, 'h', 'r') RETURNING id`,
+      [c.rows[0].id],
+    );
+    const add = (status: string, scheduleId: string | null) =>
+      db!.pool.query(`INSERT INTO approvals (owner_account_id, intent_id, status, schedule_id, note) VALUES ('0.0.1', $1, $2, $3, $4)`, [
+        i.rows[0].id,
+        status,
+        scheduleId,
+        `${status}-${scheduleId}`,
+      ]);
+    await add("approved", "0.0.71");
+    await add("rejected", "0.0.72");
+    await add("rejected", null);
+    await add("pending", "0.0.73");
+    await runMigrations(db.url);
+    const { rows } = await db.pool.query(`SELECT note, schedule_closed_at IS NOT NULL AS closed FROM approvals ORDER BY note`);
+    expect(rows).toEqual([
+      { note: "approved-0.0.71", closed: true },
+      { note: "pending-0.0.73", closed: false },
+      { note: "rejected-0.0.72", closed: false },
+      { note: "rejected-null", closed: true },
+    ]);
   });
 });
 

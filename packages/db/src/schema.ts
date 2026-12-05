@@ -125,8 +125,11 @@ export const decisions = pgTable("decisions", {
   intentId: uuid("intent_id")
     .notNull()
     .references(() => intents.id),
-  /** "evaluated" for the agent's own decision; "approved" / "rejected" for the owner's answer to an ask. */
-  event: text("event").$type<"evaluated" | "approved" | "rejected">().notNull().default("evaluated"),
+  /**
+   * "evaluated" for the agent's own decision; "approved" / "rejected" for the owner's answer to an ask;
+   * "settled" for the result, read later from the mirror node, of a trade stored with txStatus UNKNOWN.
+   */
+  event: text("event").$type<"evaluated" | "approved" | "rejected" | "settled">().notNull().default("evaluated"),
   verdict: verdict("verdict").notNull(),
   checks: jsonb("checks").$type<Check[]>().notNull(),
   failedCheck: text("failed_check"),
@@ -159,6 +162,8 @@ export const approvals = pgTable("approvals", {
   txStatus: text("tx_status"),
   /** Set once the worker has written the owner's answer to HCS and to `decisions`. */
   loggedAt: timestamp("logged_at", { withTimezone: true }),
+  /** Set once a turned-down ask's schedule can no longer run: deleted, expired or seen executed. */
+  scheduleClosedAt: timestamp("schedule_closed_at", { withTimezone: true }),
   createdAt: createdAt(),
   decidedAt: timestamp("decided_at", { withTimezone: true }),
 });
