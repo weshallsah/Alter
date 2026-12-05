@@ -214,6 +214,45 @@ test("8. chat: an answer with its sources, then a command, reviewed and signed",
   await expect(d.getByRole("heading", { name: "Signed" })).toBeVisible();
   await expect(art(d, "success")).toBeVisible();
   expect(state.signed_txs).toHaveLength(1);
+  await d.getByRole("button", { name: "Done" }).click();
+  await expect(dialog(page)).toHaveCount(0);
+
+  // Escape closes the popover and the focus goes back to the launcher.
+  const chat = page.getByRole("dialog", { name: "Alter" });
+  const launcher = page.getByRole("button", { name: /Chat with Alter/ });
+  await page.keyboard.press("Escape");
+  await expect(chat).toBeHidden();
+  await expect(launcher).toBeFocused();
+
+  // The conversation carries on across pages; opening puts the focus in the composer.
+  await page.getByRole("link", { name: "Habits" }).first().click();
+  await expect(page).toHaveURL(/\/habits/);
+  await launcher.click();
+  await expect(chat).toBeVisible();
+  await expect(page.getByLabel("Message Alter")).toBeFocused();
+  await expect(chat.getByText("Here is the deposit.", { exact: false })).toBeVisible();
+  await chat.getByRole("button", { name: "Close chat" }).click();
+  await expect(launcher).toBeFocused();
+  clean(errors);
+});
+
+test("10. the top bar has no Chat tab; the launcher shows when signed in", async ({ page, baseURL }) => {
+  const { errors } = await open(page, baseURL, {});
+  await page.goto("/dashboard");
+  const tabs = page.getByRole("navigation", { name: "Places" }).first();
+  await expect(tabs.getByRole("link", { name: "Dashboard" })).toBeVisible();
+  await expect(tabs.getByRole("link", { name: "Charter" })).toBeVisible();
+  await expect(tabs.getByRole("link", { name: "Chat" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Chat with Alter/ })).toBeVisible();
+  clean(errors);
+});
+
+test("11. signed out there is no chat launcher", async ({ page, baseURL }) => {
+  const { errors } = await open(page, baseURL, { signed: false });
+  await page.goto("/dashboard");
+  await expect(page.getByRole("navigation", { name: "Places" }).first().getByRole("link", { name: "Dashboard" })).toBeVisible();
+  await page.waitForTimeout(800);
+  await expect(page.getByRole("button", { name: /Chat with Alter/ })).toHaveCount(0);
   clean(errors);
 });
 
