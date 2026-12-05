@@ -1,10 +1,8 @@
 import type { ReactNode } from "react";
-import { AdvancedButton } from "@/components/advanced-button";
-import { ConnectTray } from "@/components/connect-tray";
+import { HeaderControls } from "@/components/header-controls";
 import { MapRail } from "@/components/map-rail";
 import { PausedNote } from "@/components/paused-note";
 import { PlaceTransition } from "@/components/place-transition";
-import { ThemeButton } from "@/components/theme-button";
 import { Wordmark } from "@/components/wordmark";
 
 export function Shell({ children }: { children: ReactNode }) {
@@ -12,11 +10,7 @@ export function Shell({ children }: { children: ReactNode }) {
     <div className="min-h-dvh">
       <header className="header-fade fixed inset-x-0 top-0 z-40 flex h-[66px] items-center bg-bg px-[18px] md:h-[82px] md:px-10">
         <Wordmark />
-        <div className="ml-auto flex items-center gap-3">
-          <AdvancedButton />
-          <ThemeButton />
-          <ConnectTray />
-        </div>
+        <HeaderControls />
       </header>
 
       <MapRail />

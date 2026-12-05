@@ -3,8 +3,11 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Art } from "@/components/art";
 import { Skeleton, SkeletonText } from "@/components/skeleton";
+import { Switch } from "@/components/switch";
 import { Tray, TrayTrigger, useTray, type TrayHandle, type TrayStep } from "@/components/tray";
+import { setAdvanced, useAdvanced } from "@/lib/advanced";
 import { cx } from "@/lib/cx";
+import { setDark, useDark } from "@/lib/theme";
 import { hashscanAccount, useWallet, type SignInRequest } from "@/lib/wallet";
 import { NOT_CONFIGURED } from "@/lib/wallet/config";
 
@@ -43,11 +46,21 @@ export function ConnectTray() {
         tray={tray}
         surfaceClassName={signedIn ? "bg-chip group-hover:bg-chip-hi" : "bg-accent group-hover:bg-accent-hi"}
         className={cx("btn btn-sm", signedIn ? "font-mono !text-[13px] !tracking-normal text-ink" : "text-on-accent")}
-        aria-label={signedIn ? `Signed in as ${wallet.me?.accountId}. Open wallet` : undefined}
+        aria-label={signedIn ? `Signed in as ${wallet.me?.accountId}. Open account` : undefined}
       >
-        {signedIn ? wallet.me?.accountId : "Connect wallet"}
+        {signedIn ? <ChipLabel id={wallet.me?.accountId ?? ""} /> : "Connect wallet"}
       </TrayTrigger>
       {mode === "account" ? <AccountFlow tray={tray} /> : <ConnectFlow tray={tray} />}
+    </>
+  );
+}
+
+/** The whole ID on wide screens; on a phone only its last four digits. */
+function ChipLabel({ id }: { id: string }) {
+  return (
+    <>
+      <span className="sm:hidden">…{id.slice(-4)}</span>
+      <span className="hidden sm:inline">{id}</span>
     </>
   );
 }
@@ -280,6 +293,8 @@ function SignedMessage({ request }: { request: SignInRequest | null }) {
 
 function AccountFlow({ tray }: { tray: TrayHandle }) {
   const wallet = useWallet();
+  const advanced = useAdvanced();
+  const dark = useDark();
   const [busy, setBusy] = useState(false);
   const me = wallet.me;
 
@@ -296,26 +311,35 @@ function AccountFlow({ tray }: { tray: TrayHandle }) {
   const steps: TrayStep[] = [
     {
       key: "account",
-      title: "Your wallet",
+      title: "Your account",
       content: me ? (
         <dl className="flex flex-col">
           <Row label="Account">
-            <a href={hashscanAccount(me.accountId)} target="_blank" rel="noreferrer" className="font-mono text-[14px] text-ink underline-offset-2 hover:underline">
-              {me.accountId}
-            </a>
-          </Row>
-          <Row label="EVM address" stack>
-            <span className="font-mono text-[12px] break-all text-ink md:text-[13px]">{me.evmAddress}</span>
-          </Row>
-          <Row label="Vault">
-            {me.vault ? (
-              <a href={me.vault.url} target="_blank" rel="noreferrer" className="font-mono text-[14px] text-ink underline-offset-2 hover:underline">
-                {me.vault.contractId}
+            <span className="flex items-center gap-1">
+              <a href={hashscanAccount(me.accountId)} target="_blank" rel="noreferrer" className="font-mono text-[14px] text-ink underline-offset-2 hover:underline">
+                {me.accountId}
               </a>
-            ) : (
-              <span className="text-[15px] text-sub">No vault yet</span>
-            )}
+              <CopyButton text={me.accountId} />
+            </span>
           </Row>
+          {advanced ? (
+            <Row label="EVM address" stack>
+              <span className="font-mono text-[12px] break-all text-ink md:text-[13px]">{me.evmAddress}</span>
+            </Row>
+          ) : null}
+          {advanced ? (
+            <Row label="Vault">
+              {me.vault ? (
+                <a href={me.vault.url} target="_blank" rel="noreferrer" className="font-mono text-[14px] text-ink underline-offset-2 hover:underline">
+                  {me.vault.contractId}
+                </a>
+              ) : (
+                <span className="text-[15px] text-sub">No vault yet</span>
+              )}
+            </Row>
+          ) : null}
+          <SwitchRow label="Advanced" checked={advanced} onChange={setAdvanced} />
+          <SwitchRow label="Dark mode" checked={dark} onChange={setDark} />
         </dl>
       ) : (
         <div className="h-[132px]" />
@@ -325,6 +349,65 @@ function AccountFlow({ tray }: { tray: TrayHandle }) {
   ];
 
   return <Tray tray={tray} steps={steps} step={0} />;
+}
+
+function SwitchRow({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <div className="flex min-h-[48px] items-center justify-between gap-6 border-b border-hair py-2 last:border-b-0">
+      <dt className="text-[15px] tracking-[-0.01em] text-ink">{label}</dt>
+      <dd>
+        <Switch checked={checked} onChange={onChange} label={label} />
+      </dd>
+    </div>
+  );
+}
+
+/** Copies the text; the icon turns into a check for a moment. */
+function CopyButton({ text }: { text: string }) {
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    if (!done) return;
+    const t = setTimeout(() => setDone(false), 1400);
+    return () => clearTimeout(t);
+  }, [done]);
+  return (
+    <button
+      type="button"
+      className="icon-btn !bg-transparent text-sub hover:!bg-chip hover:text-ink"
+      aria-label={done ? "Copied" : "Copy account ID"}
+      onClick={() => {
+        void navigator.clipboard?.writeText(text).then(() => setDone(true), () => {});
+      }}
+    >
+      <span className="relative block size-[15px]">
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+          className={cx("absolute inset-0 transition-[opacity,transform] duration-150 ease-out", done ? "scale-75 opacity-0" : "opacity-100")}
+        >
+          <rect x="8.5" y="8.5" width="11" height="11" rx="2.5" />
+          <path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2" />
+        </svg>
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+          className={cx("absolute inset-0 transition-[opacity,transform] duration-150 ease-out", done ? "opacity-100" : "scale-75 opacity-0")}
+        >
+          <path d="M5 12.5l4.5 4.5L19 7.5" />
+        </svg>
+      </span>
+    </button>
+  );
 }
 
 /** `stack` puts a long value under its label instead of beside it. */
