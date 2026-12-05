@@ -1,9 +1,9 @@
 import type { Address, PoolState, WalletState } from "@alter/chain";
 import { HcsMessageSchema, type HcsMessage } from "@alter/core";
-import { createTestDatabase, schema, type TestDatabase } from "@alter/db";
+import { createDb, createTestDatabase, schema, type TestDatabase } from "@alter/db";
 import type { Client } from "@hashgraph/sdk";
 import { eq } from "drizzle-orm";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { tick, type AgentDeps, type ChainOps } from "./agent.js";
 import { encodeHcsMessage } from "./hcs.js";
 
@@ -325,6 +325,38 @@ describe("worker tick with per-user vaults", () => {
     await tick(deps(ops));
     expect(calls.readWallet).toEqual([A.vault]);
     expect((await decisionsByCard()).get(pending.id)).toMatchObject({ verdict: "refuse", failedCheck: "token_allowlisted" });
+  });
+
+  it("lets only one of two concurrent workers run a tick", async () => {
+    await addVault(A);
+    await addCharter(A.owner, 2);
+    await addCard(A.owner);
+    await seedRise();
+    const { ops, calls } = fakeChain(new Map([[A.vault, wallet(A.vault)]]));
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const swap = ops.swap;
+    ops.swap = async (...args) => {
+      const out = await swap(...args);
+      await gate;
+      return out;
+    };
+    // The second worker is another process: its own pool, same database.
+    const other = createDb(db.url);
+    try {
+      const first = tick(deps(ops));
+      await vi.waitFor(() => expect(calls.swaps).toHaveLength(1));
+      const second = await tick({ ...deps(ops), db: other.db });
+      expect(second).toMatchObject({ skipped: true, vaultsRead: 0 });
+      release();
+      expect(await first).toMatchObject({ vaultsRead: 1 });
+      expect(calls.swaps).toHaveLength(1);
+      // The lock is freed after the tick, so the other worker can take over.
+      expect((await tick({ ...deps(ops), db: other.db })).skipped).toBeUndefined();
+    } finally {
+      release();
+      await other.close();
+    }
   });
 
   it("reconciles each owner's asks from the mirror node and logs them with owner and vault", async () => {

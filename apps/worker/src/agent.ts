@@ -469,8 +469,37 @@ async function logOwnerAnswers(deps: AgentDeps): Promise<void> {
   }
 }
 
-/** One pass of the agent loop: every owner with an armed card is run against its own vault and Charter. */
+/** Advisory lock key held for the length of a tick, so only one worker trades at a time. */
+export const TICK_LOCK_KEY = 0x414c5452;
+
+/**
+ * One pass of the agent loop, run by one worker at a time: a second worker (a rolling
+ * deploy, a stray replica) that finds the lock taken skips its tick.
+ */
 export async function tick(deps: AgentDeps): Promise<TickSummary> {
+  const conn = await deps.db.$client.connect();
+  let broken: Error | undefined;
+  try {
+    const { rows } = await conn.query<{ locked: boolean }>("select pg_try_advisory_lock($1) as locked", [TICK_LOCK_KEY]);
+    if (!rows[0]?.locked) {
+      deps.log("another worker is running a tick; skipped");
+      return { vaultsRead: 0, skipped: true };
+    }
+    try {
+      return await runTick(deps);
+    } finally {
+      await conn.query("select pg_advisory_unlock($1)", [TICK_LOCK_KEY]).catch((err: Error) => {
+        broken = err;
+      });
+    }
+  } finally {
+    // A connection that could not unlock is dropped, which frees the lock.
+    conn.release(broken);
+  }
+}
+
+/** Every owner with an armed card is run against its own vault and Charter. */
+async function runTick(deps: AgentDeps): Promise<TickSummary> {
   const { db } = deps;
   const now = new Date();
 
