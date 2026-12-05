@@ -26,7 +26,7 @@ export interface Charter {
   hcsSequence: number | null;
 }
 
-/** GET /wallet: the agent's smart wallet (AlterVault), read from the contract and the mirror node. */
+/** GET /wallet: the signed-in user's vault (AlterVault), read from the contract and the mirror node. */
 export interface Party {
   address: string;
   accountId: string | null;
@@ -101,7 +101,7 @@ export type CompileResult =
   | { status: "ok"; card: CardDraft; sentence: string; tokenSymbol: string; assumptions: string[] }
   | { status: "questions"; questions: string[] };
 
-export type CardStatus = "draft" | "armed" | "paused" | "rejected";
+export type CardStatus = "draft" | "armed" | "paused" | "rejected" | "pending_allow";
 
 export interface CardRow extends CardDraft {
   id: string;
@@ -284,3 +284,16 @@ export interface Me {
   vault: Vault | null;
 }
 
+/** POST /wallet/agent and /wallet/agent/revoke: the setAgent call to sign, then POST /wallet/agent/confirm. */
+export interface AgentPlan {
+  calls: Call[];
+  /** Absent for a revoke. */
+  agent?: { address: string; accountId: string | null };
+  warning?: string | null;
+}
+
+/** POST /cards (a confirmed chat-taught card): `calls` holds setTokenAllowed when the vault does not allow the token yet. */
+export interface CreatedCard {
+  card: Omit<CardRow, "metrics" | "evidence" | "evidenceSource">;
+  calls: Call[];
+}
