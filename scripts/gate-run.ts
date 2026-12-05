@@ -268,6 +268,7 @@ try {
 }
 
 if (!existsSync(logPath)) writeFileSync(logPath, "# Gate run (Phase F)\n\nWritten by `scripts/gate-run.ts`. Real Hedera testnet transactions; the price drops are staged by the market-mover account.\n");
-appendFileSync(logPath, `\n## ${new Date().toISOString()}: ${failed === 0 ? "PASS" : "FAIL"}\n\n${lines.join("\n")}\n`);
+const vault = `Vault: AlterVault ${process.env.SMART_WALLET_ID ?? "(SMART_WALLET_ID not set)"} (${process.env.SMART_WALLET_ADDRESS ?? "?"})`;
+appendFileSync(logPath, `\n## ${new Date().toISOString()}: ${failed === 0 ? "PASS" : "FAIL"}\n\n${vault}\n\n${lines.join("\n")}\n`);
 console.log(failed === 0 ? "\ngate run: PASS" : `\ngate run: FAIL (${failed})`);
 process.exit(failed === 0 ? 0 : 1);
