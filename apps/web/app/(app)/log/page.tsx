@@ -1,13 +1,6 @@
-import type { Metadata } from "next";
-import { DecisionLog } from "@/components/log/decision-log";
-import { Place } from "@/components/place";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "Log · Alter" };
-
+// The Log lives on as a panel in Activity.
 export default function LogPage() {
-  return (
-    <Place title="Log">
-      <DecisionLog />
-    </Place>
-  );
+  redirect("/activity");
 }

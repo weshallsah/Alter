@@ -1,0 +1,85 @@
+/* Activity only. Chart steps of the outcome colours, checked with the dataviz validator against the panel surface
+   (light passes all checks; dark passes CVD, normal-vision and contrast, and sits just above the band because the
+   dark surface is green, not black). Text never wears these. */
+:root {
+  --viz-allow: #2f7a4b;
+  --viz-ask: #d39a2a;
+  --viz-refuse: #b3392a;
+  --viz-line: var(--ink);
+  --viz-grid: var(--hair);
+  --viz-axis: var(--grey);
+  --viz-muted: rgba(20, 20, 20, 0.16);
+  --viz-muted-hi: rgba(20, 20, 20, 0.34);
+  --viz-track: rgba(20, 20, 20, 0.07);
+}
+
+[data-theme="dark"] {
+  --viz-allow: #54b06a;
+  --viz-ask: #ebbb55;
+  --viz-refuse: #f2735e;
+  --viz-line: var(--ink);
+  --viz-muted: rgba(241, 234, 217, 0.2);
+  --viz-muted-hi: rgba(241, 234, 217, 0.42);
+  --viz-track: rgba(241, 234, 217, 0.1);
+}
+
+.odo {
+  position: relative;
+  display: inline-flex;
+  font-variant-numeric: tabular-nums;
+}
+.odo-row {
+  display: inline-flex;
+  line-height: 1.25;
+}
+.odo-char {
+  display: inline-block;
+}
+.odo-slot {
+  position: relative;
+  display: inline-block;
+  height: 1.25em;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(transparent, #000 14%, #000 86%, transparent);
+  mask-image: linear-gradient(transparent, #000 14%, #000 86%, transparent);
+}
+.odo-strip {
+  position: absolute;
+  inset: 0 0 auto 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transition: transform 0.4s cubic-bezier(0.19, 1, 0.22, 1);
+}
+.odo-strip > span,
+.odo-ghost {
+  display: block;
+  height: 1.25em;
+}
+.odo-ghost {
+  visibility: hidden;
+}
+
+/* The live dot breathes while the agent is checking in. */
+.live-dot {
+  animation: live-breathe 2.4s ease-in-out infinite;
+}
+@keyframes live-breathe {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.log-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--hair) transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .odo-strip {
+    transition: none;
+  }
+  .live-dot {
+    animation: none;
+  }
+}

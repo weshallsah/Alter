@@ -19,8 +19,8 @@ export function Shell({ children }: { children: ReactNode }) {
 
       <MapRail />
 
-      <main className="px-5 pt-[104px] pb-[calc(112px+env(safe-area-inset-bottom))] md:pt-[128px] md:pr-10 md:pb-24 md:pl-[256px] xl:px-[256px]">
-        <div className="mx-auto w-full max-w-[640px]">
+      <main className="px-5 pt-[104px] pb-[calc(112px+env(safe-area-inset-bottom))] md:pt-[128px] md:pr-10 md:pb-24 md:pl-[256px] xl:px-[256px] xl:has-[[data-wide]]:pr-10">
+        <div className="mx-auto w-full max-w-[640px] has-[[data-wide]]:max-w-[1280px]">
           <PausedNote />
           <PlaceTransition>{children}</PlaceTransition>
         </div>

@@ -3,6 +3,7 @@ import { createDb, loadRootEnv, requireDatabaseUrl, schema } from "@alter/db";
 import { tick } from "./agent.js";
 import { readConfig } from "./config.js";
 import { parseIntervalMs, startLoop, type Loop } from "./loop.js";
+import { recordTick } from "./ticks.js";
 
 loadRootEnv();
 loadChainEnv();
@@ -24,19 +25,27 @@ if ("missing" in config) {
   // Still runs (so `docker compose up` works from a clean clone), but does nothing on Hedera.
   log(`worker idle: not configured, missing ${config.missing.join(", ")}`);
   const detail = { configured: false, missing: config.missing };
-  loop = startLoop(async () => {
-    const now = new Date();
-    await db.db
-      .insert(schema.workerStatus)
-      .values({ id: 1, lastTickAt: now, detail })
-      .onConflictDoUpdate({ target: schema.workerStatus.id, set: { lastTickAt: now, detail } });
-  }, intervalMs);
+  loop = startLoop(
+    () =>
+      recordTick(
+        db.db,
+        async () => {
+          const now = new Date();
+          await db.db
+            .insert(schema.workerStatus)
+            .values({ id: 1, lastTickAt: now, detail })
+            .onConflictDoUpdate({ target: schema.workerStatus.id, set: { lastTickAt: now, detail } });
+        },
+        { log },
+      ),
+    intervalMs,
+  );
 } else {
   const client = makeClient(config.agentId, config.agentKey);
   const deps = { db: db.db, client, config, log };
   log(`worker started: agent ${config.agentId}, topic ${config.topicId}, every ${intervalMs}ms`);
   loop = startLoop(
-    () => tick(deps),
+    () => recordTick(db.db, () => tick(deps), { log }),
     intervalMs,
     (err) => log(`tick failed: ${err instanceof Error ? err.message : String(err)}`),
   );

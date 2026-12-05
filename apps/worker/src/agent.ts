@@ -32,6 +32,7 @@ import { backingOff, refusalBackoff } from "./backoff.js";
 import type { WorkerConfig } from "./config.js";
 import { sha256, submitHcsMessage } from "./hcs.js";
 import { buildIntent, expectedSlippageBps, exposurePct, fromTinybar, minOutFor, spotOut, toTinybar } from "./intent.js";
+import type { TickSummary } from "./ticks.js";
 
 const { approvals, cards, charters, decisions, intents, pricePoints, vaults, workerStatus } = schema;
 
@@ -468,7 +469,7 @@ async function logOwnerAnswers(deps: AgentDeps): Promise<void> {
 }
 
 /** One pass of the agent loop: every owner with an armed card is run against its own vault and Charter. */
-export async function tick(deps: AgentDeps): Promise<void> {
+export async function tick(deps: AgentDeps): Promise<TickSummary> {
   const { db } = deps;
   const now = new Date();
 
@@ -545,4 +546,5 @@ export async function tick(deps: AgentDeps): Promise<void> {
     .insert(workerStatus)
     .values({ id: 1, lastTickAt: now, detail })
     .onConflictDoUpdate({ target: workerStatus.id, set: { lastTickAt: now, detail } });
+  return { vaultsRead: vaultsRun, error: lastError };
 }
