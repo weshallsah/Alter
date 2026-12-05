@@ -136,7 +136,7 @@ function LogRow({ d, now }: { d: DecisionRow; now: number }) {
       <div className="flex items-baseline gap-2">
         <span aria-hidden="true" className="size-2 flex-none translate-y-[-1px] rounded-full" style={{ background: verdictColor(shown.verdict) }} />
         <span className="min-w-0 text-[15px] leading-[1.4] tracking-[-0.01em] text-ink">{plainLine(d)}</span>
-        <time dateTime={d.createdAt} className="ml-auto flex-none pl-3 text-[12px] text-grey" title={new Date(d.createdAt).toLocaleString()}>
+        <time dateTime={d.createdAt} className="ml-auto flex-none pl-3 text-[12px] text-grey first-letter:uppercase" title={new Date(d.createdAt).toLocaleString()}>
           {agoText(now - Date.parse(d.createdAt))}
         </time>
       </div>

@@ -42,7 +42,7 @@ export function NetworkPanel({
         },
         { id: "agent", label: "Agent balance", value: data.agentBalanceHbar === null ? null : hbar(data.agentBalanceHbar), unit: "HBAR", sub: "Pays for gas" },
         { id: "hcs", label: "Messages on HCS", value: data.hcsMessages === null ? null : count(data.hcsMessages), sub: "The public log", roll: true },
-        { id: "last", label: "Last check", value: last ? String(last.value) : null, unit: last ? `${last.unit} ago` : undefined },
+        { id: "last", label: "Since last check", value: last ? String(last.value) : null, unit: last?.unit },
       ]
     : [];
 
