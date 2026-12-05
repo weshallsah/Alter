@@ -128,7 +128,7 @@ describe("migration 0004 (card evidence)", () => {
   it("is part of a fresh migrate", async () => {
     db = await createTestDatabase();
     expect(await hasEvidence(db)).toBe(true);
-    expect(await appliedCount(db)).toBe(5);
+    expect(await appliedCount(db)).toBe(6);
   });
 
   it("applies alone on a database already at 0003_owners, keeping its rows", async () => {
@@ -137,13 +137,13 @@ describe("migration 0004 (card evidence)", () => {
     expect(await hasEvidence(db)).toBe(false);
     const c = await db.pool.query(`${card("0.0.1")} RETURNING id`);
     await runMigrations(db.url);
-    expect(await appliedCount(db)).toBe(5);
+    expect(await appliedCount(db)).toBe(6);
     expect(await hasEvidence(db)).toBe(true);
     const { rows } = await db.pool.query(`SELECT id, owner_account_id, status, evidence FROM cards`);
     expect(rows).toEqual([{ id: c.rows[0].id, owner_account_id: "0.0.1", status: "armed", evidence: null }]);
     await db.pool.query(`UPDATE cards SET evidence = '{"supportingTrades":3}' WHERE id = $1`, [c.rows[0].id]);
     await runMigrations(db.url);
-    expect(await appliedCount(db)).toBe(5);
+    expect(await appliedCount(db)).toBe(6);
   });
 
   it("goes from before per-user vaults straight to the latest", async () => {
@@ -153,6 +153,40 @@ describe("migration 0004 (card evidence)", () => {
     expect(await hasEvidence(db)).toBe(true);
     const { rows } = await db.pool.query(`SELECT owner_account_id, evidence FROM cards`);
     expect(rows).toEqual([{ owner_account_id: OWNER, evidence: null }]);
+  });
+});
+
+const tickIndex = async (t: TestDatabase) =>
+  (await t.pool.query(`SELECT indexdef FROM pg_indexes WHERE tablename = 'worker_ticks' AND indexname = 'worker_ticks_at'`)).rows;
+
+describe("migration 0005 (worker ticks)", () => {
+  it("creates worker_ticks with its index on a fresh database", async () => {
+    db = await createTestDatabase();
+    expect(await appliedCount(db)).toBe(6);
+    expect(await tickIndex(db)).toHaveLength(1);
+    await db.pool.query(`INSERT INTO worker_ticks (at, duration_ms, vaults_read, decisions) VALUES (now(), 120, 2, 1)`);
+    await db.pool.query(`INSERT INTO worker_ticks (at, duration_ms, vaults_read, decisions, error) VALUES (now(), 40, 0, 0, 'mirror down')`);
+    const { rows } = await db.pool.query(`SELECT duration_ms, vaults_read, decisions, error FROM worker_ticks ORDER BY id`);
+    expect(rows).toEqual([
+      { duration_ms: 120, vaults_read: 2, decisions: 1, error: null },
+      { duration_ms: 40, vaults_read: 0, decisions: 0, error: "mirror down" },
+    ]);
+    await expect(db.pool.query(`INSERT INTO worker_ticks (at, duration_ms, vaults_read) VALUES (now(), 1, 1)`)).rejects.toThrow(/decisions/);
+  });
+
+  it("applies alone on a database already at 0004, keeping its rows", async () => {
+    db = await createTestDatabase({ folder: folderBefore("0005") });
+    expect(await appliedCount(db)).toBe(5);
+    expect(await tickIndex(db)).toHaveLength(0);
+    const c = await db.pool.query(`${card("0.0.1")} RETURNING id`);
+    await db.pool.query(`UPDATE cards SET evidence = '{"supportingTrades":3}' WHERE id = $1`, [c.rows[0].id]);
+    await runMigrations(db.url);
+    expect(await appliedCount(db)).toBe(6);
+    expect(await tickIndex(db)).toHaveLength(1);
+    const { rows } = await db.pool.query(`SELECT owner_account_id, evidence FROM cards`);
+    expect(rows).toEqual([{ owner_account_id: "0.0.1", evidence: { supportingTrades: 3 } }]);
+    await runMigrations(db.url);
+    expect(await appliedCount(db)).toBe(6);
   });
 });
 

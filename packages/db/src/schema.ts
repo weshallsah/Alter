@@ -183,6 +183,20 @@ export const workerStatus = pgTable("worker_status", {
   detail: jsonb("detail").$type<Record<string, unknown>>().notNull(),
 });
 
+/** One row per worker tick, also when it failed; the worker prunes rows older than 7 days. */
+export const workerTicks = pgTable(
+  "worker_ticks",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    at: timestamp("at", { withTimezone: true }).notNull(),
+    durationMs: integer("duration_ms").notNull(),
+    vaultsRead: integer("vaults_read").notNull(),
+    decisions: integer("decisions").notNull(),
+    error: text("error"),
+  },
+  (t) => [index("worker_ticks_at").on(t.at)],
+);
+
 /** No longer written or read (the feedback feature was cut). Kept so existing rows are not dropped. */
 export const proposals = pgTable("proposals", {
   id: uuid("id").primaryKey().defaultRandom(),
