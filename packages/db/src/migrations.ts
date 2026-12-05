@@ -10,6 +10,9 @@ export const migrationsFolder = fileURLToPath(new URL("../drizzle", import.meta.
 
 const ACCOUNT_ID = /^0\.0\.\d+$/;
 
+/** Advisory lock key held while migrating, so concurrent runs (api start, pre-deploy, compose) take turns. */
+export const MIGRATE_LOCK_KEY = 0x414c544d;
+
 export interface MigrateOptions {
   /** Owner of rows written before per-user vaults (the old OWNER_ACCOUNT_ID). Needed only when such rows exist. */
   legacyOwnerAccountId?: string;
@@ -22,11 +25,26 @@ export async function runMigrations(databaseUrl: string, opts: MigrateOptions = 
   const pool = new pg.Pool({
     connectionString: databaseUrl,
     max: 1,
+    connectionTimeoutMillis: 15_000,
     // Read by migration 0003 through current_setting('alter.owner_account_id').
     ...(owner ? { options: `-c alter.owner_account_id=${owner}` } : {}),
   });
   try {
-    await migrate(drizzle(pool, { schema }), { migrationsFolder: opts.folder ?? migrationsFolder });
+    // Drizzle's migrator takes no lock, so the lock and the migration share this one connection.
+    const conn = await pool.connect();
+    let broken: Error | undefined;
+    try {
+      await conn.query("select pg_advisory_lock($1)", [MIGRATE_LOCK_KEY]);
+      try {
+        await migrate(drizzle(conn, { schema }), { migrationsFolder: opts.folder ?? migrationsFolder });
+      } finally {
+        await conn.query("select pg_advisory_unlock($1)", [MIGRATE_LOCK_KEY]).catch((err: Error) => {
+          broken = err;
+        });
+      }
+    } finally {
+      conn.release(broken);
+    }
   } finally {
     await pool.end();
   }

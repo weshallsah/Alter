@@ -1,6 +1,7 @@
 import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import pg from "pg";
 import { afterEach, describe, expect, it } from "vitest";
 import { migrationsFolder, runMigrations, seedLegacyVault } from "./migrations.js";
 import { createTestDatabase, type TestDatabase } from "./testing.js";
@@ -50,6 +51,17 @@ async function seedOldRows(t: TestDatabase) {
 const card = (owner: string, status = "armed") =>
   `INSERT INTO cards (owner_account_id, source_text, conditions, action, status)
    VALUES ('${owner}', 's', '{}', '{"tokenOut":"${TOKEN}","sizeAmount":1}', '${status}')`;
+
+async function countTestDbs(): Promise<number> {
+  const c = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL ?? "postgres://alter:alter@127.0.0.1:5432/alter" });
+  await c.connect();
+  try {
+    const { rows } = await c.query(`SELECT count(*)::int AS n FROM pg_database WHERE datname LIKE 'alter_test_%'`);
+    return rows[0].n as number;
+  } finally {
+    await c.end();
+  }
+}
 
 let db: TestDatabase | undefined;
 afterEach(async () => {
@@ -227,6 +239,25 @@ describe("migration 0008 (hashed session ids)", () => {
     await runMigrations(db.url);
     expect(await appliedCount(db)).toBe(LATEST);
     expect((await db.pool.query(`SELECT 1 FROM sessions`)).rowCount).toBe(0);
+  });
+});
+
+describe("runMigrations under concurrency", () => {
+  it("lets four concurrent runs on a fresh database take turns", async () => {
+    db = await createTestDatabase({ migrate: false });
+    await Promise.all([1, 2, 3, 4].map(() => runMigrations(db!.url)));
+    expect(await appliedCount(db)).toBe(LATEST);
+  });
+});
+
+describe("createTestDatabase", () => {
+  it("drops its database when migrating fails", async () => {
+    const before = await countTestDbs();
+    await expect(createTestDatabase({ legacyOwnerAccountId: "not-an-id" })).rejects.toThrow(/not a Hedera account ID/);
+    const broken = folderBefore("9999");
+    writeFileSync(join(broken, "0000_init.sql"), "SELECT broken syntax here;");
+    await expect(createTestDatabase({ folder: broken })).rejects.toThrow();
+    expect(await countTestDbs()).toBe(before);
   });
 });
 

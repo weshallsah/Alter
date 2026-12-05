@@ -19,17 +19,27 @@ export async function createTestDatabase(opts: MigrateOptions & { migrate?: bool
   await admin.end();
   const url = new URL(base);
   url.pathname = `/${name}`;
-  if (opts.migrate !== false) await runMigrations(url.toString(), opts);
+  const dropDb = async () => {
+    const c = new pg.Client({ connectionString: base });
+    await c.connect();
+    await c.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+    await c.end();
+  };
+  if (opts.migrate !== false) {
+    try {
+      await runMigrations(url.toString(), opts);
+    } catch (err) {
+      await dropDb().catch(() => {});
+      throw err;
+    }
+  }
   const handle = createDb(url.toString());
   return {
     ...handle,
     url: url.toString(),
     async drop() {
       await handle.close();
-      const c = new pg.Client({ connectionString: base });
-      await c.connect();
-      await c.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
-      await c.end();
+      await dropDb();
     },
   };
 }
