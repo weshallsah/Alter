@@ -51,8 +51,38 @@ Tick an item when its commit lands. One commit each, tests after each.
   - Phone and laptop widths, readable contrast, visible keyboard focus, tap-sized buttons.
   - "Demo data" badge and the operational-metrics labels kept; no profit figures.
   - Before and after screenshots at phone and laptop widths in `docs/ui/`.
-- [ ] After 7b: rebuild the containers, confirm every page and the chat load against the live vault without sending a transaction, confirm no card is armed. Then stop and report, with the transactions and HBAR needed for one final live rehearsal.
+- [x] After 7b: rebuild the containers, confirm every page and the chat load against the live vault without sending a transaction, confirm no card is armed. Then stop and report, with the transactions and HBAR needed for one final live rehearsal.
 
 ## Final check (2026-12-05, 13:09 UTC)
 
 `docker compose up -d --build` at 6f41f67. Every endpoint behind a panel answered 200 against the live vault 0.0.11740560: health, config, status, wallet, wallet/history, decisions, approvals, proposals, cards, metrics, habits; the web app answered 200 and every panel rendered (docs/ui/after-live-containers.png). One chat question was asked (an LLM call, no Hedera transaction); it answered with citations to decisions #38, #39, #40 and the metrics. Last decision (#40) and last vault transaction (0.0.11733148@1796471661.304004001) were the same before and after: nothing was sent.
+
+## Final check after 6b and 7b (2026-12-05, containers started 13:46 UTC)
+
+`docker compose up -d --build` at 2060c47. Through the web proxy, every endpoint behind a page section answered 200 against the live vault 0.0.11740560: health, config, status, wallet, wallet/history, decisions, approvals, proposals, cards, metrics, habits; the web app answered 200. In headless Chrome every section rendered (top, approvals, controls, wallet, add or take out money, agent access, your rules, habits, teach, activity, suggestions, metrics), with no error note and nothing left loading (docs/ui/after-7b-live-containers.png). The chat opened with its four suggestions and answered "How much of my daily limit is left?" from the live wallet record (LLM calls only). Before and after: last decision #40, last vault transaction 0.0.11733148@1796471661.304004001, 25 cards all paused (0 armed), 10 approvals with none pending, balance 6 HBAR, rules v17, agent access ours, not paused. Nothing was sent.
+
+Not verified live: a real pending approval (needs a testnet transaction; shown simulated in docs/ui), toasts arriving in a real browser, the chat's card request confirmed live (compiled only), revoke and restore.
+
+## Next: one live rehearsal (needs the owner's OK; nothing below has been sent)
+
+Two blockers found while planning: the agent pays 2.12 to 2.23 HBAR per ScheduleCreate (one per approval request) and holds 6.26 HBAR, not enough for three requests; and the habit 2c26d38e (−0.64% in 1 min, 3 HBAR) stops at 50% exposure, while SAUCE is about 60% of the wallet now (503 SAUCE ≈ 9.04 HBAR next to 6 HBAR). Steps 1 and 2 fix both.
+
+| # | Who sends | Transaction | Cost (measured fees) | Shows |
+|---|---|---|---|---|
+| 0 | nobody | Turn on habit 2c26d38e only (database) | 0 | |
+| 1 | owner | Transfer 5 HBAR to the agent (`fund AGENT 5`) | 5 HBAR + under 0.01 | |
+| 2 | owner | Add money: 12 HBAR into the vault | 12 HBAR + ~0.05 | SAUCE drops to ~45% of the wallet |
+| 3 | mover | −0.8% (allowance + swap) | ~0.3–2.8 | |
+| 4 | agent | ScheduleCreate (request 1) + HCS | ~2.2 + 0.01 | approval block, toast, phone layout with data |
+| 5 | owner | Approve: ScheduleSign; the scheduled ownerSwap runs (3 HBAR from the vault) | ~0.02 + up to ~1.5 gas | Approve path |
+| 6 | mover | +0.8% | ~0.3–1.7 | |
+| 7–10 | mover, agent | after the 1-min wait: −0.8%; ScheduleCreate (request 2) + HCS; owner Reject (no owner tx); agent ScheduleDelete + HCS; +0.8% | mover ~0.6–4.5, agent ~2.2 + 0.02 + 0.02 | Reject path |
+| 11–14 | mover, agent | the same again (request 3, Reject) | mover ~0.6–4.5, agent ~2.25 | two rejections → suggestion + toast |
+| 15 | agent | Accept the suggestion (size 3 → 2 HBAR, database); the worker logs it to HCS | ~0.01 | accept path |
+| 16 | owner, mover, agent | Optional, for a refusal toast: Pause; −0.8%; refusal logged to HCS; +0.8%; Resume | owner ~0.1–0.18, mover ~0.6–4.5, agent ~0.01 | refusal toast |
+| 17 | nobody | Chat: no-record, policy, card request (compile; confirm only after step 20, then turn it off), app help | 0 HBAR (LLM calls) | chat paths |
+| 18 | owner | Remove the agent's access (setAgent(0)) | ~0.05–0.09 | "Agent stopped" |
+| 19 | owner | Give access back to 0.0.11733148 | ~0.05–0.09 | Active again |
+| 20 | nobody | Turn every habit off (database) | 0 | |
+
+Totals, without step 16: owner ≈ 17 HBAR moved (5 to the agent, 12 into the vault) + ≈ 1.8 in fees (owner holds 37.77); agent ≈ 6.8 in fees (6.26 + 5 = 11.26 available); vault spends 3 HBAR on SAUCE (18 → 15 HBAR); mover ≈ 3–14 HBAR in fees and pool cost (holds 202.48). Step 16 adds about 0.2 for the owner and up to 4.5 for the mover. Accepting the suggestion leaves card 2c26d38e at 2 HBAR.
