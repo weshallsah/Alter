@@ -6,8 +6,10 @@ import { ART, Art } from "@/components/art";
 import { cx } from "@/lib/cx";
 import { PLACES, placeIndex } from "@/lib/places";
 
-// The rail is the landing drawing at a small scale, so parts keep their relative sizes.
-const RAIL_SCALE = 0.24;
+// Every drawing gets the same visual area so no place looks smaller than another; tall ones stop at a max height.
+const RAIL_AREA = 84;
+const RAIL_MAX_H = 80;
+const railWidth = ([w, h]: readonly [number, number]) => Math.round(w * Math.min(RAIL_AREA / Math.sqrt(w * h), RAIL_MAX_H / h));
 
 export function MapRail() {
   const current = placeIndex(usePathname());
@@ -29,7 +31,7 @@ export function MapRail() {
                 >
                   <Art
                     name={p.part}
-                    width={Math.round(ART[p.part][0] * RAIL_SCALE)}
+                    width={railWidth(ART[p.part])}
                     label={p.alt}
                     priority
                     className={cx(
