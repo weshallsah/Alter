@@ -23,6 +23,8 @@ export const walletAbi = parseAbi([
   "function swap(address tokenOut, uint256 amountIn, uint256 minAmountOut) returns (uint256)",
   "function ownerSwap(address tokenOut, uint256 amountIn, uint256 minAmountOut) returns (uint256)",
   "event Swapped(address indexed caller, address indexed tokenOut, uint256 amountIn, uint256 amountOut, bool byOwner)",
+  "event TokenAllowedSet(address indexed token, bool allowed)",
+  "event AgentChanged(address indexed agent)",
   "error NotOwner()",
   "error NotAgent()",
   "error WalletPaused()",

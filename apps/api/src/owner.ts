@@ -1,6 +1,7 @@
 import type { Client } from "@hashgraph/sdk";
 import {
   getToken,
+  getVaultAllowlist,
   isTokenAllowed,
   makeClient,
   readWallet,
@@ -36,8 +37,13 @@ export interface ApprovalExecution {
 
 export interface OwnerOps {
   wallet: Address;
-  /** Make the wallet contract's limits and allowlist match the Charter. */
-  syncCharter(next: CharterInput, previousAllowed: string[]): Promise<SyncStep[]>;
+  /**
+   * Make the wallet contract's limits and allowlist match the Charter. The tokens
+   * the vault allows today are read from its TokenAllowedSet events, not from the
+   * database, so a token allowed outside Alter (or by a Charter that failed to save)
+   * is still disallowed when the new Charter does not allow it.
+   */
+  syncCharter(next: CharterInput): Promise<SyncStep[]>;
   setPaused(paused: boolean): Promise<TxOutcome>;
   deposit(amountHbar: number): Promise<TxOutcome>;
   withdraw(amountHbar: number): Promise<TxOutcome>;
@@ -55,9 +61,9 @@ export function createOwnerOps(env: NodeJS.ProcessEnv = process.env): OwnerOps |
   return {
     wallet,
 
-    async syncCharter(next, previousAllowed) {
+    async syncCharter(next) {
       const steps: SyncStep[] = [];
-      const state = await readWallet(wallet);
+      const [state, onChainAllowed] = await Promise.all([readWallet(wallet), getVaultAllowlist(wallet)]);
       const perTrade = toTinybar(next.maxTradeAmount);
       const daily = toTinybar(next.dailyCapAmount);
       if (state.perTradeLimit !== perTrade || state.dailyCap !== daily) {
@@ -69,7 +75,7 @@ export function createOwnerOps(env: NodeJS.ProcessEnv = process.env): OwnerOps |
         );
       }
       // A token is allowed on-chain only if the Charter allows it and does not ban it.
-      for (const tokenId of new Set([...next.allowedTokens, ...next.bannedTokens, ...previousAllowed])) {
+      for (const tokenId of new Set([...next.allowedTokens, ...next.bannedTokens, ...onChainAllowed])) {
         const token = await getToken(tokenId);
         const wanted = next.allowedTokens.includes(tokenId) && !next.bannedTokens.includes(tokenId);
         if ((await isTokenAllowed(wallet, token.address)) === wanted) continue;

@@ -51,6 +51,27 @@ describe("api", () => {
     expect(res.statusCode).toBe(503);
   });
 
+  it("does not save a Charter when on-chain sync is unavailable (no owner key): 503", async () => {
+    const inserts: unknown[] = [];
+    const db = { insert: (v: unknown) => (inserts.push(v), { values: () => ({ returning: async () => [] }) }) };
+    const app = buildApp({ checkDb: async () => true, db: db as never, owner: null });
+    const res = await app.inject({ method: "POST", url: "/charter", payload: { ...validCharter, allowedTokens: [] } });
+    expect(res.statusCode).toBe(503);
+    expect(res.json().error).toMatch(/not saved/);
+    expect(inserts).toHaveLength(0);
+  });
+
+  it("does not save a Charter when the wallet contract cannot be reached: 503", async () => {
+    const inserts: unknown[] = [];
+    const db = { insert: (v: unknown) => (inserts.push(v), { values: () => ({ returning: async () => [] }) }) };
+    const owner = { syncCharter: async () => { throw new Error("mirror node down"); } };
+    const app = buildApp({ checkDb: async () => true, db: db as never, owner: owner as never });
+    const res = await app.inject({ method: "POST", url: "/charter", payload: { ...validCharter, allowedTokens: [] } });
+    expect(res.statusCode).toBe(503);
+    expect(JSON.stringify(res.json())).toMatch(/could not be reached/);
+    expect(inserts).toHaveLength(0);
+  });
+
   it("rejects a bad approval ID with 400", async () => {
     const app = buildApp({ checkDb: async () => true });
     const res = await app.inject({ method: "POST", url: "/approvals/not-a-uuid", payload: { approved: true } });
