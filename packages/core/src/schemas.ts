@@ -199,8 +199,8 @@ export const HcsDecisionMessageSchema = z.object({
   txId: z.string().nullable(),
   /** sha256 of the evidence (the habit and its trades) the card was built from. Absent on cards without a habit. */
   evidenceHash: z.string().optional(),
-  /** Set on follow-up entries: the owner's answer to an "ask". */
-  event: z.enum(["approved", "rejected"]).optional(),
+  /** Set on follow-up entries: the owner's answer to an "ask", or "settled" for the late result of a trade whose receipt was lost. */
+  event: z.enum(["approved", "rejected", "settled"]).optional(),
   ts: IsoDateTimeSchema,
 });
 export type HcsDecisionMessage = z.infer<typeof HcsDecisionMessageSchema>;

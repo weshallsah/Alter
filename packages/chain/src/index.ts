@@ -10,3 +10,4 @@ export * from "./prices.js";
 export * from "./auth.js";
 export * from "./vault.js";
 export * from "./vault-events.js";
+export * from "./transactions.js";
