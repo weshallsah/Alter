@@ -9,6 +9,11 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter+Tight:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="preload" as="image" href="parts/light/wallet.png" />
+<link rel="preload" as="image" href="parts/light/book.png" />
+<link rel="preload" as="image" href="parts/light/envelope.png" />
+<link rel="preload" as="image" href="parts/light/tablet.png" />
+<link rel="preload" as="image" href="parts/light/pool.png" />
 <meta name="theme-color" content="#fbfaf6" />
 <meta property="og:type" content="website" />
 <meta property="og:url" content="https://altrego.org/" />
@@ -24,13 +29,15 @@
 <meta name="twitter:description" content="Learns how you trade, then trades like you, inside rules you sign." />
 <meta name="twitter:image" content="https://altrego.org/og.png" />
 <script>
-(() => { const t = localStorage.getItem("theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"); if (t === "dark") document.documentElement.dataset.theme = "dark"; })();
+(() => { if (localStorage.getItem("theme") === "dark") document.documentElement.dataset.theme = "dark"; })();
 </script>
 <style>
-:root{--bg:#fbfaf6;--ink:#141414;--text2:#303030;--sub:#6d6d6d;--grey:#8b8b8b;--hair:#dedbd2;--accent:#c4532a;--on-accent:#fff;color-scheme:light}
-[data-theme=dark]{--bg:#24412e;--ink:#f1ead9;--text2:#e2dac8;--sub:#b5b19c;--grey:#8f9580;--hair:#355640;--accent:#e8743f;--on-accent:#fff;color-scheme:dark}
+:root{--bg:#fbfaf6;--ink:#141414;--text2:#303030;--sub:#6d6d6d;--grey:#8b8b8b;--hair:#dedbd2;--accent:#c4532a;--on-accent:#fff;--vig:rgba(70,52,30,.16);color-scheme:light}
+[data-theme=dark]{--bg:#24412e;--ink:#f1ead9;--text2:#e2dac8;--sub:#b5b19c;--grey:#8f9580;--hair:#355640;--accent:#e8743f;--on-accent:#fff;--vig:rgba(6,16,9,.55);color-scheme:dark}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{background:var(--bg)}
+html{scrollbar-width:none}
+html::-webkit-scrollbar,body::-webkit-scrollbar{display:none;width:0;height:0}
 body{color:var(--ink);font-family:"Inter Tight",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
 a{color:inherit;text-decoration:none}
 .u{background:linear-gradient(currentColor,currentColor) 0 100%/100% 1px no-repeat;padding-bottom:2px;transition:background-size .4s cubic-bezier(.2,.7,.2,1)}
@@ -51,7 +58,17 @@ nav .links{margin-left:auto;display:flex;gap:28px;align-items:center}
 .no-vt,.no-vt *{transition:background-color .5s,color .5s,border-color .5s,opacity .5s !important}
 
 #run{position:relative}
-.stage{position:sticky;top:0;height:100vh;height:100svh;overflow:hidden}
+.stage{position:sticky;top:0;height:100vh;height:100svh;overflow:hidden;opacity:0;transform:translateY(14px);transition:opacity .9s cubic-bezier(.19,1,.22,1),transform 1.1s cubic-bezier(.19,1,.22,1)}
+.ready .stage{opacity:1;transform:none}
+.loader{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;pointer-events:none;transition:opacity .4s}
+.loader svg{width:30px;height:auto;color:var(--accent);overflow:visible}
+.loader circle{stroke-dasharray:36;stroke-dashoffset:36;animation:draw 1.4s cubic-bezier(.65,0,.35,1) infinite}
+.loader rect{transform-origin:50% 100%;transform-box:fill-box;animation:rise 1.4s cubic-bezier(.65,0,.35,1) infinite}
+@keyframes draw{0%{stroke-dashoffset:36}50%,70%{stroke-dashoffset:0}100%{stroke-dashoffset:-36}}
+@keyframes rise{0%{transform:scaleY(0)}40%,80%{transform:scaleY(1)}100%{transform:scaleY(0)}}
+.ready .loader{opacity:0}
+.vignette{position:fixed;inset:0;z-index:35;pointer-events:none;background:radial-gradient(ellipse 78% 92% at 50% 50%,transparent 58%,var(--vig) 100%);transition:background .5s}
+@media (prefers-reduced-motion:reduce){.stage{transform:none;transition:opacity .3s}.loader circle,.loader rect{animation:none;stroke-dashoffset:0}}
 .part img{position:absolute;inset:0;width:100%;height:100%;display:block}
 .part .dk,[data-theme=dark] .part .lt{opacity:0}
 [data-theme=dark] .part .dk{opacity:1}
@@ -140,6 +157,8 @@ svg.layer{color:var(--ink);position:absolute;inset:0;width:100%;height:100%;poin
   <div class="links"><a class="u" href="https://github.com/weshallsah/Alter">GitHub</a><a class="u" href="#">Launch app</a><button class="theme u" id="theme" type="button"></button></div>
 </nav>
 
+<div class="loader" aria-hidden="true"><svg viewBox="4.8 5.9 15.6 14.2"><circle cx="13.9" cy="13" r="5.6" fill="none" stroke="currentColor" stroke-width="2.4"/><rect x="4.8" y="5.9" width="2.4" height="14.2" fill="currentColor"/></svg></div>
+<div class="vignette" aria-hidden="true"></div>
 <section id="run">
   <div class="stage" id="stage">
     <svg class="layer" id="axis" aria-hidden="true"><line id="axl" stroke="currentColor" stroke-width="1" stroke-dasharray="5 5"/></svg>
@@ -199,7 +218,7 @@ svg.layer{color:var(--ink);position:absolute;inset:0;width:100%;height:100%;poin
       <div class="h mono"><i>03</i>Scheduled transaction</div>
       <p class="l">Over your limit, the trade waits on Hedera for your signature.</p>
       <div class="det">
-        <div class="fig"><div class="clip"><video id="ask" src="assets/film/ask.mp4" poster="assets/film/ask.webp" muted playsinline preload="auto"></video></div><div class="ticks"><i></i><i></i><i></i><i></i></div></div>
+        <div class="fig"><div class="clip"><video id="ask" src="assets/film/ask.mp4" poster="assets/film/ask.webp" muted playsinline preload="none"></video></div><div class="ticks"><i></i><i></i><i></i><i></i></div></div>
         <div class="signrow">
           <button class="hold" id="hold" aria-label="Hold to sign the 120 HBAR trade"><span class="fill" id="hf"></span><span class="lb" id="hl1">Hold to sign</span><span class="lb inv" id="hl2">Hold to sign</span></button>
           <span class="note" id="note">120 HBAR, over your 50 HBAR limit.</span>
@@ -229,7 +248,7 @@ svg.layer{color:var(--ink);position:absolute;inset:0;width:100%;height:100%;poin
 
 
 <script src="assets/data.js"></script>
-<script src="https://unpkg.com/lenis@1.1.13/dist/lenis.min.js"></script>
+<script src="assets/lenis.min.js"></script>
 <script>
 (() => {
 // ---------- real data ----------
@@ -489,6 +508,14 @@ themeBtn.addEventListener("click", () => {
   document.startViewTransition(() => apply(dark)).finished.finally(() => root.classList.remove("to-light"));
 });
 paintBtn();
+
+const imgs = [...document.querySelectorAll(".part img")];
+const settle = (img) => (img.complete ? (img.decode ? img.decode().catch(() => {}) : 0) : new Promise((r) => { img.onload = img.onerror = r; }));
+const shown = imgs.filter((i) => getComputedStyle(i).opacity !== "0");
+Promise.race([Promise.all([...shown.map(settle), document.fonts.ready]), new Promise((r) => setTimeout(r, 4000))]).then(() => {
+  measure(); render();
+  requestAnimationFrame(() => { root.classList.add("ready"); ask.preload = "auto"; ask.load(); });
+});
 
 measure();
 addEventListener("resize", () => { measure(); render(); });
