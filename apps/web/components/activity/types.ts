@@ -102,7 +102,7 @@ export const RULES: Record<string, string> = {
   slippage: "Price moved too much",
   daily_cap: "Daily cap reached",
   per_trade_limit: "Over per-trade limit",
-  onchain_rejected: "Your vault refused it",
+  onchain_rejected: "Blocked by your vault",
   other: "Other",
 };
 
