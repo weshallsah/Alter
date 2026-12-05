@@ -168,6 +168,15 @@
     width: 15px;
     height: 15px;
   }
+  /* Content scrolling under the fixed header fades out instead of being cut. */
+  .header-fade::after {
+    content: "";
+    position: absolute;
+    inset: 100% 0 auto;
+    height: 20px;
+    background: linear-gradient(var(--bg), color-mix(in srgb, var(--bg) 0%, transparent));
+    pointer-events: none;
+  }
   /* Two stacked drawings, light and dark; the theme only changes their opacity. */
   .art {
     position: relative;

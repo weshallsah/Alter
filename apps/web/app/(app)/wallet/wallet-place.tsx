@@ -137,7 +137,7 @@ function BigHbar({ value }: { value: number }) {
 
 function Group({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <section className="mt-14" aria-label={label}>
+    <section className="mt-9" aria-label={label}>
       <h2 className="mb-3 text-[13px] leading-4 text-sub">{label}</h2>
       {children}
     </section>
@@ -146,7 +146,7 @@ function Group({ label, children }: { label: string; children: ReactNode }) {
 
 function Row({ label, sub, children }: { label: string; sub?: ReactNode; children: ReactNode }) {
   return (
-    <li className="flex min-h-[60px] items-center justify-between gap-6 border-b border-hair py-2.5 last:border-b-0">
+    <li className="flex min-h-[56px] items-center justify-between gap-6 border-b border-hair py-2 last:border-b-0">
       <div className="min-w-0">
         <p className="text-[15px] leading-5 tracking-[-0.01em] text-ink">{label}</p>
         {sub ? <p className="text-[13px] leading-[18px] text-sub">{sub}</p> : null}
@@ -372,14 +372,14 @@ function WalletSkeleton() {
         <Skeleton className="h-10 w-[104px]" radius={20} />
         <Skeleton className="h-10 w-[112px]" radius={20} />
       </div>
-      <div className="mt-14">
+      <div className="mt-9">
         <SkeletonText size={13} lineHeight={16 / 13} width={44} />
         <div className="mt-3">
           <SkeletonText size={17} width="44%" />
         </div>
         <Skeleton className="mt-3 h-1.5 w-full" radius={3} />
       </div>
-      <div className="mt-14">
+      <div className="mt-9">
         <SkeletonRow />
         <SkeletonRow />
       </div>

@@ -10,7 +10,7 @@ import { Wordmark } from "@/components/wordmark";
 export function Shell({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-dvh">
-      <header className="fixed inset-x-0 top-0 z-40 flex h-[66px] items-center bg-bg px-[18px] md:h-[82px] md:px-10">
+      <header className="header-fade fixed inset-x-0 top-0 z-40 flex h-[66px] items-center bg-bg px-[18px] md:h-[82px] md:px-10">
         <Wordmark />
         <div className="ml-auto flex items-center gap-3">
           <AdvancedButton />
