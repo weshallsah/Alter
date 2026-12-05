@@ -3,6 +3,7 @@
 import { ActivityPanel } from "@/components/activity-panel";
 import { ErrorNote } from "@/components/bits";
 import { HabitsPanel } from "@/components/habits-panel";
+import { TeachPanel } from "@/components/teach-panel";
 import { WalletPanel } from "@/components/wallet-panel";
 import { usePoll } from "@/lib/client";
 import type { Status } from "@/lib/types";
@@ -32,7 +33,7 @@ const STEPS = [
   { name: "Ask", text: "bigger trades wait for your signature" },
 ];
 
-/** The whole dashboard: Habits, Activity and Wallet. Status is polled every 3 seconds; the history read behind Habits is not. */
+/** The whole dashboard: Habits (and Teach, the second way to make a card), Activity and Wallet. Status is polled every 3 seconds; the history read behind Habits is not. */
 export function Dashboard() {
   const status = usePoll<Status>("/status");
 
@@ -66,8 +67,9 @@ export function Dashboard() {
       <ErrorNote>{status.data?.chainError}</ErrorNote>
 
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
-        <div className="min-w-0 lg:col-span-5">
+        <div className="min-w-0 space-y-4 lg:col-span-5">
           <HabitsPanel />
+          <TeachPanel status={status} />
         </div>
         <div className="min-w-0 lg:col-span-4">
           <ActivityPanel status={status} />

@@ -1,0 +1,117 @@
+import { describe, expect, it } from "vitest";
+import { cardFromExtraction, compilePrompt, onlyQuoted, type Extraction } from "./compile.js";
+
+const known = [{ tokenId: "0.0.1183558", symbol: "SAUCE" }];
+const TEXT =
+  "When SAUCE falls 2% within 10 minutes, buy 1 HBAR of it. Wait 5 minutes between trades and stop at 50% of the wallet.";
+const full: Extraction = {
+  isTradingRule: true,
+  token: "SAUCE",
+  action: "buy",
+  direction: "fall",
+  percent: 2,
+  windowMinutes: 10,
+  sizeHbar: 1,
+  sizeInOtherUnit: null,
+  cooldownMinutes: 5,
+  maxExposurePercent: 50,
+  quotes: {
+    token: "SAUCE",
+    move: "falls 2%",
+    window: "within 10 minutes",
+    size: "buy 1 HBAR",
+    cooldown: "Wait 5 minutes",
+    exposure: "stop at 50% of the wallet",
+  },
+};
+
+describe("cardFromExtraction", () => {
+  it("builds a CardInput and one sentence from a complete rule", () => {
+    const r = cardFromExtraction(TEXT, full, known);
+    expect(r.status).toBe("ok");
+    if (r.status !== "ok") return;
+    expect(r.card.sourceText).toBe(TEXT);
+    expect(r.card.conditions).toEqual({ priceChangePct: -2, windowMin: 10, minMinutesSinceLastTrade: 5, maxExposurePct: 50 });
+    expect(r.card.action).toEqual({ tokenOut: "0.0.1183558", sizeAmount: 1 });
+    expect(r.sentence).toBe(
+      "When SAUCE falls 2% or more within 10 minutes, buy SAUCE with 1 HBAR, at most once every 5 minutes and only while SAUCE is under 50% of the wallet.",
+    );
+    expect(r.assumptions).toEqual([]);
+  });
+
+  const asks: [string, Partial<Extraction>, RegExp][] = [
+    ["size missing", { sizeHbar: null }, /How many HBAR/],
+    ["size in dollars", { sizeHbar: null, sizeInOtherUnit: "$10" }, /you wrote "\$10"/],
+    ["window missing", { windowMinutes: null }, /time window/],
+    ["percent missing", { percent: null }, /price move/],
+    ["direction missing", { direction: null }, /price move/],
+    ["token missing", { token: null }, /Which token/],
+    ["unknown token", { token: "DOGE", quotes: { ...full.quotes, token: "When" } }, /don't know the token "DOGE"/],
+    ["sell rule", { action: "sell" }, /only buy/],
+    ["not a rule", { isTradingRule: false }, /could not read/],
+  ];
+  it.each(asks)("asks instead of guessing: %s", (_name, patch, question) => {
+    const r = cardFromExtraction(TEXT, { ...full, ...patch }, known);
+    expect(r.status).toBe("questions");
+    if (r.status === "questions") expect(r.questions.join(" ")).toMatch(question);
+  });
+
+  it("asks every missing thing at once", () => {
+    const r = cardFromExtraction(TEXT, { ...full, sizeHbar: null, windowMinutes: null }, known);
+    expect(r.status === "questions" && r.questions.length).toBe(2);
+  });
+
+  it("states every assumption it made for optional limits", () => {
+    const r = cardFromExtraction(TEXT, { ...full, cooldownMinutes: null, maxExposurePercent: null }, known);
+    expect(r.status).toBe("ok");
+    if (r.status !== "ok") return;
+    expect(r.card.conditions.minMinutesSinceLastTrade).toBe(10);
+    expect(r.card.conditions.maxExposurePct).toBe(100);
+    expect(r.assumptions).toHaveLength(2);
+  });
+
+  it("accepts a token ID the owner typed, and a rise rule", () => {
+    const text = "When 0.0.777 rises 2% within 10 minutes, buy 1 HBAR of it.";
+    const r = cardFromExtraction(text, { ...full, token: "0.0.777", direction: "rise", quotes: { ...full.quotes, token: "0.0.777", move: "rises 2%", cooldown: null, exposure: null } }, known);
+    expect(r.status === "ok" && r.card.action.tokenOut).toBe("0.0.777");
+    expect(r.status === "ok" && r.card.conditions.priceChangePct).toBe(2);
+  });
+});
+
+describe("never guesses a required field", () => {
+  it("asks for the size when the model supplies one the text does not contain", () => {
+    const text = "Buy SAUCE when it falls 2% within 10 minutes.";
+    const invented: Extraction = { ...full, sizeHbar: 5, quotes: { ...full.quotes, size: "buy 5 HBAR", cooldown: null, exposure: null } };
+    const r = cardFromExtraction(text, invented, known);
+    expect(r.status).toBe("questions");
+    if (r.status === "questions") expect(r.questions.join(" ")).toMatch(/How many HBAR/);
+  });
+
+  it("asks when the model's number differs from the number in its quote", () => {
+    const r = cardFromExtraction(TEXT, { ...full, percent: 3 }, known);
+    expect(r.status === "questions" && r.questions.join(" ")).toMatch(/price move/);
+  });
+
+  it("asks when a field has no quote at all", () => {
+    const r = cardFromExtraction(TEXT, { ...full, quotes: { ...full.quotes, window: null } }, known);
+    expect(r.status === "questions" && r.questions.join(" ")).toMatch(/time window/);
+  });
+
+  it("allows a converted window when its words are in the text", () => {
+    const text = "When SAUCE falls 2% within an hour, buy 1 HBAR of it.";
+    const x = onlyQuoted(text, { ...full, windowMinutes: 60, quotes: { ...full.quotes, window: "within an hour" } });
+    expect(x.windowMinutes).toBe(60);
+  });
+
+  it("treats an unbacked optional limit as not stated, and says so", () => {
+    const r = cardFromExtraction(TEXT, { ...full, maxExposurePercent: 20, quotes: { ...full.quotes, exposure: "keep it under 20%" } }, known);
+    expect(r.status === "ok" && r.card.conditions.maxExposurePct).toBe(100);
+    expect(r.status === "ok" && r.assumptions.join(" ")).toMatch(/exposure/);
+  });
+});
+
+describe("compilePrompt", () => {
+  it("wraps the owner's text as data", () => {
+    expect(compilePrompt("buy SAUCE")).toContain("<rule>\nbuy SAUCE\n</rule>");
+  });
+});

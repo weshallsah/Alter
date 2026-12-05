@@ -72,6 +72,11 @@ export interface CardDraft {
   action: { tokenOut: string; sizeAmount: number };
 }
 
+/** POST /cards/compile. `assumptions`: values code filled in that the owner did not write. */
+export type CompileResult =
+  | { status: "ok"; card: CardDraft; sentence: string; tokenSymbol: string; assumptions: string[] }
+  | { status: "questions"; questions: string[] };
+
 export type CardStatus = "draft" | "armed" | "paused" | "rejected";
 
 export interface CardRow extends CardDraft {

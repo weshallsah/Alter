@@ -1,16 +1,24 @@
 import { getToken } from "@alter/chain";
-import { renderCard, safeTokenSymbol } from "@alter/core";
+import { CardInputSchema, renderCard, safeTokenSymbol } from "@alter/core";
 import { schema } from "@alter/db";
 import { desc, eq } from "drizzle-orm";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
+import { cardFromExtraction, type KnownToken } from "../compile.js";
 import { HttpError, requireDb, type AppDeps } from "../deps.js";
 
-const { cards } = schema;
+const { cards, charters } = schema;
 
 const CardParamsSchema = z.object({ id: z.uuid() });
-/** A card is created by arming or rejecting a habit (see habits.ts). Here the owner can only pause or re-arm it. */
+/** Pause or re-arm a card. Cards are created from a habit (habits.ts) or from a confirmed compile (POST /cards). */
 const StatusBodySchema = z.object({ status: z.enum(["armed", "paused"]) });
+const CompileBodySchema = z.object({ text: z.string().trim().min(3).max(1000) });
+/**
+ * A card the owner has read and confirmed. `confirmed: true` is the owner's act of
+ * arming it; without it nothing is saved. The body is a CardInput and nothing else:
+ * no habit, no evidence hash, no status.
+ */
+const CreateBodySchema = CardInputSchema.extend({ confirmed: z.literal(true) }).strict();
 
 const symbolOf = (tokenId: string) =>
   getToken(tokenId)
@@ -26,6 +34,57 @@ export const cardRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
   app.get("/cards", async () => {
     const rows = await requireDb(deps).select().from(cards).orderBy(desc(cards.createdAt));
     return { cards: await Promise.all(rows.filter((r) => r.status !== "rejected").map(present)) };
+  });
+
+  /**
+   * Chat-taught cards, step 1: turn the owner's plain text into a CardInput, or into
+   * questions when a required field is missing. Nothing is saved or armed here: the
+   * owner reads the card and the assumptions, then confirms it with POST /cards.
+   * The LLM only fills CardInput fields; it cannot arm a card or start a trade.
+   */
+  app.post("/cards/compile", async (req) => {
+    const { text } = CompileBodySchema.parse(req.body);
+    if (!deps.extract) throw new HttpError(503, "Card compiling needs LLM_API_KEY in .env.");
+
+    // Tokens the owner may name by symbol: the ones in their Charter, plus SAUCE from .env.
+    const [charter] = await requireDb(deps).select().from(charters).orderBy(desc(charters.version)).limit(1);
+    const ids = new Set([...(charter?.allowedTokens ?? []), ...(charter?.bannedTokens ?? [])]);
+    if (process.env.SAUCE_TOKEN_ID) ids.add(process.env.SAUCE_TOKEN_ID);
+    const known: KnownToken[] = await Promise.all([...ids].map(async (tokenId) => ({ tokenId, symbol: await symbolOf(tokenId) })));
+
+    let extraction;
+    try {
+      extraction = await deps.extract(text);
+    } catch (err) {
+      app.log.error(err);
+      throw new HttpError(502, "The language model could not read the card. Try again, or rephrase it.");
+    }
+    return cardFromExtraction(text, extraction, known);
+  });
+
+  /**
+   * Chat-taught cards, step 2: save the card the owner confirmed, armed. Like arming a
+   * habit, it pauses any other armed card for the same token. From here it runs only
+   * through the worker's matchCard() and evaluate(), the same path as every card.
+   */
+  app.post("/cards", async (req, reply) => {
+    const { confirmed: _confirmed, ...input } = CreateBodySchema.parse(req.body);
+    const db = requireDb(deps);
+    await getToken(input.action.tokenOut).catch(() => {
+      throw new HttpError(400, `Token ${input.action.tokenOut} was not found on Hedera testnet.`);
+    });
+    const row = await db.transaction(async (tx) => {
+      const others = (await tx.select().from(cards).where(eq(cards.status, "armed"))).filter(
+        (c) => c.action.tokenOut === input.action.tokenOut,
+      );
+      for (const c of others) await tx.update(cards).set({ status: "paused", updatedAt: new Date() }).where(eq(cards.id, c.id));
+      const [created] = await tx
+        .insert(cards)
+        .values({ sourceText: input.sourceText, conditions: input.conditions, action: input.action, status: "armed" })
+        .returning();
+      return created!;
+    });
+    return reply.status(201).send({ card: await present(row) });
   });
 
   /** Pause or re-arm a card. */

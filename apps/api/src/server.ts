@@ -1,6 +1,7 @@
 import { getHistory, loadRootEnv as loadChainEnv } from "@alter/chain";
 import { createDb, loadRootEnv, requireDatabaseUrl } from "@alter/db";
 import { buildApp } from "./app.js";
+import { ExtractionSchema, compilePrompt } from "./compile.js";
 import { completeJson } from "./llm/index.js";
 import { WordingSchema, wordingPrompt } from "./wording.js";
 import { createOwnerOps } from "./owner.js";
@@ -20,6 +21,7 @@ const app = buildApp({
   word: process.env.LLM_API_KEY
     ? async (habit, symbol, sentence) => (await completeJson(WordingSchema, wordingPrompt(habit, symbol, sentence))).sentence
     : undefined,
+  extract: process.env.LLM_API_KEY ? (text) => completeJson(ExtractionSchema, compilePrompt(text)) : undefined,
   logger: true,
 });
 
