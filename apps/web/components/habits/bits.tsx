@@ -40,7 +40,7 @@ export function Figure({ label, value, unit, className }: { label: string; value
       <dt className="order-2 text-[13px] leading-[18px] text-sub">{label}</dt>
       <dd className="order-1 text-[20px] leading-[28px] font-medium tracking-[-0.02em] text-ink tabular-nums">
         {value}
-        {unit ? <span className="ml-1 text-[14px] font-normal tracking-normal text-sub">{unit}</span> : null}
+        {unit ? <span className="text-[14px] font-normal tracking-normal text-sub">{`\u2009${unit}`}</span> : null}
       </dd>
     </div>
   );

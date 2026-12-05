@@ -2,16 +2,11 @@
 
 import { ArrowRight } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
-import { TokenMark, TradeRow } from "@/components/dashboard/rows";
-import { Chip, Tile, TileHead } from "@/components/dashboard/tile";
+import { TokenMark } from "@/components/dashboard/rows";
+import { Chip, Tile } from "@/components/dashboard/tile";
 import { useAdvanced } from "@/lib/advanced";
-import { durationParts } from "@/lib/habits";
-import { formatUsd } from "@/lib/money";
 import type { FoundHabit } from "@/lib/types";
-import { useUsdRate } from "@/lib/usd";
-import { hbarText } from "@/lib/vault-calls";
-import { Figure } from "./bits";
-import { clockTime, habitConfidence, shortDate } from "./model";
+import { habitConfidence } from "./model";
 
 export type CardState = "armed" | "pending" | "paused" | null;
 
@@ -44,58 +39,6 @@ export function HabitHead({ found, state, edited }: { found: FoundHabit; state: 
       </div>
       <Chip label={`${confidence} confidence`}>{confidence} confidence</Chip>
     </div>
-  );
-}
-
-function short(minutes: number) {
-  const d = durationParts(minutes);
-  return { value: d.value, unit: d.unit.startsWith("minute") ? "min" : d.unit.startsWith("hour") ? "h" : d.unit };
-}
-
-/** The habit's numbers, as the sentence states them. */
-export function HabitFigures({ found, className }: { found: FoundHabit; className?: string }) {
-  const h = found.habit;
-  const win = short(h.windowMin);
-  const gap = short(h.medianGapMin);
-  const period = short(h.periodDays * 1440);
-  return (
-    <dl className={className ?? "grid grid-cols-3 gap-x-4 gap-y-4"}>
-      <Figure label="Dip" value={`${Math.abs(h.medianDipPct)}%`} />
-      <Figure label="Window" value={win.value} unit={win.unit} />
-      <Figure label="Size" value={h.medianSize} unit="HBAR" />
-      <Figure label="About every" value={gap.value} unit={gap.unit} />
-      <Figure label={`Buys in ${period.value} ${period.unit}`} value={h.count} />
-    </dl>
-  );
-}
-
-/** The trades the habit rests on, as "Recent trades" rows, each opening HashScan. */
-export function EvidenceTile({ found, index = 0, className }: { found: FoundHabit; index?: number; className?: string }) {
-  const rate = useUsdRate();
-  const advanced = useAdvanced();
-  const n = found.evidence.length;
-  return (
-    <Tile index={index} label="Evidence trades" className={className}>
-      <TileHead title="Evidence trades" serif>
-        <Chip>{evidenceWords(n)}</Chip>
-      </TileHead>
-      <p className="mt-2 text-[15px] leading-[1.4] text-sub">The buys the habit rests on. Each opens on HashScan.</p>
-      <ul className="mt-6 grid gap-x-10 gap-y-5 md:grid-cols-2" data-testid="evidence">
-        {found.evidence.map((t) => (
-          <li key={t.txId}>
-            <TradeRow
-              symbol={found.tokenSymbol}
-              title={`Bought ${Number(t.amountOut.toFixed(2))} ${found.tokenSymbol}`}
-              sub={advanced ? <span className="font-mono text-[12px]">{t.txId}</span> : `${shortDate(t.ts)} · ${clockTime(t.ts)}`}
-              usd={rate === null ? `${hbarText(t.amountIn)} HBAR` : `-${formatUsd(t.amountIn * rate)}`}
-              hbar={rate === null ? undefined : `${hbarText(t.amountIn)} HBAR`}
-              href={t.url}
-              arrow
-            />
-          </li>
-        ))}
-      </ul>
-    </Tile>
   );
 }
 

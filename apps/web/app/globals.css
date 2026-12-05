@@ -16,6 +16,7 @@
   --cyan-soft: #cdeffb;
   --pink: #f6b8ea;
   --pink-tile: #f9ccef;
+  --cyan-tile: #c9f0fb;
   --purple: #b58cff;
   --lime: #e5ff3a;
   --refuse: #ff6b6b;
@@ -79,6 +80,7 @@
   --color-cyan-soft: var(--cyan-soft);
   --color-pink: var(--pink);
   --color-pink-tile: var(--pink-tile);
+  --color-cyan-tile: var(--cyan-tile);
   --color-purple: var(--purple);
   --color-lime: var(--lime);
   --color-refuse: var(--refuse);
@@ -135,7 +137,11 @@
 }
 .theme-fade,
 .theme-fade * {
-  transition: background-color 0.25s ease, color 0.25s ease, opacity 0.25s ease, border-color 0.25s ease !important;
+  transition:
+    background-color 0.25s ease,
+    color 0.25s ease,
+    opacity 0.25s ease,
+    border-color 0.25s ease !important;
 }
 
 @layer components {
@@ -163,13 +169,17 @@
     font-weight: 400;
     letter-spacing: -0.01em;
     font-variant-numeric: lining-nums tabular-nums;
-    font-feature-settings: "lnum" 1, "tnum" 1;
+    font-feature-settings:
+      "lnum" 1,
+      "tnum" 1;
   }
   .money {
     font-family: var(--font-serif);
     font-weight: 400;
     font-variant-numeric: lining-nums tabular-nums;
-    font-feature-settings: "lnum" 1, "tnum" 1;
+    font-feature-settings:
+      "lnum" 1,
+      "tnum" 1;
     letter-spacing: -0.02em;
   }
   /* "+ 12%" and "77% used": an outlined pill at a tile's top right. */
@@ -199,7 +209,11 @@
     letter-spacing: -0.01em;
     white-space: nowrap;
     cursor: pointer;
-    transition: background-color 0.2s ease, color 0.2s ease, transform 0.15s ease, opacity 0.2s ease;
+    transition:
+      background-color 0.2s ease,
+      color 0.2s ease,
+      transform 0.15s ease,
+      opacity 0.2s ease;
     -webkit-user-select: none;
     user-select: none;
   }
@@ -235,7 +249,9 @@
     background: var(--tile);
     color: var(--ink);
     cursor: pointer;
-    transition: background-color 0.2s ease, transform 0.15s ease;
+    transition:
+      background-color 0.2s ease,
+      transform 0.15s ease;
   }
   .round-btn:active {
     transform: scale(0.96);
@@ -252,7 +268,10 @@
     letter-spacing: -0.01em;
     white-space: nowrap;
     cursor: pointer;
-    transition: background-color 0.2s ease, color 0.2s ease, transform 0.15s ease;
+    transition:
+      background-color 0.2s ease,
+      color 0.2s ease,
+      transform 0.15s ease;
     -webkit-user-select: none;
     user-select: none;
   }
@@ -295,7 +314,9 @@
     background: var(--chip);
     color: var(--ink);
     cursor: pointer;
-    transition: background-color 0.2s ease, transform 0.15s ease;
+    transition:
+      background-color 0.2s ease,
+      transform 0.15s ease;
   }
   .icon-btn:active {
     transform: scale(0.94);

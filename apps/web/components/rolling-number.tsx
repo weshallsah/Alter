@@ -13,6 +13,7 @@ export function numberIn(text: string): number | null {
 /**
  * A figure whose digits roll to the new value: up when it grows, down when it shrinks.
  * Digits line up from the right, so "$9.99" to "$10.00" rolls each place. Reduced motion crossfades instead.
+ * The rolling digits can't be selected, so copying the figure gives the value once.
  */
 export function RollingNumber({ value, className }: { value: string | number; className?: string }) {
   const text = String(value);
@@ -34,13 +35,13 @@ export function RollingNumber({ value, className }: { value: string | number; cl
         const place = chars.length - i;
         if (!/\d/.test(ch)) {
           return (
-            <span key={`s${place}`} aria-hidden="true">
+            <span key={`s${place}`} aria-hidden="true" style={{ userSelect: "none" }}>
               {ch}
             </span>
           );
         }
         return (
-          <span key={`d${place}`} aria-hidden="true" style={{ position: "relative", display: "inline-block", overflow: "hidden" }}>
+          <span key={`d${place}`} aria-hidden="true" style={{ position: "relative", display: "inline-block", overflow: "hidden", userSelect: "none" }}>
             <AnimatePresence initial={false} mode="popLayout" custom={dir}>
               <motion.span
                 key={ch}

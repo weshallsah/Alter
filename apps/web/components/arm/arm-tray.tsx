@@ -46,6 +46,8 @@ export function ArmTray({
   pending,
   onPending,
   onArmed,
+  label = "Arm card",
+  pastel,
 }: {
   request: ArmRequest;
   tokenSymbol: string;
@@ -55,6 +57,10 @@ export function ArmTray({
   pending: PendingArm | null;
   onPending: (p: PendingArm | null) => void;
   onArmed: (cardId: string) => void;
+  /** The pill's words before arming. */
+  label?: string;
+  /** On a pastel tile: the pill stays black in both themes. */
+  pastel?: boolean;
 }) {
   const wallet = useWallet();
   const toast = useToast();
@@ -233,8 +239,7 @@ export function ArmTray({
   const afterAllow: Key = kind === "new" ? "fund" : "armed";
   const deployed = Boolean(vault);
 
-  const signingView = (total: number, done: number) =>
-    busy === "Signing" ? <TxWaiting step={done + 1} total={total} /> : busy === "Confirming" ? <TxSending /> : null;
+  const signingView = (total: number, done: number) => (busy === "Signing" ? <TxWaiting step={done + 1} total={total} /> : busy === "Confirming" ? <TxSending /> : null);
   const allowTotal = arm?.calls.length ?? 1;
   const allowDone = allowTxs.length >= allowTotal && Boolean(arm);
   const fundCall = theVault ? depositCall(theVault.contractId, parseAmount(fund || "0").ok ? fund : "0") : null;
@@ -243,9 +248,7 @@ export function ArmTray({
     connect: {
       key: "connect",
       title: copy.title,
-      content: (
-        <Lead icon={<KeyIcon weight="bold" />}>Cards trade from a vault that is yours. Connect your wallet to make one.</Lead>
-      ),
+      content: <Lead icon={<KeyIcon weight="bold" />}>Cards trade from a vault that is yours. Connect your wallet to make one.</Lead>,
       primary: { label: "Connect wallet", onClick: openConnect, icon: <WalletIcon weight="bold" /> },
     },
     explain: {
@@ -254,10 +257,10 @@ export function ArmTray({
       illustration: "no-vault",
       content: (
         <div>
-          <p className="text-[16px] leading-[1.4] tracking-[-0.01em] text-[var(--tx-ink)]">Your first card needs a vault: a contract you own that holds the HBAR the agent trades with.</p>
-          <p className="mt-4 text-[14px] leading-[1.4] text-[var(--tx-sub)]">
-            The agent cannot go past the limits you set in it. Alter pays the deploy, about 2.1 HBAR.
+          <p className="text-[16px] leading-[1.4] tracking-[-0.01em] text-[var(--tx-ink)]">
+            Your first card needs a vault: a contract you own that holds the HBAR the agent trades with.
           </p>
+          <p className="mt-4 text-[14px] leading-[1.4] text-[var(--tx-sub)]">The agent cannot go past the limits you set in it. Alter pays the deploy, about 2.1 HBAR.</p>
         </div>
       ),
       primary: { label: "Continue", onClick: () => go("limits") },
@@ -341,7 +344,11 @@ export function ArmTray({
       content: allowCall ? (
         (signingView(allowTotal, allowTxs.length) ??
         (error ? (
-          <TxError reason={error} txId={failedTx} note={allowTxs.length > 0 && !allowDone ? `${allowTxs.length} of ${allowTotal} signed. Try again asks only for the rest.` : undefined} />
+          <TxError
+            reason={error}
+            txId={failedTx}
+            note={allowTxs.length > 0 && !allowDone ? `${allowTxs.length} of ${allowTotal} signed. Try again asks only for the rest.` : undefined}
+          />
         ) : (
           <TxReview
             calls={arm?.calls ?? [allowCall]}
@@ -423,11 +430,17 @@ export function ArmTray({
         tray={tray}
         disabled={armed || disabledReason !== null}
         radius={28}
-        surfaceClassName={armed || disabledReason ? "bg-tile-hi" : "bg-primary group-hover:bg-primary-hi"}
-        className={cx("pill w-full", armed || disabledReason ? "text-ink" : "text-on-primary", disabledReason && "opacity-60")}
+        surfaceClassName={
+          armed || disabledReason ? (pastel ? "bg-white/70" : "bg-tile-hi") : pastel ? "bg-[#0a0a0a] group-hover:bg-[#2a2a2a]" : "bg-primary group-hover:bg-primary-hi"
+        }
+        className={cx(
+          "pill w-full",
+          armed || disabledReason ? (pastel ? "text-on-pastel" : "text-ink") : pastel ? "text-white" : "text-on-primary",
+          disabledReason && "opacity-60",
+        )}
         data-testid="arm-trigger"
       >
-        <TextMorph>{armed ? "Armed" : "Arm card"}</TextMorph>
+        <TextMorph>{armed ? "Armed" : label}</TextMorph>
       </TrayTrigger>
       {disabledReason ? <span className="text-center text-[13px] text-sub">{disabledReason}</span> : null}
       {armed && me?.vault ? (
@@ -487,4 +500,3 @@ function AmountField({ label, value, onChange, name }: { label: string; value: s
     </label>
   );
 }
-
