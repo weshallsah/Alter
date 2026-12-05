@@ -30,7 +30,9 @@ const inputOf = (c: Charter): CharterInput => ({
 export function CharterPlace() {
   return (
     <VaultGate
-      art="scale"
+      art="pool"
+      artWidth={260}
+      signedOut={{ title: "Connect your wallet to set the rules Alter trades by." }}
       noVault={{ title: "Your charter is written when you arm your first habit.", hint: "Every change is a call your wallet signs." }}
       skeleton={<CharterSkeleton />}
     >
@@ -55,9 +57,9 @@ function CharterLoader({ view }: { view: VaultView }) {
   }, [load]);
 
   if (charter === undefined) {
-    return error ? <PlaceState art="scale" title="Your charter could not be read just now." hint={error} /> : <CharterSkeleton />;
+    return error ? <PlaceState art="pool" artWidth={260} title="Your charter could not be read just now." hint={error} /> : <CharterSkeleton />;
   }
-  if (charter === null) return <PlaceState art="scale" title="No charter saved for this vault yet." hint="It is written when you arm your first habit." />;
+  if (charter === null) return <PlaceState art="pool" artWidth={260} title="No charter saved for this vault yet." hint="It is written when you arm your first habit." />;
   return <CharterBody view={view} charter={charter} reload={load} />;
 }
 
