@@ -27,6 +27,7 @@ import {
 } from "@alter/core";
 import { schema, type Db } from "@alter/db";
 import { and, asc, desc, eq, gte, isNull, lt, ne } from "drizzle-orm";
+import { backingOff, refusalBackoff } from "./backoff.js";
 import type { WorkerConfig } from "./config.js";
 import { sha256, submitHcsMessage } from "./hcs.js";
 import { buildIntent, expectedSlippageBps, exposurePct, fromTinybar, minOutFor, spotOut, toTinybar } from "./intent.js";
@@ -165,6 +166,23 @@ async function runCard(
     .where(and(eq(intents.cardId, card.id), eq(approvals.status, "pending")))
     .limit(1);
   if (waiting.length > 0) return;
+
+  // A card refused again and again for the same reason backs off (doubling, at most 30 minutes),
+  // so a banned token or a revoked agent key does not cost an intent and an HCS entry every cooldown.
+  const recent = await db
+    .select({
+      verdict: decisions.verdict,
+      failedCheck: decisions.failedCheck,
+      txId: decisions.txId,
+      txStatus: decisions.txStatus,
+      createdAt: decisions.createdAt,
+    })
+    .from(decisions)
+    .innerJoin(intents, eq(decisions.intentId, intents.id))
+    .where(and(eq(intents.cardId, card.id), eq(decisions.event, "evaluated")))
+    .orderBy(desc(decisions.id))
+    .limit(12);
+  if (backingOff(refusalBackoff(recent, card.conditions.minMinutesSinceLastTrade), now)) return;
 
   const windowStart = new Date(now.getTime() - card.conditions.windowMin * 60_000);
   const history = await db
