@@ -1,7 +1,8 @@
 # `docker compose up` starts postgres, runs migrations once, then api, worker and web.
 # It works from a clean clone with no .env: every value below has a local default.
-# If a .env exists, api and worker receive the variables listed for them below:
-# the owner key goes only to api, the agent key only to worker.
+# If a .env exists, api and worker receive the variables listed for them below.
+# No service ever gets a user's key: owners sign in their own wallet.
+# The agent key goes to the worker (trades) and the api (deploys each user's vault).
 
 x-app: &app
   image: alter-app:dev
@@ -50,6 +51,10 @@ services:
     command: ["node", "packages/db/dist/migrate.js"]
     environment:
       <<: *database-url
+      # Only for databases from before per-user vaults: their rows and vault belong to this account.
+      OWNER_ACCOUNT_ID: ${OWNER_ACCOUNT_ID:-}
+      SMART_WALLET_ADDRESS: ${SMART_WALLET_ADDRESS:-}
+      HEDERA_MIRROR_NODE_URL: ${HEDERA_MIRROR_NODE_URL:-https://testnet.mirrornode.hedera.com}
     depends_on:
       postgres:
         condition: service_healthy
@@ -61,8 +66,11 @@ services:
       <<: [*database-url, *hedera]
       API_HOST: 0.0.0.0
       API_PORT: 3001
-      # Demo-only shortcut: the api signs owner actions. It never gets the agent's key.
-      OWNER_KEY: ${OWNER_KEY:-}
+      # The api deploys each user's vault with the agent key, through the JSON-RPC relay.
+      AGENT_KEY: ${AGENT_KEY:-}
+      HEDERA_RPC_URL: ${HEDERA_RPC_URL:-https://testnet.hashio.io/api}
+      # HMAC key for the session cookie. Without it the api picks a random one per start.
+      SESSION_SECRET: ${SESSION_SECRET:-}
       LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
       LLM_MODEL: ${LLM_MODEL:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
@@ -82,7 +90,7 @@ services:
     command: ["node", "apps/worker/dist/index.js"]
     environment:
       <<: [*database-url, *hedera]
-      # The worker is the only service that gets the agent's key. It never gets the owner's key.
+      # The worker trades with the agent's key. It never gets a user's key.
       AGENT_KEY: ${AGENT_KEY:-}
       WORKER_INTERVAL_MS: ${WORKER_INTERVAL_MS:-5000}
     depends_on:
