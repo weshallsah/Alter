@@ -99,7 +99,6 @@ function TokenChart({ series, frame, range }: { series: PriceSeries; frame: Fram
             const inBucket = fires.filter((f) => f.t >= frame.from + i * frame.bucketMs && f.t < frame.from + (i + 1) * frame.bucketMs);
             if (v === null && inBucket.length === 0) return null;
             return {
-              title: "",
               rows: [
                 ...(v !== null ? [{ key: "var(--viz-line)", label: "HBAR", value: price(v) }] : []),
                 ...VERDICTS.filter((vd) => inBucket.some((f) => f.verdict === vd.id)).map((vd) => ({

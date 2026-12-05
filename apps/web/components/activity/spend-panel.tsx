@@ -82,7 +82,7 @@ export function SpendPanel({
             yTicks={niceTicks(Math.max(...series, 0.0001), 2)}
             yDomain={[0, Math.max(...series, 0.0001)]}
             label={`HBAR spent per interval over ${spoken}`}
-            tip={(i) => ({ title: "", rows: [{ key: "var(--viz-allow)", label: "HBAR spent", value: hbar(series[i] ?? 0) }] })}
+            tip={(i) => ({ rows: [{ key: "var(--viz-allow)", label: "HBAR spent", value: hbar(series[i] ?? 0) }] })}
           >
             {(g) => <Columns g={g} values={series} color="var(--viz-allow)" minH={3} />}
           </TimeChart>

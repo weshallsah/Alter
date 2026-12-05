@@ -88,12 +88,6 @@ export interface Frame {
   n: number;
 }
 
-export const frameOf = (r: { from: string; bucketMs: number; decisions?: unknown[]; series?: unknown[] }, n: number): Frame => ({
-  from: Date.parse(r.from),
-  bucketMs: r.bucketMs,
-  n,
-});
-
 export const VERDICTS: { id: Verdict; label: string; word: string }[] = [
   { id: "allow", label: "Allowed", word: "allowed" },
   { id: "ask", label: "Asked you", word: "asked" },

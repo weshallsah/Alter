@@ -77,7 +77,6 @@ export function HeartbeatPanel({
               const t = data.ticks[i];
               if (!t) return null;
               return {
-                title: "",
                 rows: [
                   { label: t.count === 1 ? "check" : "checks", value: count(t.count) },
                   ...(t.ms !== null ? [{ label: "average", value: `${count(t.ms)} ms` }] : []),

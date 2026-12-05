@@ -83,7 +83,7 @@ export function NetworkPanel({
                 yTicks={[0, 1]}
                 yDomain={[0, Math.max(1, ...data.series.map((s) => s.ticks))]}
                 label={`Checks by all vaults per interval over ${spoken}`}
-                tip={(i) => ({ title: "", rows: [{ label: "checks", value: count(data.series[i]?.ticks ?? 0) }] })}
+                tip={(i) => ({ rows: [{ label: "checks", value: count(data.series[i]?.ticks ?? 0) }] })}
               >
                 {(g) => <Columns g={g} values={data.series.map((s) => s.ticks)} color="var(--viz-muted)" />}
               </TimeChart>
@@ -100,7 +100,7 @@ export function NetworkPanel({
                 label={`Decisions by all vaults per interval over ${spoken}`}
                 tip={(i) => {
                   const s = data.series[i];
-                  return s ? { title: "", rows: VERDICTS.map((v) => ({ key: verdictColor(v.id), label: v.word, value: count(s[v.id]) })) } : null;
+                  return s ? { rows: VERDICTS.map((v) => ({ key: verdictColor(v.id), label: v.word, value: count(s[v.id]) })) } : null;
                 }}
               >
                 {(g) => (

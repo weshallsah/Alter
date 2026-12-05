@@ -24,15 +24,15 @@ export interface Geometry {
 }
 
 export interface TipRow {
-  /** CSS colour of the series key. */
+  /** CSS colour of the series key, drawn as a short stroke. */
   key?: string;
-  /** "line" for a line series, "dot" for markers; bars and areas use a short stroke too. */
   label: string;
   value: string;
 }
 
 export interface Tip {
-  title: string;
+  /** Defaults to the bucket's time span. */
+  title?: string;
   rows: TipRow[];
   note?: string;
 }

@@ -64,8 +64,7 @@ export function DecisionsPanel({
                 const b = data[i];
                 if (!b) return null;
                 return {
-                  title: "",
-                  rows: VERDICTS.map((v) => ({ key: verdictColor(v.id), label: v.word, value: count(b[v.id]) })),
+                    rows: VERDICTS.map((v) => ({ key: verdictColor(v.id), label: v.word, value: count(b[v.id]) })),
                 };
               }}
             >
