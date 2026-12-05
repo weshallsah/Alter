@@ -52,12 +52,12 @@ export function HabitsPlace() {
     : null;
   const defaultTarget: Target | null = urlTarget ?? (wallet.me ? { account: wallet.me.accountId, network: "testnet" } : null);
 
-  // With an account set (the URL's, else the signed-in one), Learn starts on its own once.
+  // With an account set (the URL's, else the signed-in one, even one signed in just now), Learn starts on its own once.
   const started = useRef(false);
   useEffect(() => {
-    if (started.current || !wallet.checked) return;
+    if (started.current || !wallet.checked || !defaultTarget) return;
     started.current = true;
-    if (defaultTarget) void read(defaultTarget);
+    void read(defaultTarget);
   }, [wallet.checked, defaultTarget, read]);
 
   const onRead = useCallback(
