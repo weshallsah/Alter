@@ -4,7 +4,7 @@ import { schema, type Db } from "@alter/db";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import { cardMetrics, emptyMetrics, type CardMetrics } from "../card-metrics.js";
+import { cardMetrics, emptyMetrics, shownVerdict, type CardMetrics } from "../card-metrics.js";
 import { chainOf, type ChainOps } from "../chain.js";
 import { requireAccount, requireDb, type AppDeps } from "../deps.js";
 import { findVault, latestCharter } from "../vaults.js";
@@ -122,7 +122,9 @@ const zero = (): VerdictCounts => ({ allow: 0, ask: 0, refuse: 0 });
 async function verdictBuckets(db: Db, w: Window, owner: string | null): Promise<Map<number, VerdictCounts>> {
   const rows = await rowsOf<{ bucket: number; verdict: Verdict; n: number }>(
     db,
-    sql`SELECT ${bucketOf(decisions.createdAt, w.bucketMs)} AS bucket, ${decisions.verdict} AS verdict, count(*)::int AS n
+    sql`SELECT ${bucketOf(decisions.createdAt, w.bucketMs)} AS bucket,
+          CASE WHEN ${decisions.verdict} = 'allow' AND ${decisions.txStatus} IS DISTINCT FROM 'SUCCESS' THEN 'refuse' ELSE ${decisions.verdict} END AS verdict,
+          count(*)::int AS n
         FROM ${decisions}
         JOIN ${intents} ON ${intents.id} = ${decisions.intentId}
         JOIN ${cards} ON ${cards.id} = ${intents.cardId}
@@ -279,7 +281,7 @@ export const activityRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => 
           fires: inRange
             .filter((e) => e.event === "evaluated" && tokenCards.has(e.cardId))
             .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
-            .map((e) => ({ at: e.createdAt.toISOString(), verdict: e.verdict, cardId: e.cardId })),
+            .map((e) => ({ at: e.createdAt.toISOString(), verdict: shownVerdict(e), cardId: e.cardId })),
         };
       }),
     );
@@ -289,8 +291,8 @@ export const activityRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => 
         const mine = inRange.filter((e) => e.cardId === c.id);
         const refusedByRule: Record<string, number> = {};
         for (const e of mine) {
-          if (e.event === "evaluated" && e.verdict === "refuse") {
-            const rule = e.failedCheck ?? "other";
+          if (e.event === "evaluated" && shownVerdict(e) === "refuse") {
+            const rule = e.verdict === "allow" ? "onchain_rejected" : (e.failedCheck ?? "other");
             refusedByRule[rule] = (refusedByRule[rule] ?? 0) + 1;
           }
         }

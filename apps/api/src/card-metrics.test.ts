@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardMetrics, evidenceAtArm, evidenceFromHabit, txIdTime, type DecisionEvent } from "./card-metrics.js";
+import { cardMetrics, evidenceAtArm, evidenceFromHabit, shownVerdict, txIdTime, type DecisionEvent } from "./card-metrics.js";
 
 const A = "card-a";
 const B = "card-b";
@@ -23,6 +23,18 @@ describe("cardMetrics", () => {
     ]);
     expect(m.get(A)).toEqual({ fires: 4, allowed: 1, asked: 2, approved: 1, rejected: 1, refused: 1, lastFiredAt: "2026-12-05T10:10:00.000Z" });
     expect(m.get(B)).toMatchObject({ fires: 1, refused: 1, lastFiredAt: "2026-12-05T08:00:00.000Z" });
+  });
+
+  it("counts an allowed trade the vault rejected as refused", () => {
+    const rows: DecisionEvent[] = [
+      { cardId: A, event: "evaluated", verdict: "allow", txStatus: "SUCCESS", createdAt: "2026-12-05T10:00:00Z" },
+      { cardId: A, event: "evaluated", verdict: "allow", txStatus: "CONTRACT_REVERT_EXECUTED", createdAt: "2026-12-05T10:05:00Z" },
+      { cardId: A, event: "evaluated", verdict: "allow", txStatus: null, createdAt: "2026-12-05T10:06:00Z" },
+    ];
+    const m = cardMetrics(rows).get(A)!;
+    expect([m.fires, m.allowed, m.refused]).toEqual([3, 1, 2]);
+    expect(shownVerdict({ event: "evaluated", verdict: "allow" })).toBe("allow");
+    expect(shownVerdict({ event: "approved", verdict: "allow", txStatus: null })).toBe("allow");
   });
 
   it("an owner answer is not a fire", () => {
