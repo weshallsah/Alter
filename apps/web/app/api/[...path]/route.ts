@@ -10,7 +10,8 @@ async function handle(req: Request, ctx: { params: Promise<{ path: string[] }> }
   const headers: Record<string, string> = {};
   const cookie = req.headers.get("cookie");
   if (cookie) headers.cookie = cookie;
-  const init: RequestInit = { method: req.method, cache: "no-store", headers, signal: AbortSignal.timeout(60_000) };
+  const init: RequestInit = { method: req.method, cache: "no-store", headers, signal: AbortSignal.timeout(path[0] === "vault" ? 180_000 : 60_000) };
+  // A vault deploy waits up to 120 s for its receipt plus mirror retries.
 
   if (req.method !== "GET") {
     // Changes must come from this dashboard as JSON. A form on another site
@@ -30,7 +31,10 @@ async function handle(req: Request, ctx: { params: Promise<{ path: string[] }> }
     // The session cookie is set and cleared by the API; pass it through untouched.
     for (const c of res.headers.getSetCookie()) out.append("set-cookie", c);
     return new Response(await res.text(), { status: res.status, headers: out });
-  } catch {
+  } catch (err) {
+    if ((err as Error).name === "TimeoutError") {
+      return Response.json({ error: "This is taking longer than usual. It may still finish; check again in a minute." }, { status: 504 });
+    }
     return Response.json({ error: "The API is not reachable. Is it running?" }, { status: 502 });
   }
 }
