@@ -114,18 +114,16 @@ export function useHabitReading() {
     });
     setReading({ phase: "reading", target, stages: set("replay", { state: "active" }) });
 
-    let agreeing = 0;
     for (const h of data.habits) {
       const p = prices[h.evidenceHash]!;
       if (p.error) continue;
       const mine = runReplay(h, p.points, null);
       p.clientReplay = mine;
       p.agrees = h.replay ? sameReplay(mine, h.replay) : null;
-      if (p.agrees) agreeing++;
     }
     set("replay", {
       state: "done",
-      detail: `${plural(buys, "buy")} replayed; ${agreeing} of ${plural(data.habits.length, "replay")} match the api's to the fire`,
+      detail: `${plural(buys, "buy")} replayed against the price line`,
     });
     setReading({ phase: "done", target, stages, data, prices });
   }, []);
