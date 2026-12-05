@@ -248,9 +248,9 @@ describe("migration 0008 (hashed session ids)", () => {
   });
 });
 
-describe("migration 0010 (approval schedule closed)", () => {
+describe("migration 0011 (approval schedule closed)", () => {
   it("leaves only turned-down asks with a schedule open", async () => {
-    db = await createTestDatabase({ folder: folderBefore("0010") });
+    db = await createTestDatabase({ folder: folderBefore("0011") });
     const c = await db.pool.query(`${card("0.0.1")} RETURNING id`);
     const i = await db.pool.query(
       `INSERT INTO intents (card_id, token_in, token_out, amount_in, expected_slippage_bps, hash, reason)
