@@ -119,7 +119,7 @@ function Starters({ prompts, onPick, disabled }: { prompts: string[] | null; onP
       <p className="mt-6 max-w-[380px] text-center text-[15px] leading-[1.4] tracking-[-0.01em] text-balance text-sub">
         Teach Alter a card, ask why it did something, or tell it what to change.
       </p>
-      <ul className="mt-8 flex w-full flex-col gap-2" aria-label="Try asking">
+      <ul className="mt-8 flex w-full flex-col border-t border-hair" aria-label="Try asking">
         {prompts
           ? prompts.map((p, i) => (
               <motion.li key={p} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring, delay: 0.04 * i }}>
@@ -127,7 +127,7 @@ function Starters({ prompts, onPick, disabled }: { prompts: string[] | null; onP
                   type="button"
                   disabled={disabled}
                   onClick={() => onPick(p)}
-                  className="group flex min-h-[52px] w-full items-center justify-between gap-4 rounded-[16px] bg-field px-4 py-3 text-left text-[15px] leading-[1.35] tracking-[-0.01em] text-ink transition-[background-color,transform] duration-150 hover:bg-chip active:scale-[0.99] disabled:opacity-60"
+                  className="group flex min-h-[52px] w-full items-center justify-between gap-4 border-b border-hair py-3 text-left text-[15px] leading-[1.35] tracking-[-0.01em] text-ink disabled:opacity-60"
                 >
                   <span>{p}</span>
                   <span aria-hidden="true" className="flex-none text-grey transition-transform duration-150 group-hover:translate-x-0.5">
@@ -137,8 +137,8 @@ function Starters({ prompts, onPick, disabled }: { prompts: string[] | null; onP
               </motion.li>
             ))
           : [0, 1, 2].map((i) => (
-              <li key={i}>
-                <Skeleton className="h-[52px] w-full" radius={16} />
+              <li key={i} className="border-b border-hair">
+                <Skeleton className="my-[14px] h-6 w-full" radius={6} />
               </li>
             ))}
       </ul>

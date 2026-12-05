@@ -154,7 +154,7 @@ function ConnectFlow({ tray }: { tray: TrayHandle }) {
           <p className="text-[15px] leading-[1.4] tracking-[-0.01em] text-sub">
             Alter reads your account and asks your wallet to sign. It never holds your keys.
           </p>
-          <div role="radiogroup" aria-label="Wallet" className="mt-5 flex flex-col gap-2" onKeyDown={moveChoice}>
+          <div role="radiogroup" aria-label="Wallet" className="mt-4 flex flex-col" onKeyDown={moveChoice}>
             {CHOICES.map((c) => {
               const on = c.id === choice;
               return (
@@ -167,8 +167,7 @@ function ConnectFlow({ tray }: { tray: TrayHandle }) {
                   data-choice={c.id}
                   onClick={() => setChoice(c.id)}
                   className={cx(
-                    "flex h-[60px] items-center justify-between gap-3 rounded-[14px] px-4 text-left transition-[background-color,transform] duration-150 active:scale-[0.99]",
-                    on ? "bg-chip" : "bg-field hover:bg-chip",
+                    "group flex h-[60px] items-center justify-between gap-3 border-b border-hair text-left last:border-b-0",
                   )}
                 >
                   <span className="flex flex-col">
@@ -179,7 +178,7 @@ function ConnectFlow({ tray }: { tray: TrayHandle }) {
                     aria-hidden="true"
                     className={cx(
                       "flex size-5 flex-none items-center justify-center rounded-full transition-colors duration-150",
-                      on ? "bg-accent text-on-accent" : "shadow-[inset_0_0_0_1.5px_var(--hair)]",
+                      on ? "bg-accent text-on-accent" : "shadow-[inset_0_0_0_1.5px_var(--hair)] group-hover:shadow-[inset_0_0_0_1.5px_var(--grey)]",
                     )}
                   >
                     {on ? (
@@ -260,7 +259,7 @@ function ConnectFlow({ tray }: { tray: TrayHandle }) {
 /** The exact text the wallet signs (spec D5), line for line, values in mono. */
 function SignedMessage({ request }: { request: SignInRequest | null }) {
   return (
-    <div className="mt-4 rounded-[14px] bg-field px-4 py-3" aria-busy={!request}>
+    <div className="mt-4 border-t border-hair pt-3" aria-busy={!request}>
       <p className="text-[13px] leading-[18px] text-grey">Message</p>
       {request ? (
         <p className="mt-1 text-[15px] leading-[22px] text-ink" aria-label={`Message to sign: ${request.message}`}>

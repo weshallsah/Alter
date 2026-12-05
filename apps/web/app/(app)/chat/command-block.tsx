@@ -31,7 +31,7 @@ export function CommandBlock({ command, done, onDone }: { command: Command; done
   const n = command.calls.length;
   const note = n ? (n === 1 ? "Your wallet signs one call" : `Your wallet signs ${n} calls`) : "No signature needed";
   return (
-    <div className="flex items-center gap-4 rounded-[18px] bg-field py-3 pr-3 pl-4">
+    <div className="flex items-center gap-4 border-y border-hair py-3">
       <div className="min-w-0 flex-1">
         <p className="text-[15px] leading-5 font-medium tracking-[-0.01em] text-ink">{command.summary}</p>
         <p className="mt-0.5 text-[13px] leading-[18px] text-sub">
