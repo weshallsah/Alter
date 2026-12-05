@@ -1,4 +1,5 @@
 import { signMessageAsWallet } from "@alter/chain";
+import { isSignInMessageFor } from "@alter/core";
 import { schema } from "@alter/db";
 import { PrivateKey } from "@hashgraph/sdk";
 import { eq } from "drizzle-orm";
@@ -36,7 +37,7 @@ describe("POST /auth/nonce", () => {
     expect(a.nonce).not.toBe(b.nonce);
     const lines = a.message.split("\n");
     expect(lines.slice(0, 6)).toEqual([
-      "Sign in to Alter",
+      "Sign in to Alter at localhost:3000",
       `account: ${ed.accountId}`,
       `nonce: ${a.nonce}`,
       "domain: localhost:3000",
@@ -53,7 +54,9 @@ describe("POST /auth/nonce", () => {
   it("names the configured app origin", async () => {
     const app = buildApp({ checkDb: h.db.ping, db: h.db.db, sessionSecret: SECRET, chain: h.chain.ops, rateLimits: RELAXED, appOrigin: "https://alter.example/some/path" });
     const { message } = (await app.inject({ method: "POST", url: "/auth/nonce", payload: { accountId: ed.accountId } })).json();
+    expect(message).toMatch(/^Sign in to Alter at alter\.example\n/);
     expect(message).toContain("\ndomain: alter.example\nuri: https://alter.example\n");
+    expect(isSignInMessageFor(message, ed.accountId, message.split("\n")[2].slice(7), { host: "alter.example", origin: "https://alter.example" })).toBe(true);
     await app.close();
   });
 

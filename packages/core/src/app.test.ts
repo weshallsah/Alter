@@ -35,7 +35,7 @@ describe("app schemas", () => {
     const ctx = { origin: "https://alter.example/x", issuedAt: new Date("2026-12-05T10:00:00Z"), expiresAt: new Date("2026-12-05T10:05:00Z") };
     expect(signInMessage("0.0.7", "abc", ctx)).toBe(
       [
-        "Sign in to Alter",
+        "Sign in to Alter at alter.example",
         "account: 0.0.7",
         "nonce: abc",
         "domain: alter.example",
@@ -47,12 +47,50 @@ describe("app schemas", () => {
     );
   });
   it("recognises only sign-in messages for the given account and nonce", () => {
-    const ctx = { origin: "http://localhost:3000", issuedAt: new Date(), expiresAt: new Date() };
+    const ctx = { origin: "http://localhost:3000", issuedAt: new Date(), expiresAt: new Date(Date.now() + 300_000) };
     expect(isSignInMessageFor(signInMessage("0.0.7", "abc", ctx), "0.0.7", "abc")).toBe(true);
     expect(isSignInMessageFor(signInMessage("0.0.7", "abc"), "0.0.7", "abc")).toBe(true);
     expect(isSignInMessageFor(signInMessage("0.0.8", "abc", ctx), "0.0.7", "abc")).toBe(false);
     expect(isSignInMessageFor(signInMessage("0.0.7", "abd", ctx), "0.0.7", "abc")).toBe(false);
     expect(isSignInMessageFor(`${signInMessage("0.0.7", "abc", ctx)}\nTransfer everything`, "0.0.7", "abc")).toBe(false);
     expect(isSignInMessageFor(signInMessage("0.0.7", "abc", ctx).replace("uri:", "url:"), "0.0.7", "abc")).toBe(false);
+  });
+
+  describe("checks the values against the page asking for the signature", () => {
+    const NOW = new Date("2026-12-05T10:01:00Z");
+    const site = { host: "app.altrego.org", origin: "https://app.altrego.org" };
+    const ctx = { origin: "https://app.altrego.org", issuedAt: new Date("2026-12-05T10:00:00Z"), expiresAt: new Date("2026-12-05T10:05:00Z") };
+    const good = signInMessage("0.0.7", "abc", ctx);
+    const ok = (message: string, s = site, now = NOW) => isSignInMessageFor(message, "0.0.7", "abc", s, now);
+
+    it("accepts the message the api issues for this page", () => {
+      expect(good.split("\n")[0]).toBe("Sign in to Alter at app.altrego.org");
+      expect(ok(good)).toBe(true);
+      expect(ok(signInMessage("0.0.7", "abc", { ...ctx, origin: "http://localhost:3000" }), { host: "localhost:3000", origin: "http://localhost:3000" })).toBe(true);
+    });
+    it("refuses another site's message, and the bare form", () => {
+      const evil = signInMessage("0.0.7", "abc", { ...ctx, origin: "https://altrego.org.evil.example" });
+      expect(ok(evil)).toBe(false);
+      expect(ok(signInMessage("0.0.7", "abc"))).toBe(false);
+    });
+    it("refuses a first line that names another domain than the domain field", () => {
+      expect(ok(good.replace("Sign in to Alter at app.altrego.org", "Sign in to Alter at evil.example"))).toBe(false);
+      expect(isSignInMessageFor(good.replace("Sign in to Alter at app.altrego.org", "Sign in to Alter"), "0.0.7", "abc")).toBe(false);
+    });
+    it("refuses a uri other than the page's origin", () => {
+      expect(ok(good.replace("uri: https://app.altrego.org", "uri: http://app.altrego.org"))).toBe(false);
+      expect(ok(good.replace("uri: https://app.altrego.org", "uri: https://evil.example"))).toBe(false);
+    });
+    it("refuses another chain", () => {
+      expect(ok(good.replace("chain: hedera:testnet", "chain: hedera:mainnet"))).toBe(false);
+    });
+    it("refuses an expired message, and one issued more than 5 minutes from now", () => {
+      expect(ok(good, site, new Date("2026-12-05T10:05:00Z"))).toBe(false);
+      expect(ok(good, site, new Date("2026-12-05T09:54:59Z"))).toBe(false);
+      expect(ok(good, site, new Date("2026-12-05T09:55:00Z"))).toBe(true);
+      const late = signInMessage("0.0.7", "abc", { ...ctx, issuedAt: new Date("2026-12-05T10:07:00Z"), expiresAt: new Date("2026-12-05T10:12:00Z") });
+      expect(ok(late)).toBe(false);
+      expect(ok(good.replace("issued-at: 2026-12-05T10:00:00.000Z", "issued-at: yesterday"))).toBe(false);
+    });
   });
 });
