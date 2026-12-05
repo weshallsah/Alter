@@ -359,6 +359,47 @@ describe("worker tick with per-user vaults", () => {
     }
   });
 
+  it("stores the intent before the trade is sent and tags the trade with it", async () => {
+    await addVault(A);
+    await addCharter(A.owner, 2);
+    const card = await addCard(A.owner);
+    await seedRise();
+    const { ops, calls } = fakeChain(new Map([[A.vault, wallet(A.vault)]]));
+    const seen: { memo?: string; intents: string[]; decisions: number }[] = [];
+    const swap = ops.swap;
+    ops.swap = async (client, address, args, memo) => {
+      const stored = await db.db.select().from(schema.intents).where(eq(schema.intents.cardId, card.id));
+      seen.push({ memo, intents: stored.map((i) => i.id), decisions: (await db.db.select().from(schema.decisions)).length });
+      return swap(client, address, args, memo);
+    };
+
+    await tick(deps(ops));
+
+    expect(calls.swaps).toHaveLength(1);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.intents).toHaveLength(1);
+    expect(seen[0]!.decisions).toBe(0);
+    expect(seen[0]!.memo).toBe(`alter intent ${seen[0]!.intents[0]}`);
+    expect((await decisionsByCard()).get(card.id)).toMatchObject({ verdict: "allow", txId: "0.0.9@1.0" });
+  });
+
+  it("keeps a card in cooldown after a crash left its intent without a decision", async () => {
+    await addVault(A);
+    await addCharter(A.owner, 2);
+    const card = await addCard(A.owner);
+    await seedRise();
+    // What a worker that died after sending the swap leaves behind.
+    await db.db
+      .insert(schema.intents)
+      .values({ cardId: card.id, tokenIn: "HBAR", tokenOut: SAUCE, amountIn: 1, expectedSlippageBps: 1, hash: "crashed", reason: "r", createdAt: new Date(Date.now() - 60_000) });
+    const { ops, calls } = fakeChain(new Map([[A.vault, wallet(A.vault)]]));
+
+    await tick(deps(ops));
+
+    expect(calls.swaps).toEqual([]);
+    expect(await db.db.select().from(schema.intents)).toHaveLength(1);
+  });
+
   it("reconciles each owner's asks from the mirror node and logs them with owner and vault", async () => {
     await addVault(A);
     await addVault(B);

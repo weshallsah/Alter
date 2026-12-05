@@ -44,7 +44,7 @@ export interface ChainOps {
   readWallet: (wallet: Address) => Promise<WalletState>;
   getPool: (tokenId: string) => Promise<PoolState>;
   quoteHbarToToken: (amountInTinybar: bigint, tokenAddress: Address) => Promise<bigint>;
-  swap: (client: Client, wallet: Address, args: [Address, bigint, bigint]) => Promise<TxOutcome>;
+  swap: (client: Client, wallet: Address, args: [Address, bigint, bigint], memo?: string) => Promise<TxOutcome>;
   createOwnerSwapSchedule: typeof createOwnerSwapSchedule;
   getScheduleExecution: typeof getScheduleExecution;
   deleteSchedule: typeof deleteSchedule;
@@ -55,7 +55,7 @@ export const hederaOps: ChainOps = {
   readWallet,
   getPool,
   quoteHbarToToken,
-  swap: (client, wallet, args) => sendWalletTx(client, wallet, "swap", args),
+  swap: (client, wallet, args, memo) => sendWalletTx(client, wallet, "swap", args, { memo }),
   createOwnerSwapSchedule,
   getScheduleExecution,
   deleteSchedule,
@@ -178,7 +178,8 @@ async function act(deps: AgentDeps, ctx: VaultCtx, decision: Decision, intent: I
     }
   }
   if (decision.verdict !== "allow") return {};
-  const tx = await ops(deps).swap(deps.client, ctx.vault, [pool.token.address, toTinybar(intent.amountIn), minOut]);
+  // The memo ties the transaction to its intent, so a trade sent before a crash can be found on the mirror node.
+  const tx = await ops(deps).swap(deps.client, ctx.vault, [pool.token.address, toTinybar(intent.amountIn), minOut], `alter intent ${intent.id}`);
   return { tx };
 }
 
@@ -227,6 +228,7 @@ async function runCard(
     .from(pricePoints)
     .where(and(eq(pricePoints.tokenId, tokenId), gte(pricePoints.at, windowStart)))
     .orderBy(asc(pricePoints.at));
+  // Every intent counts, also one still pending (no decision yet) from a run that crashed mid-trade.
   const [last] = await db
     .select({ createdAt: intents.createdAt })
     .from(intents)
@@ -258,6 +260,21 @@ async function runCard(
   const minOut = minOutFor(spot, charter.maxSlippageBps);
   deps.log(`card ${card.id.slice(0, 8)} matched -> ${decision.verdict}${decision.failedCheck ? ` (${decision.failedCheck})` : ""}`);
 
+  // Stored before anything is sent: after a crash this intent, still without a decision, keeps the card in cooldown.
+  const intentHash = sha256(intentHashInput(intent));
+  await db.insert(intents).values({
+    id: intent.id,
+    cardId: card.id,
+    tokenIn: intent.tokenIn,
+    tokenOut: intent.tokenOut,
+    tokenOutSymbol: intent.tokenOutSymbol ?? null,
+    amountIn: intent.amountIn,
+    expectedSlippageBps: intent.expectedSlippageBps,
+    hash: intentHash,
+    reason: intent.reason,
+    createdAt: now,
+  });
+
   let acted: Acted = {};
   let explanation = decision.explanation;
   try {
@@ -272,7 +289,6 @@ async function runCard(
     explanation += ` ${revertWords(acted.tx.revert, acted.tx.status)}`;
   }
 
-  const intentHash = sha256(intentHashInput(intent));
   const message: HcsDecisionMessage = {
     v: 1,
     type: "decision",
@@ -292,18 +308,6 @@ async function runCard(
   const hcsSequence = await logToHcs(deps, message);
 
   await db.transaction(async (tx) => {
-    await tx.insert(intents).values({
-      id: intent.id,
-      cardId: card.id,
-      tokenIn: intent.tokenIn,
-      tokenOut: intent.tokenOut,
-      tokenOutSymbol: intent.tokenOutSymbol ?? null,
-      amountIn: intent.amountIn,
-      expectedSlippageBps: intent.expectedSlippageBps,
-      hash: intentHash,
-      reason: intent.reason,
-      createdAt: now,
-    });
     await tx.insert(decisions).values({
       intentId: intent.id,
       event: "evaluated",
