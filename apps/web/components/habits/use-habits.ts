@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { api } from "@/lib/client";
 import type { HabitsResponse, Network, ReplayReport } from "@/lib/types";
 import { priceRange, runReplay, sameReplay, type PricePoint } from "./model";
@@ -133,7 +133,6 @@ export function useHabitReading() {
     setReading({ phase: "idle" });
   }, []);
 
-  useEffect(() => () => void run.current++, []);
 
   return { reading, read, reset };
 }
