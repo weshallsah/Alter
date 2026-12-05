@@ -54,7 +54,7 @@ const table: Row[] = [
     intent: { amountIn: 5 },
     verdict: "ask",
     failedCheck: "per_trade_limit",
-    explains: /owner's approval.*5 HBAR.*per-trade limit is 2 HBAR/,
+    explains: /your signature.*5 HBAR.*per-trade limit is 2 HBAR/,
   },
   {
     name: "just above the per-trade limit",
@@ -65,7 +65,7 @@ const table: Row[] = [
   },
 
   // refuse: one row per check
-  { name: "paused", state: { paused: true }, verdict: "refuse", failedCheck: "paused", explains: /owner has paused the agent/ },
+  { name: "paused", state: { paused: true }, verdict: "refuse", failedCheck: "paused", explains: /You paused the agent/ },
   {
     name: "banned token",
     intent: { tokenOut: BANNED, tokenOutSymbol: "RUG" },
