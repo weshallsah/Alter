@@ -220,6 +220,16 @@ describe("migration 0006 (one vault per owner EVM address)", () => {
   });
 });
 
+describe("migration 0008 (hashed session ids)", () => {
+  it("ends every session stored before ids were hashed", async () => {
+    db = await createTestDatabase({ folder: folderBefore("0008") });
+    await db.pool.query(`INSERT INTO sessions (id, account_id, expires_at) VALUES ('raw-id', '0.0.1', now() + interval '1 day')`);
+    await runMigrations(db.url);
+    expect(await appliedCount(db)).toBe(LATEST);
+    expect((await db.pool.query(`SELECT 1 FROM sessions`)).rowCount).toBe(0);
+  });
+});
+
 describe("seedLegacyVault", () => {
   it("adds the demo vault row from recorded mirror responses, once", async () => {
     db = await createTestDatabase();

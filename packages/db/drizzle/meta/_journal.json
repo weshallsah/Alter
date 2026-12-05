@@ -57,6 +57,13 @@
       "when": 1796477750097,
       "tag": "0007_nonce_issued_at",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796477830107,
+      "tag": "0008_session_id_hash",
+      "breakpoints": true
     }
   ]
 }

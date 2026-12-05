@@ -13,8 +13,10 @@ export interface AppDeps {
   sessionSecret?: string;
   /** The dashboard's origin, named in the sign-in message. Defaults to APP_ORIGIN, then http://localhost:3000. */
   appOrigin?: string;
-  /** Adds `Secure` to the session cookie. Defaults to NODE_ENV === "production". */
+  /** Adds `Secure` to the session cookie. Defaults to COOKIE_SECURE=1 or NODE_ENV === "production". */
   secureCookies?: boolean;
+  /** Session cookie name. Defaults to SESSION_COOKIE_NAME, then `__Host-alter_session` when Secure, else `alter_session`. */
+  sessionCookieName?: string;
   /** Chain reads and the vault deploy. Each missing entry falls back to the live @alter/chain call. */
   chain?: Partial<ChainOps>;
   /** Pause between chain re-reads while the mirror node catches up. Tests pass a no-op. */

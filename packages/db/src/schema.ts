@@ -40,7 +40,7 @@ export const vaults = pgTable("vaults", {
   createdAt: createdAt(),
 }, (t) => [uniqueIndex("vaults_owner_evm_unique").on(t.ownerEvm)]);
 
-/** A signed-in wallet. The cookie carries the id plus an HMAC of it. */
+/** A signed-in wallet. The cookie carries a random id plus an HMAC of it; this table keeps only sha256(id). */
 export const sessions = pgTable("sessions", {
   id: text("id").primaryKey(),
   accountId: text("account_id").notNull(),

@@ -2,11 +2,11 @@ import { randomBytes } from "node:crypto";
 import { MirrorError, publicKeyFromMirror, UnsupportedKeyError, verifyMessageSignature } from "@alter/chain";
 import { AuthNonceInputSchema, AuthVerifyInputSchema, signInMessage } from "@alter/core";
 import { schema } from "@alter/db";
-import { and, eq, gt, isNull, lt } from "drizzle-orm";
+import { and, eq, gt, isNull } from "drizzle-orm";
 import type { FastifyPluginAsync } from "fastify";
 import { chainOf } from "../chain.js";
 import { HttpError, requireAccount, requireDb, type AppDeps } from "../deps.js";
-import { clearSessionCookie, sessionIdOf, startSession } from "../session.js";
+import { clearSessionCookie, hashSessionId, sessionIdOf, startSession, sweepAuthRows } from "../session.js";
 import { findVault, presentVault } from "../vaults.js";
 
 const { authNonces, sessions } = schema;
@@ -27,7 +27,7 @@ export const authRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     const nonce = randomBytes(16).toString("hex");
     const issuedAt = new Date();
     const expiresAt = new Date(issuedAt.getTime() + NONCE_MS);
-    await db.delete(authNonces).where(lt(authNonces.expiresAt, new Date()));
+    await sweepAuthRows(db);
     await db.insert(authNonces).values({ nonce, accountId, issuedAt, expiresAt });
     return { nonce, message: signInMessage(accountId, nonce, { origin, issuedAt, expiresAt }) };
   });
@@ -75,7 +75,7 @@ export const authRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
   app.post("/auth/logout", async (req, reply) => {
     requireAccount(deps, req);
     const id = sessionIdOf(deps, req.headers.cookie);
-    if (id) await requireDb(deps).delete(sessions).where(eq(sessions.id, id));
+    if (id) await requireDb(deps).delete(sessions).where(eq(sessions.id, hashSessionId(id)));
     clearSessionCookie(deps, reply);
     return { ok: true };
   });
