@@ -84,6 +84,39 @@ These types live in `packages/core/src/app.ts` (zod schemas + inferred types) an
 | GET `/network` | – | `range` | `{vaults, armedCards, ticksPerMin, decisionsPerMin:{allow,ask,refuse}, agentBalanceHbar, hcsMessages, lastTickAt}` (aggregates only) |
 - New table `worker_ticks` (id, at, duration_ms, vaults_read, decisions, error text null), written by the worker each tick, pruned after 7 days.
 
+### Operations console (agent events)
+Every step of every worker tick, for the Advanced view. Schemas and types: `packages/core/src/agent-events.ts` (`AgentEventSchema`, `AgentEventsResponseSchema`, `AgentSummarySchema`, `AgentEventDetailSchemas`).
+
+| Method + path | Auth | Query | Response |
+|---|---|---|---|
+| GET `/agent/events` | auth | `since` (id), `before` (id), `limit` 1-500 (200), `kind` (one or comma list) | `{events: AgentEvent[], cursor}` newest first. With `since`: the next `limit` events after it, so polling with `cursor` never skips. `cursor` = largest id returned, else `since`, else null |
+| GET `/agent/stream` | auth | `since` (id) or `Last-Event-ID` header; neither = from now | `text/event-stream`: `ready {cursor}`, then `agent_event` (SSE `id` = event id, data = `AgentEvent`) for each new visible event, polled every 1.5 s; `ping {at}` every 15 s; ends after 5 min so EventSource reconnects with `Last-Event-ID` (and the session is re-checked). At most 4 open per account per replica (429 past it) |
+| GET `/agent/summary` | auth | `range=1h\|24h` (1h) | `AgentSummary`: ticks `{count, perMin, p50Ms, p95Ms, lastAt, skipped}`, mirrorReads `{count, failed, p95Ms}`, cardsEvaluated, triggers, decisions `{allow, ask, refuse}`, swaps `{sent, ok, failed, unknown}`, schedules `{created, deleted, failed}`, hcs `{writes, failures}`, feesHbar, errors `{mirror, hcs, swap, other}`, cards `[{id, tokenId, status, lastEvalAt, lastOutcome, lastTriggerAt, lastDecision{at, verdict, rule}, cooldownLeftMin}]` |
+
+- Web: `apps/web/app/api/agent/stream/route.ts` streams `/agent/stream` through (the catch-all proxy buffers); `/agent/events` and `/agent/summary` go through the catch-all.
+- Scope: the caller's rows (`scope:"owner"`) plus global rows (`scope:"global"`, owner null). Global rows carry no owner, vault, card or error message, only counts and categories. A global `price_read` is shown only for a token the caller has a card on.
+- `AgentEvent` = `{id, at, tickId, scope, vault, cardId, kind, status: ok|skip|fail, ms, detail}`; `detail` by kind:
+
+| kind | scope | detail |
+|---|---|---|
+| `tick_start` | global | `{}` |
+| `tick_end` | global | `{vaultsRead, cardsEvaluated, triggers, decisions, durationMs, error: category\|null}`; status skip = lock taken, fail = tick threw |
+| `lock` | global | `{acquired}`; skip = another worker holds it |
+| `price_read` | global | `{tokenId, symbol, priceHbar, pool}` + ms; fail `{tokenId, category}` |
+| `vault_read` | owner | `{vault, balanceHbar, tokens[{tokenId, balance}], paused, agentSet, spentTodayHbar, perTradeLimitHbar, dailyCapHbar}` + ms; fail `{vault, error, category}` |
+| `card_eval` | owner | `{tokenId, outcome, trigger{changePct, thresholdPct, windowMin, pass}, cooldown{pass, minutesSince, waitMin}, exposure{pct, maxPct, pass}}`; outcome `trigger` (ok) or `no_trigger`, `waiting_approval`, `trade_gap`, `gas_capped`, `backing_off`, `revoked`, `no_price`, `no_vault`, `no_charter`, `charter_pending` (skip; the early ones carry no condition numbers) |
+| `charter_check` | owner | `{name, pass, detail}`, one per check of the decision; status fail when it did not pass |
+| `decision` | owner | `{verdict, rule, intentId, tokenId, amountHbar}` |
+| `swap_sent` | owner | `{intentId, txId, txStatus, amountHbar, error?, category?}` + ms; ok = SUCCESS, skip = sent but UNKNOWN (reconcile settles it), fail = reverted or not sent |
+| `schedule_created` / `schedule_deleted` | owner | `{intentId, scheduleId}` / `{scheduleId}` (+ `error, category` on fail) + ms |
+| `hcs_write` | owner (global for an entry without owner) | `{type: decision\|charter\|card_update, event?, sequence}` + ms; fail `{sequence:null, category, error?}` |
+| `reconcile` | owner | `{what, approvalId?, intentId?, scheduleId?, txId?, txStatus?}`; what = `ask_signed_result`, `ask_signed_gone`, `ask_approved_elsewhere`, `ask_closed`, `answer_logged`, `schedule_ran_after_reject`, `schedule_closed`, `trade_settled`, `orphan_recovered` |
+| `hcs_retry` | owner | `{decisionId, sequence}`; fail when the write failed again or the entry cannot be encoded |
+| `error` | owner, or global for a tick-level failure | `{category, where, message?}`; category from `errorCategory` (core); global errors have no message |
+
+- Summary numbers: ticks = `tick_end` not skipped, per minute over the range or since the first tick in it; mirror reads = `price_read` + `vault_read`; fees = (HCS writes tried × 0.001) + (swaps with a txId × 0.06) + (schedules created + deleted × 0.06) HBAR, the worker's `AGENT_FEE_HBAR`; `lastDecision` and `cooldownLeftMin` come from `decisions` and `intents`, the rest from `agent_events`.
+- New table `agent_events` (migration `0012_agent_events`): `id bigserial, at timestamptz, tick_id uuid, owner_account_id text null, vault text null, card_id uuid null, kind text, status text, ms int null, detail jsonb`; indexes `(owner_account_id, at desc)` and `(at desc)`. The worker collects a tick's events in memory and inserts them in one batch when the tick ends (a failed insert is logged, never fails the tick), and deletes rows older than 3 days at the start of a tick, at most once a minute.
+
 ## Browser signing (`apps/web/lib/wallet/`)
 
 - `DAppConnector` from `@hashgraph/hedera-wallet-connect` with `LedgerId.TESTNET`, methods `hedera_signMessage`, `hedera_signAndExecuteTransaction`; metadata name "Alter", url `https://altrego.org`, icon the ɒ glyph.
