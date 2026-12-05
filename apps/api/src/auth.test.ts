@@ -33,7 +33,27 @@ describe("POST /auth/nonce", () => {
     const b = await nonceFor(ed.accountId);
     expect(a.nonce).toMatch(/^[0-9a-f]{32}$/);
     expect(a.nonce).not.toBe(b.nonce);
-    expect(a.message).toBe(`Sign in to Alter\naccount: ${ed.accountId}\nnonce: ${a.nonce}`);
+    const lines = a.message.split("\n");
+    expect(lines.slice(0, 6)).toEqual([
+      "Sign in to Alter",
+      `account: ${ed.accountId}`,
+      `nonce: ${a.nonce}`,
+      "domain: localhost:3000",
+      "uri: http://localhost:3000",
+      "chain: hedera:testnet",
+    ]);
+    const issued = Date.parse(lines[6]!.replace("issued-at: ", ""));
+    const expires = Date.parse(lines[7]!.replace("expiration-time: ", ""));
+    expect(Math.abs(issued - Date.now())).toBeLessThan(5000);
+    expect(expires - issued).toBe(5 * 60_000);
+    expect(lines).toHaveLength(8);
+  });
+
+  it("names the configured app origin", async () => {
+    const app = buildApp({ checkDb: h.db.ping, db: h.db.db, sessionSecret: SECRET, chain: h.chain.ops, appOrigin: "https://alter.example/some/path" });
+    const { message } = (await app.inject({ method: "POST", url: "/auth/nonce", payload: { accountId: ed.accountId } })).json();
+    expect(message).toContain("\ndomain: alter.example\nuri: https://alter.example\n");
+    await app.close();
   });
 
   it("rejects a bad account ID", async () => {
@@ -109,6 +129,19 @@ describe("POST /auth/verify", () => {
     const res2 = await verify("0.0.9999999", unknown.nonce, signMessageAsWallet(ed.key, unknown.message));
     expect(res2.statusCode).toBe(401);
     expect(res2.json().error).toMatch(/not found/);
+  });
+
+  it("accepts only a signature over the exact message issued for the nonce", async () => {
+    const { nonce, message } = await nonceFor(ed.accountId);
+    const legacy = `Sign in to Alter\naccount: ${ed.accountId}\nnonce: ${nonce}`;
+    expect((await verify(ed.accountId, nonce, signMessageAsWallet(ed.key, legacy))).statusCode).toBe(401);
+    const again = await nonceFor(ed.accountId);
+    const later = again.message.replace(/expiration-time: .*$/, "expiration-time: 2099-01-01T00:00:00.000Z");
+    expect((await verify(ed.accountId, again.nonce, signMessageAsWallet(ed.key, later))).statusCode).toBe(401);
+    const third = await nonceFor(ed.accountId);
+    const elsewhere = third.message.replace("domain: localhost:3000", "domain: evil.example");
+    expect((await verify(ed.accountId, third.nonce, signMessageAsWallet(ed.key, elsewhere))).statusCode).toBe(401);
+    expect(message).not.toBe(legacy);
   });
 
   it("rejects an account ID with a leading zero", async () => {

@@ -52,6 +52,8 @@ export const sessions = pgTable("sessions", {
 export const authNonces = pgTable("auth_nonces", {
   nonce: text("nonce").primaryKey(),
   accountId: text("account_id").notNull(),
+  /** Written into the signed message, so verify can rebuild it exactly. */
+  issuedAt: timestamp("issued_at", { withTimezone: true }).notNull().defaultNow(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   usedAt: timestamp("used_at", { withTimezone: true }),
 });

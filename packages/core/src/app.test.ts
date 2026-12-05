@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AccountIdSchema, CallSchema, MeSchema, VaultInputSchema, signInMessage } from "./app.js";
+import { AccountIdSchema, CallSchema, MeSchema, VaultInputSchema, isSignInMessageFor, signInMessage } from "./app.js";
 
 describe("app schemas", () => {
   it("lowercases EVM addresses", () => {
@@ -20,5 +20,29 @@ describe("app schemas", () => {
   });
   it("builds the sign-in message", () => {
     expect(signInMessage("0.0.7", "abc")).toBe("Sign in to Alter\naccount: 0.0.7\nnonce: abc");
+  });
+  it("builds the sign-in message with its site and validity window", () => {
+    const ctx = { origin: "https://alter.example/x", issuedAt: new Date("2026-12-05T10:00:00Z"), expiresAt: new Date("2026-12-05T10:05:00Z") };
+    expect(signInMessage("0.0.7", "abc", ctx)).toBe(
+      [
+        "Sign in to Alter",
+        "account: 0.0.7",
+        "nonce: abc",
+        "domain: alter.example",
+        "uri: https://alter.example",
+        "chain: hedera:testnet",
+        "issued-at: 2026-12-05T10:00:00.000Z",
+        "expiration-time: 2026-12-05T10:05:00.000Z",
+      ].join("\n"),
+    );
+  });
+  it("recognises only sign-in messages for the given account and nonce", () => {
+    const ctx = { origin: "http://localhost:3000", issuedAt: new Date(), expiresAt: new Date() };
+    expect(isSignInMessageFor(signInMessage("0.0.7", "abc", ctx), "0.0.7", "abc")).toBe(true);
+    expect(isSignInMessageFor(signInMessage("0.0.7", "abc"), "0.0.7", "abc")).toBe(true);
+    expect(isSignInMessageFor(signInMessage("0.0.8", "abc", ctx), "0.0.7", "abc")).toBe(false);
+    expect(isSignInMessageFor(signInMessage("0.0.7", "abd", ctx), "0.0.7", "abc")).toBe(false);
+    expect(isSignInMessageFor(`${signInMessage("0.0.7", "abc", ctx)}\nTransfer everything`, "0.0.7", "abc")).toBe(false);
+    expect(isSignInMessageFor(signInMessage("0.0.7", "abc", ctx).replace("uri:", "url:"), "0.0.7", "abc")).toBe(false);
   });
 });

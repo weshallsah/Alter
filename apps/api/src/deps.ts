@@ -11,6 +11,8 @@ export interface AppDeps {
   db?: Db;
   /** HMAC key for the session cookie, 32+ characters. Sign-in answers 503 without it. */
   sessionSecret?: string;
+  /** The dashboard's origin, named in the sign-in message. Defaults to APP_ORIGIN, then http://localhost:3000. */
+  appOrigin?: string;
   /** Adds `Secure` to the session cookie. Defaults to NODE_ENV === "production". */
   secureCookies?: boolean;
   /** Chain reads and the vault deploy. Each missing entry falls back to the live @alter/chain call. */
