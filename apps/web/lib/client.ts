@@ -24,7 +24,8 @@ export async function api<T>(path: string, method: "GET" | "POST" | "PATCH" = "G
     res = await fetch(`/api${path}`, {
       method,
       cache: "no-store",
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      // writes get the proxy's budget: a vault deploy can take longer than a read
+      signal: AbortSignal.timeout(method === "GET" ? REQUEST_TIMEOUT_MS : path.startsWith("/vault") ? 180_000 : 60_000),
       ...(method === "GET" ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) }),
     });
   } catch (err) {
