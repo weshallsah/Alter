@@ -7,7 +7,7 @@ export function Place({ title, lede, children }: { title: string; lede?: string;
       <h1 id="place-title" className="text-[36px] leading-[1.04] font-medium tracking-[-0.03em] text-ink md:text-[44px]">
         {title}
       </h1>
-      {lede ? <p className="mt-3 text-[16px] leading-[1.4] tracking-[-0.01em] text-sub">{lede}</p> : null}
+      {lede ? <p className="mt-3 text-[16px] leading-[1.4] tracking-[-0.01em] text-pretty text-sub">{lede}</p> : null}
       <div className="mt-12 md:mt-16">{children}</div>
     </section>
   );
@@ -30,8 +30,8 @@ export function PlaceState({
   return (
     <div className="flex flex-col items-center pt-2 text-center">
       <Art name={art} width={artWidth} />
-      <p className="mt-8 text-[17px] leading-[1.35] tracking-[-0.01em] text-ink">{title}</p>
-      {hint ? <p className="mt-2 max-w-[380px] text-[15px] leading-[1.4] tracking-[-0.01em] text-sub">{hint}</p> : null}
+      <p className="mt-8 max-w-[440px] text-[17px] leading-[1.35] tracking-[-0.01em] text-balance text-ink">{title}</p>
+      {hint ? <p className="mt-2 max-w-[380px] text-[15px] leading-[1.4] tracking-[-0.01em] text-balance text-sub">{hint}</p> : null}
       {action ? <div className="mt-6">{action}</div> : null}
     </div>
   );
