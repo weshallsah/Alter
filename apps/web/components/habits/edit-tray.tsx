@@ -98,7 +98,7 @@ export function EditTray({
   );
 }
 
-function NumberField({
+export function NumberField({
   label,
   unit,
   value,

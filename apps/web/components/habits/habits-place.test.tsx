@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "@/components/toast";
@@ -63,5 +63,24 @@ describe("HabitsPlace", () => {
     await waitFor(() => expect(screen.getByTestId("habit-list")).toBeTruthy(), { timeout: 5000 });
     await waitFor(() => expect(screen.queryByTestId("reading")).toBeNull());
     expect(screen.getByTestId("read-summary").textContent).toContain("20 trades · since 4 Dec");
+  });
+
+  it("opens Make your own card from +, shows the card sentence and refuses a wait under the floor", async () => {
+    render(
+      <ToastProvider>
+        <HabitsPlace />
+      </ToastProvider>,
+    );
+    const add = await screen.findByRole("button", { name: "Make your own card" });
+    expect(screen.queryByTestId("make-card")).toBeNull();
+    fireEvent.click(add);
+    const sentence = await screen.findByTestId("made-sentence");
+    expect(sentence.textContent).toBe("When SAUCE falls 0.5% or more within 1 minute, buy SAUCE with 2 HBAR, at most once every 5 minutes and only while SAUCE is under 50% of the wallet.");
+    expect(screen.getByText("One card per token stays armed. Arming a new SAUCE card pauses the old one.")).toBeTruthy();
+
+    const wait = screen.getByTestId("make-card").querySelector<HTMLInputElement>('input[name="wait"]')!;
+    fireEvent.change(wait, { target: { value: "2" } });
+    expect(await screen.findByText("A card must wait at least 5 minutes between trades.")).toBeTruthy();
+    expect((screen.getAllByTestId("arm-trigger").at(-1) as HTMLButtonElement).disabled).toBe(true);
   });
 });

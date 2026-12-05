@@ -11,6 +11,8 @@ export interface ArmRequest {
   own: boolean;
   learnedFrom: string;
   network: Network;
+  /** A card the signed-in user typed in themselves: no habit, no account it was learned from. */
+  custom?: boolean;
 }
 
 export interface ArmResult {
@@ -60,11 +62,24 @@ export function armRequest(input: {
   };
 }
 
+/** A card the user made themselves arms through POST /cards, its source text saying so. */
+export function customArmRequest(draft: CardDraft, sentence: string, network: Network): ArmRequest {
+  return {
+    path: "/cards",
+    body: { sourceText: `Made by you: ${sentence}`, conditions: draft.conditions, action: draft.action, confirmed: true },
+    draft,
+    own: false,
+    learnedFrom: "",
+    network,
+    custom: true,
+  };
+}
+
 export function armCopy(req: ArmRequest, tokenSymbol: string): { title: string; sentence: string; source: string | null } {
   return {
-    title: req.own ? "Arm card" : "Arm this pattern for your vault",
+    title: req.custom ? "Arm your card" : req.own ? "Arm card" : "Arm this pattern for your vault",
     sentence: renderCard(req.draft, tokenSymbol),
-    source: req.own ? null : `Learned from ${req.learnedFrom}. It trades from your vault, not theirs.`,
+    source: req.own || req.custom ? null : `Learned from ${req.learnedFrom}. It trades from your vault, not theirs.`,
   };
 }
 

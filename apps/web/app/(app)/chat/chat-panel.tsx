@@ -120,7 +120,7 @@ export const ChatComposer = forwardRef<ComposerHandle, { chat: Chat; onSend: (te
       note={
         <>
           <ShieldCheck size={14} aria-hidden="true" className="flex-none" />
-          <span>Alter never signs. Your wallet does.</span>
+          <span>Answers come from your trades and the Hedera log.</span>
         </>
       }
     />
