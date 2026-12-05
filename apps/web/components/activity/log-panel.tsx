@@ -3,6 +3,7 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useState } from "react";
 import { SkeletonRow } from "@/components/skeleton";
+import { useAdvanced } from "@/lib/advanced";
 import { cx } from "@/lib/cx";
 import { exitFast, spring } from "@/lib/motion";
 import type { DecisionRow, Verdict } from "@/lib/types";
@@ -132,6 +133,7 @@ function LogRow({ d, now }: { d: DecisionRow; now: number }) {
   const amount = `${hbar(d.intent.amountIn)} HBAR of ${d.intent.tokenOutSymbol ?? d.intent.tokenOut}`;
   const shown = shownVerdict(d);
   const rule = shown.rule ? (RULES[shown.rule] ?? shown.rule) : null;
+  const advanced = useAdvanced();
   return (
     <>
       <div className="flex items-center gap-2">
@@ -142,7 +144,18 @@ function LogRow({ d, now }: { d: DecisionRow; now: number }) {
           {agoText(now - Date.parse(d.createdAt))}
         </time>
       </div>
-      <p className="mt-1 line-clamp-2 pl-4 text-[13px] leading-[18px] text-sub">{shownExplanation(d)}</p>
+      <p className={cx("mt-1 pl-4 text-[13px] leading-[18px] text-sub", !advanced && "line-clamp-2")}>{shownExplanation(d)}</p>
+      {advanced && d.checks.length ? (
+        <ul className="mt-1.5 flex flex-col gap-0.5 pl-4 font-mono text-[11.5px] leading-4">
+          {d.checks.map((c) => (
+            <li key={c.name} className="flex gap-2">
+              <span className={c.pass ? "text-sub" : "text-[var(--refuse)]"}>{c.pass ? "pass" : "fail"}</span>
+              <span className="text-ink">{c.name}</span>
+              <span className="truncate text-grey">{c.detail}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 pl-4 font-mono text-[11.5px]">
         {d.hcsUrl && d.hcsSequence !== null ? (
           <a href={d.hcsUrl} target="_blank" rel="noreferrer" className="more">
@@ -155,6 +168,12 @@ function LogRow({ d, now }: { d: DecisionRow; now: number }) {
           <a href={d.txUrl} target="_blank" rel="noreferrer" className="more">
             {shown.rule === "onchain_rejected" ? "Rejected trade" : "Trade"} ›
           </a>
+        ) : null}
+        {advanced && d.txId ? (
+          <span className="text-grey">
+            {d.txId}
+            {d.txStatus ? ` · ${d.txStatus}` : ""}
+          </span>
         ) : null}
       </div>
     </>

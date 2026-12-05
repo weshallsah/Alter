@@ -19,13 +19,15 @@ export const viewport: Viewport = {
 };
 
 // Runs before paint so a dark choice never flashes light.
+// Same for the advanced view; the key matches lib/advanced.ts.
+const advancedScript = `try{if(localStorage.getItem("alter.advanced")==="on")document.documentElement.dataset.advanced="on"}catch(e){}`;
 const themeScript = `try{if(localStorage.getItem("theme")==="dark"){document.documentElement.dataset.theme="dark";document.querySelector('meta[name="theme-color"]')?.setAttribute("content","#24412e")}}catch(e){}`;
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className={`${interTight.variable} ${plexMono.variable}`} suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+        <script dangerouslySetInnerHTML={{ __html: themeScript + advancedScript }} />
       </head>
       <body className="min-h-dvh">
         <Providers>{children}</Providers>

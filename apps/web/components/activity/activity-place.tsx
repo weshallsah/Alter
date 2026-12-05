@@ -2,6 +2,7 @@
 
 import { MotionConfig } from "motion/react";
 import { useEffect, useState } from "react";
+import { useAdvanced } from "@/lib/advanced";
 import { cx } from "@/lib/cx";
 import type { DecisionRow } from "@/lib/types";
 import { useWallet } from "@/lib/wallet";
@@ -44,6 +45,7 @@ export function ActivityPlace() {
   const wallet = useWallet();
   const signedIn = Boolean(wallet.me);
   const [range, setRange] = useRange();
+  const advanced = useAdvanced();
   const now = useNow();
 
   const activity = useLive<ActivityResponse>(`/activity?range=${range}`, ACTIVITY_MS, signedIn);
@@ -95,16 +97,16 @@ export function ActivityPlace() {
                 <SpendPanel data={a?.spend ?? null} frame={frame} range={range} now={now} order={1} className="xl:col-span-4" />
 
                 <DecisionsPanel data={a?.decisions ?? null} frame={frame} range={range} order={3} className="xl:col-span-8" />
-                <PricesPanel data={a?.prices ?? null} frame={frame} range={range} order={4} className="xl:col-span-8" />
+                {advanced ? <PricesPanel data={a?.prices ?? null} frame={frame} range={range} order={4} className="xl:col-span-8" /> : null}
                 <LogPanel
                   data={log.data?.decisions ?? null}
                   error={log.error}
                   cards={a?.cards ?? []}
                   now={now}
                   order={2}
-                  className="max-h-[640px] xl:col-span-4 xl:col-start-9 xl:row-span-3 xl:row-start-1 xl:h-0 xl:max-h-none xl:min-h-full"
+                  className={cx("max-h-[640px] xl:col-span-4 xl:col-start-9 xl:row-start-1 xl:h-0 xl:max-h-none xl:min-h-full", advanced ? "xl:row-span-3" : "xl:row-span-2")}
                 />
-                <CardsPanel data={a?.cards ?? null} range={range} now={now} order={5} className="xl:col-span-12" />
+                {advanced ? <CardsPanel data={a?.cards ?? null} range={range} now={now} order={5} className="xl:col-span-12" /> : null}
               </>
             )}
             <NetworkPanel data={network.data} range={range} now={now} order={6} className="xl:col-span-12" />
