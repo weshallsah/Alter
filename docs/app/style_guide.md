@@ -1,92 +1,168 @@
-# Style guide: the Alter app
+# Style guide v2: a professional dashboard
 
-Reference: Family (family.co) and Benji Taylor's "Family Values" essay (screens in `refs/`). We copy Family's
-craft, never its content or look-alike components. Brand comes from the landing (`landing/`).
+Reference (creator, 2026-12-05): the "Novera" finance dashboard. It is a light dashboard with:
+- a top bar of pill tabs;
+- a grid of soft grey rounded tiles;
+- big serif money figures;
+- black pill buttons;
+- pastel data colours (cyan, pink, purple, lime);
+- round avatars;
+- brand icons in black circles.
 
-## What we take from Family
+Match it as closely as the product allows. The old map rail, the line-art drawings and the coral accent are retired; v1 is in `style_guide_v1.md`.
 
-1. **Simplicity through gradual revelation.** The fundamentals are always in reach; everything else appears
-   when it becomes relevant. One screen shows one thing.
-2. **Trays.** Every transient action happens in a tray that grows out of the control that opened it:
-   connect a wallet, arm a card, edit a number, sign an approval, change a limit, revoke the agent.
-   - One piece of content or one action per tray.
-   - Each step in a sequence has a different height, so progress is visible.
-   - A title and one icon top-right: ✕ on the first step, ← on later steps; the icon morphs between the two.
-   - Trays keep context: the screen stays visible behind them. A tray may grow into a full view for a long flow.
-   - In dark mode trays take the dark palette.
-3. **Fluidity.** Nothing teleports. A card that exists on two screens travels between them (shared layout).
-   Tabs slide in the direction of the tab tapped. Button labels morph by shared letters
-   ("Continue" → "Confirm", "Arm card" → "Armed"). Pending items move to where they will live
-   (a signed approval flies to the Log).
-4. **Delight, selectively.** One or two moments, not everywhere: the habit cards dealing out when history is
-   read; the replay drawing itself; the gate in the approval tray.
-5. **Big numbers, quiet chrome.** Large figures (balance, today's spend vs cap, match count), small grey labels,
-   grouped lists with real token logos.
+## Layout grammar
 
-## Layout grammar (desktop first)
+**Frame**
+- Page background is white.
+- Content max width is 1440.
+- Side padding is 40 on desktop and 16 on phone.
 
-- **Top bar:** wordmark left; right: account chip (when connected), theme icon button, one pill
-  ("Connect wallet" or the network name). Transparent on the page.
-- **Left rail, the map:** six drawings stacked as navigation (the five landing parts + the telephone for Chat; the seismograph replaces the stone tablet for Activity). Each part is a
-  place in the app; the current one is full colour, the others faded, exactly like the landing's focus state.
-  | Part | Place | Holds |
-  |---|---|---|
-  | Wallet | Wallet | balance, deposit, withdraw, agent key, revoke |
-  | Rule book | Habits | Learn and Prove: cards found in your history, replay, arm, edit, reject |
-  | Telephone | Chat | talk to Alter: teach a card by typing, ask why it did something, tell it what to change |
-  | Envelope | Approvals | Ask: scheduled transactions waiting for your signature |
-  | Seismograph | Activity | the monitor: your agent's heartbeat, decisions over time, spend vs cap, prices with fires, network totals; the Log is a panel here |
-  | Pool | Charter | limits, allowed and banned tokens, slippage, pause |
-- **Centre:** one focused column, max 640px, generous top space, the place's title large. Activity is the one exception: a full-width panel grid.
-- **Phone:** the rail becomes a bottom bar of the six small parts; trays become bottom sheets.
+**Top bar** (height 88)
+- Left: wordmark, a 2×2 rounded-square glyph plus "Alter" in 32px semibold sans.
+- Centre: pill tabs.
+- Right:
+  - round icon buttons: search, and a bell with a dot when approvals wait;
+  - the account avatar (44px circle), which opens the account menu.
+
+**Tabs (pills)**
+- The tabs are Dashboard · Habits · Agent · Approvals · Chat · Charter.
+- Active: black fill, white text. Inactive: `#F2F2F2` fill, black text.
+- Height 48, padding 0 22, full radius, 15px medium.
+- The active pill moves with a shared `layoutId`.
+- Approvals shows a count.
+
+**Grid**
+- Desktop: 3 columns, gap 16, tiles of varying height.
+- Phone: 1 column. The tabs become a horizontally scrolling pill row under the top bar.
+
+**Tiles**
+- `#F5F5F5` fill, radius 28, padding 28, no border, no shadow.
+- Title: sans 22px medium, or serif 30px on feature tiles such as "Recent trades".
+- Optional pill chip at top-right ("+ 12%", "77% used"): 1px ink outline, full radius, 15px.
+
+**Feature tiles**
+- They may take a pastel fill:
+  - pink `#F9CCEF` for "Waits for you";
+  - purple `#B58CFF` for the vault card.
+- Their only decoration is large soft geometric shapes (overlapping circles and half-circles in a lighter tint).
+
+**Money**
+- Serif and tabular.
+  - Hero: 56px.
+  - Tile: 44px.
+  - Card: 40px.
+- USD comes first, with HBAR beneath in 15px grey sans (`$12.08`, then `82.4 HBAR`).
+- The USD rate comes from the Hedera mirror's exchange-rate endpoint.
 
 ## Type
-
-- Inter Tight only, three sizes for UI: 13px labels, 16px body, 28/44px titles; numbers 56px+ with tabular figures.
-- IBM Plex Mono only for IDs, hashes and HashScan links (as on the landing's technical labels), never for prose.
-- Sentence case everywhere. No eyebrow labels above titles.
+- **Sans:** Inter 400/500/600 for UI, labels and tables.
+- **Serif:** Playfair Display 400/500, only for money figures and feature-tile titles.
+- **Mono:** IBM Plex Mono, only in Advanced and the Agent console, for IDs and hashes.
+- Labels are capitalised, in sentence case.
 
 ## Colour
 
 | Token | Light | Dark |
 |---|---|---|
-| bg | `#fbfaf6` | `#24412e` |
-| ink | `#141414` | `#f1ead9` |
-| text2 / sub / grey | `#303030` / `#6d6d6d` / `#8b8b8b` | `#e2dac8` / `#b5b19c` / `#8f9580` |
-| hair | `#dedbd2` | `#355640` |
-| accent | `#c4532a` (coral) | `#f4efe4` (cream, no orange in dark) |
-| tray surface | `#ffffff` | `#2b4c36` |
-- Outcome colours only for outcomes: allowed green, asked amber, refused red, muted, never as decoration.
-- Part colours (light): wallet coral, book navy, envelope ochre, tablet green, pool blue. Dark: all cream.
-- Light by default; theme switch is a quick 0.25s crossfade.
+| bg | #FFFFFF | #0E0E10 |
+| tile | #F5F5F5 | #18181B |
+| ink | #0A0A0A | #F5F5F5 |
+| sub | #6B6B6B | #A1A1AA |
+| line | #E7E7E7 | #27272A |
+| primary (buttons, active tab) | #0A0A0A, white text | #F5F5F5, black text |
+| cyan (line chart, allowed) | #22C9F2; area fill #CDEFFB fading to transparent | same |
+| pink (asks) | #F6B8EA | same |
+| purple (vault) | #B58CFF | same |
+| lime (success highlight) | #E5FF3A | same |
+| refuse | #FF6B6B | same |
 
-## Controls
+No orange anywhere. No gradients, except the line chart's area fill fading to transparent, as in the reference.
 
-- Apple-style: filled pill primary (accent), "Label ›" text link secondary, round icon buttons (30px) for
-  theme, close and back. Press = scale .97. Hover only on pointer devices.
-- Inputs: large, borderless on a tinted field, the number is the hero; unit beside it in grey.
-- Hold to sign stays a pill that fills as you hold (from the landing).
+## Components
+
+**Buttons**
+- Primary: black pill, height 56, 16px medium; full width inside tiles.
+- Secondary: `#F2F2F2` pill.
+- Destructive: black pill with red label.
+- Icon button: 44px `#F2F2F2` circle with a 20px Phosphor icon.
+- Add: 72px black circle with a white "+".
+
+**Icons and avatars**
+- Icons: Phosphor everywhere (`@phosphor-icons/react`).
+- Tokens show real logos in 40px circles: HBAR, and SAUCE from SaucerSwap's token list. Unknown tokens get a black circle with a white Phosphor coin.
+- Avatars: DiceBear (open source, CC0 styles `notionists` or `lorelei`), seeded by account ID, 44px circles. The agent has its own fixed avatar.
+
+**Lists** ("Recent trades")
+- Each row:
+  - a 40px black-circle icon;
+  - a title (16px medium) and a sub line (13px grey, date and time);
+  - the amount right-aligned (16px medium, `-$1.02`).
+- 20px gap between rows, no dividers.
+- "View all" link at top-right.
+
+**Charts**
+- Line chart with a cyan area fill, and day labels under it.
+- Bar charts with rounded tops (radius 8).
+- Stacked bars with gaps between segments.
+- Mini bars: the last bar saturated, the others at a 30% tint.
+- Progress: thin vertical stripes, filled versus 30% tint.
+- Legends: coloured dots with 13px labels.
+
+**Vault card**
+- Three coloured slivers (cyan, lime, pink) peek above a purple card with soft circles.
+- On the card:
+  - top-left: "Your vault" plus the short vault ID;
+  - top-right: the Hedera mark;
+  - bottom-left: the serif balance;
+  - bottom-right: a small icon.
+- A black "Deposit" pill sits under the card.
+
+## Transaction states (every wallet signature)
+1. **Review:** a modal with a plain summary (you spend, you get at least, fee in USD). The exact call is behind "Details".
+2. **Waiting for wallet:** HashPack mark, a spinner ring and "Confirm in HashPack".
+3. **Sending:** a progress line and "Sending to Hedera".
+4. **Success:**
+   - a lime check badge;
+   - the amount in serif;
+   - "View on HashScan".
+   Add confetti only for first-time moments: vault created, first card armed, first trade.
+5. **Error:**
+   - a red cross badge and the plain reason;
+   - "Try again", plus "View on HashScan" when there is a transaction.
 
 ## Motion
+- Springs: `{type:"spring", duration:0.35, bounce:0}`.
+- Tiles fade up 8px with a 40ms stagger on first load only.
+- Numbers roll on change.
+- Modals and menus: fade plus 0.98 scale, 180ms ease-out, from their trigger.
+- Not allowed: blur-in, bounce, scale from 0, slide-in trays.
+- Reduced motion keeps opacity only.
 
-- Motion for React (`motion/react`) for layout, shared elements, trays and text morph; CSS for the rest.
-- Springs with no bounce for UI (`{ type: "spring", duration: 0.35, bounce: 0 }`); trays 0.4s.
-- Enter from scale .96 + opacity 0, never from 0. Exits faster than entries.
-- Reduced motion: keep opacity, drop movement.
-- Skeletons hold the final geometry; nothing jumps when data lands. Errors go in a reserved line inside the tray.
+## Places
 
-## Feedback
+**Dashboard**
+- Vault value (line chart, "+x%" chip).
+- Today: spent against the daily cap, as mini bars.
+- Daily cap: stripe progress, "x% used".
+- Waits for you: a pink feature tile when approvals exist; otherwise "Alter is watching".
+- Vault card, with Deposit and Withdraw.
+- Recent trades.
+- Decisions: stacked bars by hour or day (allowed, asked, refused).
+- Your cards: one row per card with on/off, and "+" to add one.
 
-- Every chain action ends in a toast with a **View** link to HashScan.
-- Pending states live where the result will appear (a spinner on the Log part while a schedule executes).
+**Habits**
+- Read an account. Found habits appear as tiles.
+- Detail view:
+  - the replay chart tile;
+  - count tiles;
+  - Arm.
 
-## Refuse
+**Agent** (shown with Advanced on): the operations console.
+- A live tick stream.
+- A per-tick trace: read prices, check charter, decide, trade or ask, write HCS.
+- Latency, mirror reads, gas spent, HCS writes.
+- A per-card evaluation table.
+- Every row links to HashScan.
 
-Template dashboards, three-panel grids, cards inside cards, chart widgets dropped on art, eyebrow labels,
-mono prose, glows, gradients, coloured shadows, letter-tile logos, invented numbers, success confetti.
-
-## Push past Family
-
-- The map: navigation is our own drawing, so the app and the landing are one object.
-- Prove is visual: the replay draws your real trades and the card's fires on the real price line, with the
-  match count morphing as it draws.
+**Approvals, Chat, Charter:** the same tile language.
