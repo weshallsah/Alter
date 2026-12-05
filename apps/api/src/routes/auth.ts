@@ -3,10 +3,10 @@ import { MirrorError, publicKeyFromMirror, UnsupportedKeyError, verifyMessageSig
 import { AuthNonceInputSchema, AuthVerifyInputSchema, signInMessage } from "@alter/core";
 import { schema } from "@alter/db";
 import { and, eq, gt, isNull } from "drizzle-orm";
-import type { FastifyPluginAsync, FastifyRequest } from "fastify";
+import type { FastifyPluginAsync } from "fastify";
 import { chainOf } from "../chain.js";
 import { HttpError, requireAccount, requireDb, type AppDeps } from "../deps.js";
-import { callerKey, limited } from "../rate-limit.js";
+import { ipKey, limited } from "../rate-limit.js";
 import { clearSessionCookie, hashSessionId, sessionIdOf, startSession, sweepAuthRows } from "../session.js";
 import { findVault, presentVault } from "../vaults.js";
 
@@ -23,12 +23,19 @@ export const authRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     }
   };
 
-  // Keyed by account too: behind the web proxy every anonymous caller shares one IP.
-  const nonceKey = (req: FastifyRequest) => `${callerKey(req)}|${(req.body as { accountId?: unknown } | undefined)?.accountId}`;
-  app.post("/auth/nonce", limited(deps, "nonce", nonceKey), async (req) => {
+  // Keyed on the browser's IP the web proxy forwards (proxy.ts), never on the account the caller names.
+  app.post("/auth/nonce", limited(deps, "nonce", ipKey), async (req) => {
     const { accountId } = AuthNonceInputSchema.parse(req.body);
     requireSecret();
     const db = requireDb(deps);
+    // No nonce rows for accounts that do not exist.
+    try {
+      await chainOf(deps).accountIdentity(accountId);
+    } catch (err) {
+      if (err instanceof MirrorError && err.status === 404) throw new HttpError(404, `Account ${accountId} was not found on Hedera testnet.`);
+      app.log.warn(err);
+      throw new HttpError(502, "Could not reach the Hedera mirror node to check your account. Try again.");
+    }
     const nonce = randomBytes(16).toString("hex");
     const issuedAt = new Date();
     const expiresAt = new Date(issuedAt.getTime() + NONCE_MS);

@@ -1,6 +1,7 @@
 import rateLimit from "@fastify/rate-limit";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { HttpError, type AppDeps } from "./deps.js";
+import { postgresStore } from "./rate-limit-store.js";
 
 /** Requests per window for each limited action. */
 export interface Limit {
@@ -23,21 +24,24 @@ export const DEFAULT_LIMITS: Record<LimitName, Limit> = {
 
 export const limitOf = (deps: AppDeps, name: LimitName): Limit => deps.rateLimits?.[name] ?? DEFAULT_LIMITS[name];
 
-/** The signed-in account, else the caller's IP. */
-export const callerKey = (req: FastifyRequest) => (req.account ? `account:${req.account}` : `ip:${req.ip}`);
+/** The caller's IP, as forwarded by the web proxy when its secret matched (see proxy.ts). */
+export const ipKey = (req: FastifyRequest) => `ip:${req.clientIp || req.ip}`;
 
-export function registerRateLimit(app: FastifyInstance): void {
+/** The signed-in account, else the caller's IP. */
+export const callerKey = (req: FastifyRequest) => (req.account ? `account:${req.account}` : ipKey(req));
+
+/** Counts live in Postgres when there is a database, so replicas share them; else in memory. */
+export function registerRateLimit(app: FastifyInstance, deps: AppDeps): void {
   app.register(rateLimit, {
     global: false,
+    ...(deps.db ? { store: postgresStore(deps.db) } : {}),
     keyGenerator: callerKey,
     errorResponseBuilder: (_req, ctx) => new HttpError(429, `Too many requests. Try again in ${ctx.after}.`),
   });
 }
 
-/** Route options that apply limit `name`, keyed by `key` (default: account, else IP). A custom key runs after the body is parsed. */
+/** Route options that apply limit `name`, keyed by `key` (default: account, else IP). */
 export function limited(deps: AppDeps, name: LimitName, key?: (req: FastifyRequest) => string) {
   const { max, windowMs } = limitOf(deps, name);
-  return {
-    config: { rateLimit: { max, timeWindow: windowMs, ...(key ? { keyGenerator: key, hook: "preHandler" as const } : {}) } },
-  };
+  return { config: { rateLimit: { max, timeWindow: windowMs, ...(key ? { keyGenerator: key } : {}) } } };
 }

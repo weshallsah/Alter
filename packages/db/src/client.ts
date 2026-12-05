@@ -3,7 +3,7 @@ import pg from "pg";
 import * as schema from "./schema.js";
 
 export function createDb(databaseUrl: string) {
-  const pool = new pg.Pool({ connectionString: databaseUrl });
+  const pool = new pg.Pool({ connectionString: databaseUrl, max: 20, connectionTimeoutMillis: 10_000 });
   // An idle client losing its connection must not crash the process.
   pool.on("error", (err) => console.error("postgres pool error:", err.message));
   const db = drizzle(pool, { schema });

@@ -68,15 +68,22 @@
     {
       "idx": 9,
       "version": "7",
-      "when": 1796480170350,
-      "tag": "0009_decisions_hcs_backfill",
+      "when": 1796480611925,
+      "tag": "0009_rate_limits_deploy_attempts",
       "breakpoints": true
     },
     {
       "idx": 10,
       "version": "7",
+      "when": 1796480170350,
+      "tag": "0010_decisions_hcs_backfill",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
       "when": 1796480311357,
-      "tag": "0010_approval_schedule_closed",
+      "tag": "0011_approval_schedule_closed",
       "breakpoints": true
     }
   ]

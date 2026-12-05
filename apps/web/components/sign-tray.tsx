@@ -7,6 +7,7 @@ import { HoldButton } from "@/components/hold-button";
 import { SkeletonText } from "@/components/skeleton";
 import { useToast } from "@/components/toast";
 import { Tray, type TrayHandle, type TrayStep } from "@/components/tray";
+import { readSession, writeSession } from "@/lib/hooks";
 import type { Call } from "@/lib/types";
 import { txUrl } from "@/lib/vault-calls";
 import { useWallet } from "@/lib/wallet";
@@ -31,6 +32,22 @@ export interface SignTrayProps {
 }
 
 type Phase = "form" | "review" | "signing" | "done";
+
+// Signatures per plan outlive the tray (and a reload) until the commit lands, so no call is signed twice.
+const signedByPlan = new Map<string, string[]>();
+const storeKey = (planKey: string) => `alter.signed:${planKey}`;
+
+function loadSigned(planKey: string): string[] {
+  const ids = signedByPlan.get(planKey) ?? readSession<string[]>(storeKey(planKey));
+  return Array.isArray(ids) ? ids.filter((x) => typeof x === "string") : [];
+}
+
+function saveSigned(planKey: string, ids: string[]) {
+  if (!planKey) return;
+  if (ids.length) signedByPlan.set(planKey, ids);
+  else signedByPlan.delete(planKey);
+  writeSession(storeKey(planKey), ids.length ? ids : null);
+}
 
 /** form → review the exact calls → sign in the wallet → done, in one tray. */
 export function SignTray({ tray, form, reviewTitle, reviewNote, emptyNote, plan, hold, commit, done, formError }: SignTrayProps) {
@@ -73,12 +90,10 @@ export function SignTray({ tray, form, reviewTitle, reviewNote, emptyNote, plan,
     try {
       const next = await planRef.current();
       if (id !== run.current) return;
-      // Signatures belong to the exact calls; a changed plan starts unsigned.
+      // Signatures belong to the exact calls: the same plan picks up what was signed, a changed plan starts unsigned.
       const key = JSON.stringify(next);
-      if (key !== planKey.current) {
-        setTxIds([]);
-        setCommitFailed(false);
-      }
+      if (key !== planKey.current) setCommitFailed(false);
+      setTxIds(loadSigned(key).slice(0, next.length));
       planKey.current = key;
       setCalls(next);
     } catch (err) {
@@ -95,13 +110,15 @@ export function SignTray({ tray, form, reviewTitle, reviewNote, emptyNote, plan,
   async function execute() {
     if (!calls) return;
     const id = run.current;
+    const key = planKey.current;
     const ids = [...txIds];
     setError(null);
     setCommitFailed(false);
     if (!hold) setPhase("signing");
     try {
       for (const call of calls.slice(ids.length)) {
-        ids.push(await wallet.signCall(call));
+        ids.push(await wallet.signCall(call, { onLate: signedLate(key, calls, ids.length) }));
+        saveSigned(key, [...ids]);
         if (id === run.current) setTxIds([...ids]);
       }
     } catch (err) {
@@ -117,6 +134,7 @@ export function SignTray({ tray, form, reviewTitle, reviewNote, emptyNote, plan,
     }
     try {
       await commit(ids);
+      saveSigned(key, []);
       if (id !== run.current) return;
       setPhase("done");
       toast({ title: done.toast, view: ids.length ? { href: txUrl(ids[ids.length - 1]) } : undefined });
@@ -130,6 +148,21 @@ export function SignTray({ tray, form, reviewTitle, reviewNote, emptyNote, plan,
       }
       if (hold) throw err;
     }
+  }
+
+  /** The wallet signed call `index` after Cancel: keep it, and commit once every call is signed. */
+  function signedLate(key: string, all: Call[], index: number) {
+    return async (txId: string) => {
+      const ids = loadSigned(key);
+      if (ids.length !== index) return;
+      ids.push(txId);
+      saveSigned(key, ids);
+      if (planKey.current === key) setTxIds([...ids]);
+      if (ids.length < all.length) return;
+      await commit(ids);
+      saveSigned(key, []);
+      if (planKey.current === key) setPhase("done");
+    };
   }
 
   const payer = wallet.me?.accountId ?? null;

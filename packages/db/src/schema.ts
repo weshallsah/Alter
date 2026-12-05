@@ -220,3 +220,28 @@ export const proposals = pgTable("proposals", {
   createdAt: createdAt(),
   decidedAt: timestamp("decided_at", { withTimezone: true }),
 });
+
+/** Request counts per rate-limit key and window, shared by every api replica. */
+export const rateLimits = pgTable("rate_limits", {
+  key: text("key").primaryKey(),
+  count: integer("count").notNull(),
+  resetAt: timestamp("reset_at", { withTimezone: true }).notNull(),
+});
+
+/**
+ * One row per vault deploy the api started, so the daily budget counts money spent, not vaults saved.
+ * "pending" while the deploy runs; "saved" once the vault row exists; "deployed" when the chain has the
+ * contract (address set) but the vault row could not be saved yet; "failed" when nothing was deployed.
+ */
+export const deployAttempts = pgTable(
+  "deploy_attempts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    accountId: text("account_id").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    status: text("status", { enum: ["pending", "saved", "deployed", "failed"] }).notNull().default("pending"),
+    contractId: text("contract_id"),
+    address: text("address"),
+  },
+  (t) => [index("deploy_attempts_started_at").on(t.startedAt), index("deploy_attempts_account").on(t.accountId, t.startedAt)],
+);

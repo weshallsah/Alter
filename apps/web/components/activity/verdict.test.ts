@@ -11,6 +11,9 @@ describe("shownVerdict", () => {
     expect(shownVerdict(row("allow", "CONTRACT_REVERT_EXECUTED"))).toEqual({ verdict: "refuse", rule: "onchain_rejected" });
     expect(shownVerdict(row("allow", null))).toEqual({ verdict: "refuse", rule: "onchain_rejected" });
   });
+  it("shows an allowed trade Hedera hasn't confirmed as pending, not refused", () => {
+    expect(shownVerdict(row("allow", "UNKNOWN"))).toEqual({ verdict: "pending", rule: null });
+  });
   it("keeps Charter refusals and asks as they are", () => {
     expect(shownVerdict(row("refuse", null, "daily_cap"))).toEqual({ verdict: "refuse", rule: "daily_cap" });
     expect(shownVerdict(row("ask", null))).toEqual({ verdict: "ask", rule: null });
@@ -45,6 +48,10 @@ describe("plainLine", () => {
     checks: [],
     intent,
     ...over,
+  });
+  it("says an unconfirmed trade is pending", () => {
+    expect(plainLine(d({ txStatus: "UNKNOWN", explanation: "Allowed." }))).toBe("Pending: Alter is confirming this trade with Hedera.");
+    expect(shownExplanation({ ...d({ txStatus: "UNKNOWN" }), explanation: "Allowed. Fine." })).toBe("Allowed. Fine.");
   });
   it("says what you signed and what Alter bought", () => {
     expect(plainLine(d({ event: "approved" }))).toBe("You signed. Alter bought 1 HBAR of SAUCE.");

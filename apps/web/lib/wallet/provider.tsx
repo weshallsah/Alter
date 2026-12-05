@@ -1,8 +1,10 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useToast } from "@/components/toast";
 import { api } from "../client";
 import type { Call, Me } from "../types";
+import { txUrl } from "../vault-calls";
 import type { Preferred, WalletBackend } from "./backend";
 import { NOT_CONFIGURED, walletConfigured, wcProjectId } from "./config";
 import { plainWalletError, txIdOf } from "./errors";
@@ -25,11 +27,18 @@ export interface Wallet {
   prepareSignIn: () => Promise<SignInRequest>;
   signIn: (prepared?: SignInRequest) => Promise<Me>;
   /** `vault`: the contract the call must target; defaults to the signed-in vault (pass it for a vault just deployed). */
-  signCall: (call: Call, opts?: { vault?: string }) => Promise<string>;
-  signSchedule: (scheduleId: string) => Promise<string>;
+  signCall: (call: Call, opts?: { vault?: string } & LateOpts) => Promise<string>;
+  signSchedule: (scheduleId: string, opts?: LateOpts) => Promise<string>;
   /** Gives up on a wallet that never answered: the pending signature rejects and the status resets. */
   cancelSigning: () => void;
   refresh: () => Promise<Me | null>;
+  /** Bumped when a wallet signs after Cancel and no `onLate` saved it, so vault views refetch. */
+  lateSigns: number;
+}
+
+export interface LateOpts {
+  /** Runs if the wallet signs after Cancel: the operation's own commit. */
+  onLate?: (txId: string) => Promise<void> | void;
 }
 
 export const CANCELLED = "You cancelled. If your wallet still shows the request, decline it there.";
@@ -57,6 +66,8 @@ const loadBackend = (): Promise<WalletBackend> =>
     : import("./walletconnect").then((m) => m.createWalletConnectBackend(wcProjectId));
 
 export function WalletProvider({ children }: { children: ReactNode }) {
+  const toast = useToast();
+  const [lateSigns, setLateSigns] = useState(0);
   const [account, setAccountState] = useState<string | null>(null);
   const accountRef = useRef<string | null>(null);
   const setAccount = useCallback((id: string | null) => {
@@ -86,13 +97,38 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     if (next) setAccount(next.accountId);
   }, [setAccount]);
 
-  /** Races a wallet request against Cancel; the wallet may still answer later, but nothing waits for it. */
-  const cancellable = useCallback(<T,>(work: Promise<T>): Promise<T> => {
+  /** Races a wallet request against Cancel; nothing waits for a wallet that answers later, but `late` hears about it. */
+  const cancellable = useCallback(<T,>(work: Promise<T>, late?: (value: T) => void): Promise<T> => {
+    let wasCancelled = false;
     let reject!: (err: Error) => void;
-    const cancelled = new Promise<never>((_, r) => (reject = r));
+    const cancelled = new Promise<never>((_, r) => {
+      reject = (err) => {
+        wasCancelled = true;
+        r(err);
+      };
+    });
     cancels.current.add(reject);
+    work.then(
+      (value) => wasCancelled && late?.(value),
+      () => {},
+    );
     return Promise.race([work, cancelled]).finally(() => cancels.current.delete(reject));
   }, []);
+
+  /** The wallet signed after the owner cancelled: say so, then save it or refresh what the app shows. */
+  const signedLate = useCallback(
+    async (txId: string, onLate?: LateOpts["onLate"]) => {
+      toast({ title: "Your wallet signed after all.", view: { href: txUrl(txId), label: "View" } });
+      try {
+        if (onLate) return await onLate(txId);
+        await api("/wallet/refresh", "POST").catch(() => {});
+        setLateSigns((n) => n + 1);
+      } catch (err) {
+        toast({ title: `Your wallet signed after all, but Alter could not save it: ${(err as Error).message}`, tone: "error", view: { href: txUrl(txId), label: "View" } });
+      }
+    },
+    [toast],
+  );
 
   const cancelSigning = useCallback(() => {
     const pending = [...cancels.current];
@@ -204,7 +240,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   }, [applyMe, setAccount]);
 
   const execute = useCallback(
-    async (build: () => Promise<import("@hiero-ledger/sdk").Transaction>) => {
+    async (build: () => Promise<import("@hiero-ledger/sdk").Transaction>, onLate?: LateOpts["onLate"]) => {
       const signedIn = meRef.current;
       if (!signedIn) throw new Error("Sign in with your wallet first.");
       setStatus("signing");
@@ -222,6 +258,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
             }
             return b.execute(connected, tx);
           })(),
+          (late) => void signedLate(late, onLate),
         );
         setStatus("ready");
         return txId;
@@ -229,16 +266,16 @@ export function WalletProvider({ children }: { children: ReactNode }) {
         return fail(err);
       }
     },
-    [backend, cancellable, fail, setAccount],
+    [backend, cancellable, fail, setAccount, signedLate],
   );
 
   const signCall = useCallback(
-    (call: Call, opts?: { vault?: string }) =>
-      execute(async () => (await import("./transactions")).contractExecuteTx(call, opts?.vault ?? meRef.current?.vault?.contractId)),
+    (call: Call, opts?: { vault?: string } & LateOpts) =>
+      execute(async () => (await import("./transactions")).contractExecuteTx(call, opts?.vault ?? meRef.current?.vault?.contractId), opts?.onLate),
     [execute],
   );
   const signSchedule = useCallback(
-    (scheduleId: string) => execute(async () => (await import("./transactions")).scheduleSignTx(scheduleId)),
+    (scheduleId: string, opts?: LateOpts) => execute(async () => (await import("./transactions")).scheduleSignTx(scheduleId), opts?.onLate),
     [execute],
   );
 
@@ -258,8 +295,9 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       signSchedule,
       cancelSigning,
       refresh,
+      lateSigns,
     }),
-    [account, me, status, error, checked, connect, disconnect, prepareSignIn, signIn, signCall, signSchedule, cancelSigning, refresh],
+    [account, me, status, error, checked, connect, disconnect, prepareSignIn, signIn, signCall, signSchedule, cancelSigning, refresh, lateSigns],
   );
 
   return <WalletContext.Provider value={value}>{children}</WalletContext.Provider>;

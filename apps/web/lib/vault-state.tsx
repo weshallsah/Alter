@@ -18,6 +18,8 @@ export interface VaultState {
   viewError: string | null;
   /** Asks waiting for the owner's signature; null before the first answer. */
   pending: ApprovalRow[] | null;
+  /** Why the inbox could not be read, while no answer has come; null once it reads. */
+  pendingError: string | null;
   refresh: () => Promise<void>;
   /** Drop an answered ask right away, before the next poll confirms it. */
   dropPending: (id: string) => void;
@@ -38,6 +40,7 @@ export function VaultStateProvider({ children }: { children: ReactNode }) {
   const [view, setView] = useState<VaultView | null>(null);
   const [viewError, setViewError] = useState<string | null>(null);
   const [pending, setPending] = useState<ApprovalRow[] | null>(null);
+  const [pendingError, setPendingError] = useState<string | null>(null);
   const dropped = useRef(new Set<string>());
   const key = useRef(vaultId);
   const gate = useRef(createPollGate()).current;
@@ -56,7 +59,10 @@ export function VaultStateProvider({ children }: { children: ReactNode }) {
       setView(w.value.wallet);
       setViewError(null);
     } else setViewError((w.reason as Error).message);
-    if (a.status === "fulfilled") setPending(a.value.approvals.filter((x) => !dropped.current.has(x.id)));
+    if (a.status === "fulfilled") {
+      setPending(a.value.approvals.filter((x) => !dropped.current.has(x.id)));
+      setPendingError(null);
+    } else setPendingError((a.reason as Error).message);
   }, [gate]);
 
   useEffect(() => {
@@ -65,11 +71,18 @@ export function VaultStateProvider({ children }: { children: ReactNode }) {
     setView(null);
     setViewError(null);
     setPending(null);
+    setPendingError(null);
     if (!vaultId) return;
     void load();
     const t = setInterval(() => void load(true), POLL_MS);
     return () => clearInterval(t);
   }, [vaultId, load, gate]);
+
+  // The wallet signed after a Cancel: the vault may have changed, so read it again now.
+  const lateSigns = wallet.lateSigns ?? 0;
+  useEffect(() => {
+    if (lateSigns) void load();
+  }, [lateSigns, load]);
 
   const dropPending = useCallback((id: string) => {
     dropped.current.add(id);
@@ -84,10 +97,11 @@ export function VaultStateProvider({ children }: { children: ReactNode }) {
       view,
       viewError,
       pending,
+      pendingError,
       refresh: () => load(),
       dropPending,
     }),
-    [wallet.checked, wallet.me, vaultId, view, viewError, pending, load, dropPending],
+    [wallet.checked, wallet.me, vaultId, view, viewError, pending, pendingError, load, dropPending],
   );
 
   return <VaultStateContext.Provider value={value}>{children}</VaultStateContext.Provider>;

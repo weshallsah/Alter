@@ -1,15 +1,14 @@
 import { apiBaseUrl } from "@/lib/api";
+import { proxyHeaders } from "@/lib/proxy-headers";
 
-// Browser -> this Next.js server -> the API. The browser never talks to the
-// API directly, so the API can stay bound to localhost / the compose network.
+// Browser -> this Next.js server -> the API. The browser never talks to the API
+// directly; the API refuses requests that don't carry the proxy secret.
 export const dynamic = "force-dynamic";
 
 async function handle(req: Request, ctx: { params: Promise<{ path: string[] }> }) {
   const { path } = await ctx.params;
   const url = `${apiBaseUrl()}/${path.map(encodeURIComponent).join("/")}${new URL(req.url).search}`;
-  const headers: Record<string, string> = {};
-  const cookie = req.headers.get("cookie");
-  if (cookie) headers.cookie = cookie;
+  const headers = proxyHeaders(req);
   const init: RequestInit = { method: req.method, cache: "no-store", headers, signal: AbortSignal.timeout(path[0] === "vault" ? 180_000 : 60_000) };
   // A vault deploy waits up to 120 s for its receipt plus mirror retries.
 

@@ -1,4 +1,4 @@
-import { CardInputSchema, renderCard, type CardInput } from "@alter/core";
+import { CARD_MAX_EXPOSURE_PCT, CardInputSchema, TokenIdSchema, renderCard, sameTokenId, type CardInput } from "@alter/core";
 import { z } from "zod";
 
 /**
@@ -117,8 +117,8 @@ export function cardFromExtraction(sourceText: string, raw: Extraction, known: K
     questions.push("Which token should this card watch and buy?");
   } else {
     const wanted = x.token.trim().replace(/^\$/, "").toLowerCase();
-    token = known.find((k) => k.tokenId === wanted || k.symbol.toLowerCase() === wanted);
-    if (!token && /^0\.0\.\d+$/.test(wanted)) token = { tokenId: wanted, symbol: wanted };
+    token = known.find((k) => sameTokenId(k.tokenId, wanted) || k.symbol.toLowerCase() === wanted);
+    if (!token && TokenIdSchema.safeParse(wanted).success) token = { tokenId: wanted, symbol: wanted };
     if (!token) {
       const list = known.map((k) => `${k.symbol} (${k.tokenId})`).join(", ") || "none yet";
       questions.push(`I don't know the token "${x.token}". Tokens I know: ${list}. Which Hedera token ID (0.0.x) do you mean?`);
@@ -147,9 +147,9 @@ export function cardFromExtraction(sourceText: string, raw: Extraction, known: K
     assumptions.push(`You gave no wait between trades, so the card waits ${DEFAULT_COOLDOWN_MIN} minutes after it fires.`);
   }
   let exposure = x.maxExposurePercent;
-  if (exposure === null || exposure <= 0 || exposure > 100) {
-    exposure = 100;
-    assumptions.push("You gave no exposure limit, so the card does not stop at any share of the wallet.");
+  if (exposure === null || exposure <= 0) {
+    exposure = CARD_MAX_EXPOSURE_PCT;
+    assumptions.push(`You gave no exposure limit, so the card stops once the token is ${CARD_MAX_EXPOSURE_PCT}% of the wallet.`);
   }
 
   const parsed = CardInputSchema.safeParse({
@@ -162,8 +162,11 @@ export function cardFromExtraction(sourceText: string, raw: Extraction, known: K
     },
     action: { tokenOut: token.tokenId, sizeAmount: x.sizeHbar! },
   });
-  if (!parsed.success) {
-    return { status: "questions", questions: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`) };
-  }
+  if (!parsed.success) return { status: "questions", questions: plainIssues(parsed.error) };
   return { status: "ok", card: parsed.data, sentence: renderCard(parsed.data, token.symbol), tokenSymbol: token.symbol, assumptions };
+}
+
+/** Zod issues as sentences: the card floors already read as one; anything else is named by its field. */
+export function plainIssues(err: z.ZodError): string[] {
+  return err.issues.map((i) => (/^[A-Z].*\.$/.test(i.message) ? i.message : `${i.path.join(".")}: ${i.message}`));
 }

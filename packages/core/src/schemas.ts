@@ -7,8 +7,17 @@ import { z } from "zod";
 
 export const BASE_TOKEN = "HBAR";
 
-/** A Hedera token ID ("0.0.x"). */
-export const TokenIdSchema = z.string().regex(/^0\.0\.\d+$/, "expected a Hedera token ID like 0.0.1183558");
+/** A Hedera token ID ("0.0.x"), written the one canonical way: no leading zeros. */
+export const TokenIdSchema = z.string().regex(/^0\.0\.(0|[1-9]\d*)$/, "expected a Hedera token ID like 0.0.1183558, without leading zeros");
+
+/** "0.0.01183558" -> "0.0.1183558"; anything that is not a 0.0.x ID comes back unchanged. Compare stored IDs through this. */
+export function canonicalTokenId(id: string): string {
+  const m = /^0\.0\.(\d+)$/.exec(id.trim());
+  return m ? `0.0.${m[1]!.replace(/^0+(?=\d)/, "")}` : id;
+}
+
+/** Whether two token IDs name the same token, however each is written. */
+export const sameTokenId = (a: string, b: string) => canonicalTokenId(a) === canonicalTokenId(b);
 
 const AmountSchema = z.number().positive().finite();
 const BpsSchema = z.number().int().min(0).max(10_000);
@@ -42,15 +51,29 @@ export type CharterInput = z.infer<typeof CharterInputSchema>;
 export const CardStatusSchema = z.enum(["draft", "armed", "paused", "rejected", "pending_allow"]);
 export type CardStatus = z.infer<typeof CardStatusSchema>;
 
+// Every fire costs the shared agent gas, so a card cannot fire tiny trades back to back.
+/** Least wait between a card's trades, in minutes. */
+export const CARD_MIN_WAIT_MIN = 5;
+/** Least HBAR a card may spend per trade. */
+export const CARD_MIN_SIZE_HBAR = 0.5;
+/** Highest share of the wallet a card may buy its token up to, in percent. */
+export const CARD_MAX_EXPOSURE_PCT = 50;
+
 export const CardConditionsSchema = z.object({
   /** Signed percent move that triggers the card. Negative means a drop. */
   priceChangePct: z.number().finite().refine((n) => n !== 0, "must not be 0"),
   /** The move is measured over this many minutes. */
   windowMin: z.number().int().positive().max(1440),
   /** The card stays quiet for this long after it last fired. */
-  minMinutesSinceLastTrade: z.number().int().min(0),
+  minMinutesSinceLastTrade: z
+    .number()
+    .int()
+    .min(CARD_MIN_WAIT_MIN, `A card must wait at least ${CARD_MIN_WAIT_MIN} minutes between trades.`),
   /** The card only fires while the token is below this share of the wallet's value. */
-  maxExposurePct: z.number().min(0).max(100),
+  maxExposurePct: z
+    .number()
+    .min(0)
+    .max(CARD_MAX_EXPOSURE_PCT, `A card must stop buying by the time the token is ${CARD_MAX_EXPOSURE_PCT}% of the wallet.`),
 });
 export type CardConditions = z.infer<typeof CardConditionsSchema>;
 
@@ -58,7 +81,7 @@ export type CardConditions = z.infer<typeof CardConditionsSchema>;
 export const CardActionSchema = z.object({
   tokenOut: TokenIdSchema,
   /** HBAR to spend each time the card fires. */
-  sizeAmount: AmountSchema,
+  sizeAmount: AmountSchema.min(CARD_MIN_SIZE_HBAR, `A card must spend at least ${CARD_MIN_SIZE_HBAR} HBAR each time it buys.`),
 });
 export type CardAction = z.infer<typeof CardActionSchema>;
 

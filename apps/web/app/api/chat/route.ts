@@ -1,16 +1,13 @@
 import { apiBaseUrl } from "@/lib/api";
+import { proxyHeaders } from "@/lib/proxy-headers";
 
 // The catch-all proxy buffers its answer; chat streams, so it has its own pass-through.
 export const dynamic = "force-dynamic";
 
-function headersFrom(req: Request): Record<string, string> {
-  const cookie = req.headers.get("cookie");
-  return cookie ? { cookie } : {};
-}
 
 export async function GET(req: Request) {
   try {
-    const res = await fetch(`${apiBaseUrl()}/chat`, { headers: headersFrom(req), cache: "no-store", signal: AbortSignal.timeout(10_000) });
+    const res = await fetch(`${apiBaseUrl()}/chat`, { headers: proxyHeaders(req), cache: "no-store", signal: AbortSignal.timeout(10_000) });
     return new Response(await res.text(), { status: res.status, headers: { "content-type": "application/json" } });
   } catch {
     return Response.json({ error: "The API is not reachable. Is it running?" }, { status: 502 });
@@ -27,7 +24,7 @@ export async function POST(req: Request) {
   try {
     res = await fetch(`${apiBaseUrl()}/chat`, {
       method: "POST",
-      headers: { ...headersFrom(req), "content-type": "application/json" },
+      headers: { ...proxyHeaders(req), "content-type": "application/json" },
       body: await req.text(),
       cache: "no-store",
       // Stopping in the browser aborts this request, which aborts the model call upstream.

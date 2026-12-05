@@ -2,8 +2,10 @@ import { createHash } from "node:crypto";
 import { idToAddress, type Address } from "@alter/chain";
 import {
   AccountIdSchema,
+  CardActionSchema,
   CardConditionsSchema,
   NetworkSchema,
+  TokenIdSchema,
   safeTokenSymbol,
   extractHabits,
   habitEvidenceHashInput,
@@ -27,9 +29,10 @@ import { evidenceAtArm } from "../card-metrics.js";
 import { chainOf } from "../chain.js";
 import { HttpError, requireAccount, requireDb, type AppDeps, type HistoryResult } from "../deps.js";
 import { BoundedCache } from "../lru.js";
+import { plainIssues } from "../compile.js";
 import { callerKey, limited, limitOf } from "../rate-limit.js";
 import { charterAllowToken, latestCharter, requireVault, setTokenAllowedCall } from "../vaults.js";
-import { armCard } from "./cards.js";
+import { armCard, charterBans, tokenOutIs } from "./cards.js";
 
 const { cards } = schema;
 
@@ -43,15 +46,15 @@ const QuerySchema = z.object({
 const EditSchema = CardConditionsSchema.partial().extend({
   /** A habit card buys after a drop, so the trigger stays negative. */
   priceChangePct: z.number().finite().negative().optional(),
-  sizeAmount: z.number().positive().finite().optional(),
+  sizeAmount: CardActionSchema.shape.sizeAmount.optional(),
 });
 const ArmBodySchema = z.object({
-  token: z.string(),
+  token: TokenIdSchema,
   /** The hash of the habit the owner was looking at. If the history has changed since, arming is refused. */
   evidenceHash: z.string(),
   edit: EditSchema.optional(),
 });
-const RejectBodySchema = z.object({ token: z.string() });
+const RejectBodySchema = z.object({ token: TokenIdSchema });
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 const explorerTx = (network: Network, txId: string) => `https://hashscan.io/${network}/transaction/${txId}`;
@@ -264,7 +267,7 @@ export const habitRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
         await tx
           .update(cards)
           .set({ status: "paused", updatedAt: new Date() })
-          .where(and(eq(cards.ownerAccountId, account), eq(cards.status, "armed"), sql`${cards.action}->>'tokenOut' = ${found.habit.token}`));
+          .where(and(eq(cards.ownerAccountId, account), eq(cards.status, "armed"), tokenOutIs(found.habit.token)));
       }
       if (status !== "armed") return row!;
       // One card per habit token: an earlier armed one is paused, never left running beside the new one.
@@ -281,14 +284,16 @@ export const habitRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
    */
   app.post("/habits/arm", async (req, reply) => {
     const account = requireAccount(deps, req);
-    const { token, edit, evidenceHash } = ArmBodySchema.parse(req.body);
+    const body = ArmBodySchema.safeParse(req.body);
+    if (!body.success) throw new HttpError(400, plainIssues(body.error).join(" "));
+    const { token, edit, evidenceHash } = body.data;
     const db = requireDb(deps);
     const vault = await requireVault(db, account);
     const found = await ownerHabit(account, token);
     if (evidenceHash !== found.evidenceHash) {
       throw new HttpError(409, "Your trade history has changed since this habit was shown. Refresh and look at it again before arming.");
     }
-    if ((await latestCharter(db, account))?.bannedTokens.includes(token)) {
+    if (charterBans(await latestCharter(db, account), token)) {
       throw new HttpError(409, "Your Charter bans this token. Take it off the banned list first.");
     }
     const { sizeAmount, ...conditions } = edit ?? {};
