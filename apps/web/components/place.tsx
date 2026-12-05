@@ -1,14 +1,14 @@
 import type { ReactNode } from "react";
 import { Art, type ArtName } from "@/components/art";
 
-export function Place({ title, lede, children }: { title: string; lede?: string; children?: ReactNode }) {
+// The rail already says where you are, so the title is for screen readers only.
+export function Place({ title, children }: { title: string; lede?: string; children?: ReactNode }) {
   return (
     <section aria-labelledby="place-title">
-      <h1 id="place-title" className="text-[36px] leading-[1.04] font-medium tracking-[-0.03em] text-ink md:text-[44px]">
+      <h1 id="place-title" className="sr-only">
         {title}
       </h1>
-      {lede ? <p className="mt-3 text-[16px] leading-[1.4] tracking-[-0.01em] text-pretty text-sub">{lede}</p> : null}
-      <div className="mt-12 md:mt-16">{children}</div>
+      {children}
     </section>
   );
 }
