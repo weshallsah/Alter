@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {AlterWallet} from "../contracts/AlterWallet.sol";
+import {AlterVault} from "../contracts/AlterVault.sol";
 
 /// The cheatcodes these tests use (Foundry-compatible, provided by Hardhat 3).
 interface Vm {
@@ -58,7 +58,7 @@ contract MockToken {
     }
 }
 
-contract AlterWalletTest {
+contract AlterVaultTest {
     Vm internal constant vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
 
     address internal constant OWNER = address(0x0A11CE);
@@ -73,13 +73,13 @@ contract AlterWalletTest {
     uint256 internal constant DAILY = 5 * HBAR;
 
     MockRouter internal router;
-    AlterWallet internal wallet;
+    AlterVault internal wallet;
 
     function setUp() public {
         vm.etch(address(0x167), address(new MockHts()).code);
         vm.warp(1_800_000_000);
         router = new MockRouter();
-        wallet = new AlterWallet(OWNER, AGENT, address(router), WHBAR, PER_TRADE, DAILY);
+        wallet = new AlterVault(OWNER, AGENT, address(router), WHBAR, PER_TRADE, DAILY);
         vm.deal(address(wallet), 100 * HBAR);
         vm.prank(OWNER);
         wallet.setTokenAllowed(SAUCE, true);
@@ -112,13 +112,13 @@ contract AlterWalletTest {
     // ---- swap: every revert path ----
 
     function test_RevertWhen_CallerIsNotAgent() public {
-        vm.expectRevert(AlterWallet.NotAgent.selector);
+        vm.expectRevert(AlterVault.NotAgent.selector);
         vm.prank(STRANGER);
         wallet.swap(SAUCE, 1 * HBAR, 1);
     }
 
     function test_RevertWhen_OwnerCallsAgentSwap() public {
-        vm.expectRevert(AlterWallet.NotAgent.selector);
+        vm.expectRevert(AlterVault.NotAgent.selector);
         vm.prank(OWNER);
         wallet.swap(SAUCE, 1 * HBAR, 1);
     }
@@ -126,7 +126,7 @@ contract AlterWalletTest {
     function test_RevertWhen_Paused() public {
         vm.prank(OWNER);
         wallet.setPaused(true);
-        vm.expectRevert(AlterWallet.WalletPaused.selector);
+        vm.expectRevert(AlterVault.WalletPaused.selector);
         vm.prank(AGENT);
         wallet.swap(SAUCE, 1 * HBAR, 1);
     }
@@ -141,7 +141,7 @@ contract AlterWalletTest {
     }
 
     function test_RevertWhen_TokenNotAllowlisted() public {
-        vm.expectRevert(abi.encodeWithSelector(AlterWallet.TokenNotAllowed.selector, OTHER));
+        vm.expectRevert(abi.encodeWithSelector(AlterVault.TokenNotAllowed.selector, OTHER));
         vm.prank(AGENT);
         wallet.swap(OTHER, 1 * HBAR, 1);
     }
@@ -149,13 +149,13 @@ contract AlterWalletTest {
     function test_RevertWhen_TokenRemovedFromAllowlist() public {
         vm.prank(OWNER);
         wallet.setTokenAllowed(SAUCE, false);
-        vm.expectRevert(abi.encodeWithSelector(AlterWallet.TokenNotAllowed.selector, SAUCE));
+        vm.expectRevert(abi.encodeWithSelector(AlterVault.TokenNotAllowed.selector, SAUCE));
         vm.prank(AGENT);
         wallet.swap(SAUCE, 1 * HBAR, 1);
     }
 
     function test_RevertWhen_OverPerTradeLimit() public {
-        vm.expectRevert(abi.encodeWithSelector(AlterWallet.OverPerTradeLimit.selector, PER_TRADE + 1, PER_TRADE));
+        vm.expectRevert(abi.encodeWithSelector(AlterVault.OverPerTradeLimit.selector, PER_TRADE + 1, PER_TRADE));
         vm.prank(AGENT);
         wallet.swap(SAUCE, PER_TRADE + 1, 1);
     }
@@ -166,7 +166,7 @@ contract AlterWalletTest {
         vm.prank(AGENT);
         wallet.swap(SAUCE, 2 * HBAR, 1);
         // 4 spent, cap 5: 2 more does not fit, 1 more does.
-        vm.expectRevert(abi.encodeWithSelector(AlterWallet.OverDailyCap.selector, 4 * HBAR, 2 * HBAR, DAILY));
+        vm.expectRevert(abi.encodeWithSelector(AlterVault.OverDailyCap.selector, 4 * HBAR, 2 * HBAR, DAILY));
         vm.prank(AGENT);
         wallet.swap(SAUCE, 2 * HBAR, 1);
         vm.prank(AGENT);
@@ -187,14 +187,14 @@ contract AlterWalletTest {
     }
 
     function test_RevertWhen_ZeroAmount() public {
-        vm.expectRevert(AlterWallet.ZeroAmount.selector);
+        vm.expectRevert(AlterVault.ZeroAmount.selector);
         vm.prank(AGENT);
         wallet.swap(SAUCE, 0, 1);
     }
 
     function test_RevertWhen_WalletBalanceTooLow() public {
         vm.deal(address(wallet), HBAR / 2);
-        vm.expectRevert(abi.encodeWithSelector(AlterWallet.InsufficientBalance.selector, 1 * HBAR, HBAR / 2));
+        vm.expectRevert(abi.encodeWithSelector(AlterVault.InsufficientBalance.selector, 1 * HBAR, HBAR / 2));
         vm.prank(AGENT);
         wallet.swap(SAUCE, 1 * HBAR, 1);
     }
@@ -223,13 +223,13 @@ contract AlterWalletTest {
     }
 
     function test_RevertWhen_OwnerSwapTokenNotAllowlisted() public {
-        vm.expectRevert(abi.encodeWithSelector(AlterWallet.TokenNotAllowed.selector, OTHER));
+        vm.expectRevert(abi.encodeWithSelector(AlterVault.TokenNotAllowed.selector, OTHER));
         vm.prank(OWNER);
         wallet.ownerSwap(OTHER, 1 * HBAR, 1);
     }
 
     function test_RevertWhen_AgentCallsOwnerSwap() public {
-        vm.expectRevert(AlterWallet.NotOwner.selector);
+        vm.expectRevert(AlterVault.NotOwner.selector);
         vm.prank(AGENT);
         wallet.ownerSwap(SAUCE, 1 * HBAR, 1);
     }
@@ -237,27 +237,27 @@ contract AlterWalletTest {
     // ---- owner controls ----
 
     function test_RevertWhen_NonOwnerUsesOwnerControls() public {
-        vm.expectRevert(AlterWallet.NotOwner.selector);
+        vm.expectRevert(AlterVault.NotOwner.selector);
         vm.prank(AGENT);
         wallet.setPaused(true);
 
-        vm.expectRevert(AlterWallet.NotOwner.selector);
+        vm.expectRevert(AlterVault.NotOwner.selector);
         vm.prank(AGENT);
         wallet.setLimits(1000 * HBAR, 1000 * HBAR);
 
-        vm.expectRevert(AlterWallet.NotOwner.selector);
+        vm.expectRevert(AlterVault.NotOwner.selector);
         vm.prank(AGENT);
         wallet.setTokenAllowed(OTHER, true);
 
-        vm.expectRevert(AlterWallet.NotOwner.selector);
+        vm.expectRevert(AlterVault.NotOwner.selector);
         vm.prank(AGENT);
         wallet.setAgent(AGENT);
 
-        vm.expectRevert(AlterWallet.NotOwner.selector);
+        vm.expectRevert(AlterVault.NotOwner.selector);
         vm.prank(AGENT);
         wallet.withdraw(1);
 
-        vm.expectRevert(AlterWallet.NotOwner.selector);
+        vm.expectRevert(AlterVault.NotOwner.selector);
         vm.prank(AGENT);
         wallet.withdrawToken(SAUCE, 1);
     }
@@ -272,7 +272,7 @@ contract AlterWalletTest {
     function test_SetAgentReplacesTheAgent() public {
         vm.prank(OWNER);
         wallet.setAgent(STRANGER);
-        vm.expectRevert(AlterWallet.NotAgent.selector);
+        vm.expectRevert(AlterVault.NotAgent.selector);
         vm.prank(AGENT);
         wallet.swap(SAUCE, 1 * HBAR, 1);
         vm.prank(STRANGER);
@@ -286,7 +286,7 @@ contract AlterWalletTest {
     }
 
     function test_RevertWhen_AssociationFails() public {
-        vm.expectRevert(abi.encodeWithSelector(AlterWallet.AssociationFailed.selector, int64(167)));
+        vm.expectRevert(abi.encodeWithSelector(AlterVault.AssociationFailed.selector, int64(167)));
         vm.prank(OWNER);
         wallet.setTokenAllowed(address(0xBAD), true);
     }
@@ -304,7 +304,7 @@ contract AlterWalletTest {
     }
 
     function test_RevertWhen_WithdrawMoreThanBalance() public {
-        vm.expectRevert(abi.encodeWithSelector(AlterWallet.InsufficientBalance.selector, 101 * HBAR, 100 * HBAR));
+        vm.expectRevert(abi.encodeWithSelector(AlterVault.InsufficientBalance.selector, 101 * HBAR, 100 * HBAR));
         vm.prank(OWNER);
         wallet.withdraw(101 * HBAR);
     }

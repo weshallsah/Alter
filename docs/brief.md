@@ -60,3 +60,18 @@ between cards was never built.
 | Prove | "What this card would have done" next to what they actually did | D, G | The side-by-side timeline in the Habits panel (counts alone were not enough) |
 | Act | The swap runs through the wallet contract | E | Guardrails and the HCS log are described as plumbing in the README, below the pitch |
 | Ask | An above-limit trade is a Hedera scheduled transaction that runs only when the owner signs | F | The worker reads the schedule's state from Hedera, so a signature made in any wallet is picked up. The database row is an index, not the queue |
+
+## Final build brief (2026-12-05)
+
+The owner gave a final brief that replaces the plan above where they differ. Deadline taken as 6 Dec 2026, 17:00 UTC. Work in phases, and at the end of each: run its checks, commit, stop, report with links.
+
+| Phase | What | State when the brief arrived |
+|---|---|---|
+| A | `AlterVault.sol`, one real swap, one over-limit revert | Built as `AlterWallet`; renamed, redeployed and checked (STEP0_REPORT.md, section 9) |
+| B | Seeded history, history reader, price series | Built and gated earlier |
+| C | Habits, cards, replay, evaluate in `packages/core` | Built; the card shape and names are to be brought in line with the brief |
+| D | Act, ask, log, and **no database**: cards, Charter versions and decisions live on HCS; the API rebuilds its memory from the topic on start | Act, ask and log are built on PostgreSQL. Removing the database is the main work left |
+| E | Dashboard | Built; follows the API changes of D |
+| F | README, AI_USAGE, DEMO | To be rewritten for "no database" |
+
+New rules in this brief: a missed time box means the fallback, not more time; stop and report if blocked for more than 20 minutes; small commits.

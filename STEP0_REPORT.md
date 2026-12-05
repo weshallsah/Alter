@@ -111,3 +111,14 @@ Sections 1 and 2 (deadline, rules, track requirements) are **still UNCONFIRMED**
 | SDK gotchas | `Client.setDefaultMaxTransactionFee` rejects values above about 21 HBAR (32-bit overflow); `ScheduleCreateTransaction.setPayerAccountId` needs an `AccountId`, not a string | found while building |
 | Hardhat config | Hardhat 3 with built-in Solidity tests; runs in Docker on this machine | `contracts/docker.sh` |
 | Docker | Installed and working (27.1.1) | `docker compose up --build` |
+
+## 9. Update, 2026-12-05: vault redeployed as `AlterVault` (final build, Phase A)
+
+The contract was renamed from `AlterWallet` to `AlterVault` (same code, 27 Solidity tests pass) and deployed again, so the repo and the chain agree.
+
+| Item | Result | Evidence |
+|---|---|---|
+| Vault | 0.0.11740560 (`0xfbff1593c17a33320c6e6e39de545fc5e38f265a`), per-trade limit 2 HBAR, daily cap 10 HBAR, SAUCE allowed and associated, 15 HBAR deposited | https://hashscan.io/testnet/contract/0.0.11740560 |
+| One real swap through the vault, signed by the agent | SUCCESS, 1 HBAR for 55.591488 SAUCE | https://hashscan.io/testnet/transaction/0.0.11733148@1796449923.778008742 |
+| An over-limit call | CONTRACT_REVERT_EXECUTED, `OverPerTradeLimit(200000001, 200000000)` | https://hashscan.io/testnet/transaction/0.0.11733148@1796449927.042285540 |
+| Earlier deployment | 0.0.11734061; its 4 HBAR were withdrawn to the owner, its SAUCE was left in it | – |

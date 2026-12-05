@@ -13,7 +13,7 @@ Every trading agent asks you to write rules. Alter reads your real SaucerSwap hi
 | **Learn** | Alter reads an account's SaucerSwap swaps and the pool's price history from the Hedera mirror node (free, no key). Code, not a model, pulls out habits: which token you buy after a drop, how deep the drop usually is, your usual size, how often, and how far above your buy you usually sell. | `packages/chain/src/history.ts`, `prices.ts`, `packages/core/src/habits.ts` |
 | **Propose** | Each habit becomes a draft card with its evidence trades linked to HashScan: "In 16 trades over 28 minutes you bought SAUCE after it fell about 0.5% within 1 minute, usually with 1 HBAR, about every 1.5 minutes.". You arm it, edit its numbers, or reject it. | `apps/api/src/routes/habits.ts`, the Habits panel |
 | **Prove** | Before you arm, the card is replayed over the same period with the same matching code the live agent uses. You see when it would have fired, side by side with your real trades: matched, extra, missed. Counts only, no profit or loss figures. | `packages/core/src/replay.ts` |
-| **Act** | The agent watches the pool every 5 seconds. When an armed card matches, it swaps through your wallet contract, which enforces your limits on-chain. | `apps/worker`, `contracts/AlterWallet.sol` |
+| **Act** | The agent watches the pool every 5 seconds. When an armed card matches, it swaps through your wallet contract, which enforces your limits on-chain. | `apps/worker`, `contracts/AlterVault.sol` |
 | **Ask** | A trade above your per-trade limit becomes a Hedera scheduled transaction that runs only when you sign it, in the dashboard or in any Hedera wallet. | `packages/chain/src/schedule.ts` |
 
 Every decision, including every refusal, is written to a Hedera Consensus Service (HCS) topic together with the hash of the evidence the card was built from.
@@ -49,7 +49,8 @@ The Charter is the owner's limits: allowed tokens, banned tokens, a per-trade li
 
 | What | ID | Link |
 |---|---|---|
-| Wallet contract (`AlterWallet`) | 0.0.11734061 | https://hashscan.io/testnet/contract/0.0.11734061 |
+| Vault contract (`AlterVault`) | 0.0.11740560 | https://hashscan.io/testnet/contract/0.0.11740560 |
+| Earlier deployment of the same contract (named `AlterWallet` then; the gate-run links below used it) | 0.0.11734061 | https://hashscan.io/testnet/contract/0.0.11734061 |
 | Decision log (HCS topic) | 0.0.11734142 | https://hashscan.io/testnet/topic/0.0.11734142 |
 | Agent account | 0.0.11733148 | https://hashscan.io/testnet/account/0.0.11733148 |
 | Owner account | 0.0.11722872 | https://hashscan.io/testnet/account/0.0.11722872 |
@@ -81,7 +82,7 @@ Earlier examples from the first build:
             └────────────┘           └─────┬──────┘                               │
                                            ▼                                      ▼
                                      ┌──────────┐                          ┌─────────────┐
-                                     │ Postgres │                          │ AlterWallet │──▶ SaucerSwap V1
+                                     │ Postgres │                          │ AlterVault │──▶ SaucerSwap V1
                                      └──────────┘                          │  contract   │    router
                                            ▲                               └─────────────┘
             ┌─────────────┐                │        swap() as the agent           ▲
@@ -98,7 +99,7 @@ Earlier examples from the first build:
 | `apps/api` | REST API: habits (read, arm, reject), Charter, cards, decisions, approvals, wallet controls. The only process that reads `OWNER_KEY`. |
 | `apps/worker` | The agent loop and the HCS writer. The only process that reads `AGENT_KEY`. |
 | `apps/web` | The dashboard: Wallet (with the Charter), Habits, Activity. |
-| `contracts` | `AlterWallet.sol`, its Hardhat (Solidity) tests. |
+| `contracts` | `AlterVault.sol`, its Hardhat (Solidity) tests. |
 | `scripts` | `seed-history`, `gate`, `gate-run`, `market-mover`, `deploy-wallet`, `create-topic`, `fund`, `check-env`, `wallet-smoke`, `schedule-check`, `create-account`, `demo-seed`. |
 
 ### What the agent does every 5 seconds
@@ -111,7 +112,7 @@ Earlier examples from the first build:
 
 ## Which checks are on-chain and which are agent-side
 
-| Rule | Agent-side (`evaluate()`) | On-chain (`AlterWallet.swap()`) |
+| Rule | Agent-side (`evaluate()`) | On-chain (`AlterVault.swap()`) |
 |---|---|---|
 | Paused | yes | **yes** — `WalletPaused()` |
 | Banned token | yes | **yes**, indirectly: a banned token is removed from the contract's allowlist |

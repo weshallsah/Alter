@@ -32,7 +32,7 @@ An earlier version used the LLM to turn the owner's card text into a rule. That 
 | 2026-12-04 | `Dockerfile`, `.dockerignore`, `docker-compose.yml` | Container setup. 2026-12-05: each service gets only its own key | none |
 | 2026-12-04 | `.env.example` | Configuration template | none |
 | 2026-12-05 | `scripts/create-account.ts`, `scripts/check-env.ts` | Account creation and a read-only `.env` check that never prints keys | none |
-| 2026-12-05 | `contracts/contracts/AlterWallet.sol`, `contracts/test/AlterWallet.t.sol`, `contracts/docker.sh`, `contracts/hardhat.config.ts` | Wallet contract with on-chain limits, Solidity tests with mock router and mock HTS, Docker wrapper for Hardhat | none |
+| 2026-12-05 | `contracts/contracts/AlterVault.sol`, `contracts/test/AlterVault.t.sol`, `contracts/docker.sh`, `contracts/hardhat.config.ts` | Wallet contract with on-chain limits, Solidity tests with mock router and mock HTS, Docker wrapper for Hardhat | none |
 | 2026-12-05 | `packages/chain/**` | Mirror-node reads, pool price and quotes, wallet calls with decoded reverts, deployment through the JSON-RPC relay, scheduled transactions | none |
 | 2026-12-05 | `packages/core/**` | Schemas (amounts in HBAR), `evaluate()`, `matchCard()`, card sentence renderer, canonical JSON for hashes, feedback rule, tests | none |
 | 2026-12-05 | `packages/db/**` | Schema for charters, cards, intents, decisions (append-only), approvals, price points, proposals; migrations | none |
