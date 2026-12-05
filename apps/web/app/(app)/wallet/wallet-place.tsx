@@ -175,6 +175,8 @@ function DepositTray({ view }: { view: VaultView }) {
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const amount = useRef("");
+  // State as well as the ref: the done text must re-render the tray with the amount.
+  const [shown, setShown] = useState("");
 
   return (
     <>
@@ -201,6 +203,7 @@ function DepositTray({ view }: { view: VaultView }) {
             const p = parseHbar(text);
             if ("error" in p) return setError(p.error), p.error;
             amount.current = p.hbar;
+            setShown(p.hbar);
             return null;
           },
         }}
@@ -212,7 +215,7 @@ function DepositTray({ view }: { view: VaultView }) {
           await vault.refresh();
           setText("");
         }}
-        done={{ title: "Deposited", text: `${amount.current} HBAR is in your vault.`, toast: `Deposited ${amount.current} HBAR into your vault.` }}
+        done={{ title: "Deposited", text: `${shown} HBAR is in your vault.`, toast: `Deposited ${shown} HBAR into your vault.` }}
       />
     </>
   );
@@ -224,6 +227,8 @@ function WithdrawTray({ view }: { view: VaultView }) {
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const amount = useRef("");
+  // State as well as the ref: the done text must re-render the tray with the amount.
+  const [shown, setShown] = useState("");
   const empty = view.balanceHbar <= 0;
 
   return (
@@ -275,6 +280,7 @@ function WithdrawTray({ view }: { view: VaultView }) {
               return setError(words), words;
             }
             amount.current = p.hbar;
+            setShown(p.hbar);
             return null;
           },
         }}
@@ -287,7 +293,7 @@ function WithdrawTray({ view }: { view: VaultView }) {
           await vault.refresh();
           setText("");
         }}
-        done={{ title: "Withdrawn", text: `${amount.current} HBAR is back in your account.`, toast: `Withdrew ${amount.current} HBAR to your account.` }}
+        done={{ title: "Withdrawn", text: `${shown} HBAR is back in your account.`, toast: `Withdrew ${shown} HBAR to your account.` }}
       />
     </>
   );

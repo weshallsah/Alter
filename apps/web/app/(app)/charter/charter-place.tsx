@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "motion/react";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { NumberField } from "@/components/number-field";
 import { PlaceState } from "@/components/place";
 import { SignTray } from "@/components/sign-tray";
@@ -163,6 +163,8 @@ function EditRow({
   const [value, setValue] = useState<CharterInput>(() => inputOf(charter));
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // What review and save send; a ref because review starts in the same tick the form validates.
+  const draftRef = useRef<CharterInput>(inputOf(charter));
   const field = label.toLowerCase();
 
   // Each opening starts from the saved Charter.
@@ -201,6 +203,7 @@ function EditRow({
       setError(words);
       return words;
     }
+    draftRef.current = result;
     setValue(result);
     return null;
   }
@@ -235,9 +238,9 @@ function EditRow({
         formError={error}
         reviewTitle="Review change"
         emptyNote="Nothing for your wallet to sign: this lives in your Charter only."
-        plan={async () => (await api<{ calls: Call[] }>("/charter/prepare", "POST", value)).calls}
+        plan={async () => (await api<{ calls: Call[] }>("/charter/prepare", "POST", draftRef.current)).calls}
         commit={async (txIds) => {
-          await api("/charter", "POST", { ...value, txIds });
+          await api("/charter", "POST", { ...draftRef.current, txIds });
           await api("/wallet/refresh", "POST");
           await Promise.all([reload(), vault.refresh()]);
         }}
@@ -408,9 +411,7 @@ function PauseRow({ view }: { view: VaultView }) {
     <section aria-label="Trading" className="flex items-center justify-between gap-6">
       <div className="min-w-0">
         <p className="text-[28px] leading-[34px] font-medium tracking-[-0.025em] text-ink">{paused ? "Paused" : "Trading"}</p>
-        <p className="mt-1 text-[13px] leading-[18px] text-sub">
-          {paused ? "The vault refuses every trade until you resume." : "The agent trades inside these limits."}
-        </p>
+        {paused ? <p className="mt-1 text-[13px] leading-[18px] text-sub">The vault refuses every trade until you resume.</p> : null}
       </div>
       <TrayTrigger
         tray={tray}
