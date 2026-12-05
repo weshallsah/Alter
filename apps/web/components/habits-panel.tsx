@@ -23,7 +23,7 @@ import {
   type EditForm,
   type TimelineRow,
 } from "@/lib/habits";
-import type { CardRow, CardStatus, EvidenceTrade, FoundHabit, HabitsResponse, Network } from "@/lib/types";
+import type { CardEvidence, CardMetrics, CardRow, CardStatus, EvidenceTrade, FoundHabit, HabitsResponse, Network } from "@/lib/types";
 
 type Target = { account: string; network: Network };
 
@@ -219,6 +219,59 @@ function Replay({ found, symbol }: { found: FoundHabit; symbol: string }) {
   );
 }
 
+/** What a card has done since it was armed, counted from the decisions table. Counts only: never a price, profit or loss. */
+function OperationalMetrics({ metrics: m }: { metrics: CardMetrics }) {
+  return (
+    <div className="space-y-2">
+      <SectionTitle>Operational metrics</SectionTitle>
+      <dl className="grid grid-cols-3 gap-2 sm:grid-cols-6 lg:grid-cols-3">
+        <StatTile label="Fires" value={m.fires} note="conditions met" />
+        <StatTile label="Allowed" value={m.allowed} note="agent swapped" />
+        <StatTile label="Asked" value={m.asked} note="sent to you" />
+        <StatTile label="Approved" value={m.approved} note="you signed" />
+        <StatTile label="Rejected" value={m.rejected} note="you declined" />
+        <StatTile label="Refused" value={m.refused} note="no transaction" />
+      </dl>
+      <p className="text-muted-foreground text-xs">
+        Last fired: {m.lastFiredAt ? <time dateTime={m.lastFiredAt}>{new Date(m.lastFiredAt).toLocaleString()} ({timeAgo(m.lastFiredAt)})</time> : "never"}.
+        These count what the agent did, not whether a trade did well.
+      </p>
+    </div>
+  );
+}
+
+/** The evidence a history-learned card was armed on: its supporting trades, their window and the backtest counts. */
+function CardEvidenceBlock({ evidence: e, source }: { evidence: CardEvidence; source: CardRow["evidenceSource"] }) {
+  return (
+    <div className="space-y-2">
+      <SectionTitle>Evidence this card was armed on</SectionTitle>
+      <dl className="grid grid-cols-2 gap-2">
+        <StatTile label="Supporting trades" value={e.supportingTrades} note="your own buys" />
+        <StatTile label="Last observed" value={timeAgo(e.lastObserved)} note={new Date(e.lastObserved).toLocaleString()} />
+      </dl>
+      <p className="text-muted-foreground text-xs">
+        Window: {periodWords(e.from, e.to)} ({durationWords(Math.max(1, (Date.parse(e.to) - Date.parse(e.from)) / 60_000))}).
+      </p>
+      {e.backtest ? (
+        <>
+          <dl className="grid grid-cols-3 gap-2">
+            <StatTile label="Matched" value={e.backtest.matched} note="card and you" />
+            <StatTile label="Extra" value={e.backtest.extra} note="card only" />
+            <StatTile label="Missed" value={e.backtest.missed} note="you only" />
+          </dl>
+          <p className="text-muted-foreground text-xs">
+            Backtest of the card as armed: it would have fired {e.backtest.fired} time{e.backtest.fired === 1 ? "" : "s"} against your {e.backtest.realTrades} real buys.
+          </p>
+        </>
+      ) : (
+        <p className="text-muted-foreground text-xs">
+          {source === "habit" ? "Backtest not recorded: this card was armed before backtests were stored with it." : "No backtest: too few prices in the period."}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function HabitItem({
   found,
   isOwner,
@@ -397,6 +450,13 @@ function HabitItem({
         <ErrorNote>{action.error}</ErrorNote>
         <OkNote>{action.note}</OkNote>
       </div>
+
+      {liveCard && liveCard.status !== "rejected" && (
+        <div className="space-y-4 rounded-md border p-3">
+          {liveCard.evidence && <CardEvidenceBlock evidence={liveCard.evidence} source={liveCard.evidenceSource} />}
+          <OperationalMetrics metrics={liveCard.metrics} />
+        </div>
+      )}
     </li>
   );
 }
@@ -472,7 +532,7 @@ function OtherCards({ cards, onChanged }: { cards: CardRow[]; onChanged: () => v
   return (
     <details>
       <summary className={SUMMARY}>Other cards ({cards.length})</summary>
-      <p className="text-muted-foreground mt-2 text-xs">Cards that do not belong to a habit shown above. They can be paused or re-armed here.</p>
+      <p className="text-muted-foreground mt-2 text-xs">Cards that do not belong to a habit shown above, such as cards taught in chat. They can be paused or re-armed here.</p>
       <ErrorNote>{action.error}</ErrorNote>
       <ul className="mt-2 space-y-2">
         {cards.map((card) => {
@@ -483,9 +543,14 @@ function OtherCards({ cards, onChanged }: { cards: CardRow[]; onChanged: () => v
                 <p className="text-xs">{card.sentence}</p>
                 <Badge variant={armed ? "default" : "secondary"}>{STATUS_LABEL[card.status]}</Badge>
               </div>
+              <p className="text-muted-foreground mt-1 text-xs">{card.habit ? "Learned from your history" : `Taught in chat: “${card.sourceText}”`}</p>
               <Button size="sm" variant="outline" className="mt-2" disabled={action.busy} onClick={() => setStatus(card, armed ? "paused" : "armed")}>
                 {armed ? "Pause" : "Re-arm"}
               </Button>
+              <div className="mt-3 space-y-3">
+                {card.evidence && <CardEvidenceBlock evidence={card.evidence} source={card.evidenceSource} />}
+                <OperationalMetrics metrics={card.metrics} />
+              </div>
             </li>
           );
         })}

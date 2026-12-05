@@ -4,10 +4,11 @@ import { schema } from "@alter/db";
 import { desc, eq } from "drizzle-orm";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
+import { cardMetrics, emptyMetrics, evidenceFromHabit } from "../card-metrics.js";
 import { cardFromExtraction, type KnownToken } from "../compile.js";
 import { HttpError, requireDb, type AppDeps } from "../deps.js";
 
-const { cards, charters } = schema;
+const { cards, charters, decisions, intents } = schema;
 
 const CardParamsSchema = z.object({ id: z.uuid() });
 /** Pause or re-arm a card. Cards are created from a habit (habits.ts) or from a confirmed compile (POST /cards). */
@@ -31,9 +32,33 @@ export const cardRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     return { ...row, tokenSymbol, sentence: renderCard(row, tokenSymbol) };
   };
 
+  /**
+   * Every card the owner has not rejected, each with:
+   * - `metrics`: operational counts from the decisions table (fires and what happened to them; never profit);
+   * - `evidence`: for a history-learned card, the trades it rests on and its backtest counts. Null for chat-taught cards.
+   */
   app.get("/cards", async () => {
-    const rows = await requireDb(deps).select().from(cards).orderBy(desc(cards.createdAt));
-    return { cards: await Promise.all(rows.filter((r) => r.status !== "rejected").map(present)) };
+    const db = requireDb(deps);
+    const [rows, events] = await Promise.all([
+      db.select().from(cards).orderBy(desc(cards.createdAt)),
+      db
+        .select({ cardId: intents.cardId, event: decisions.event, verdict: decisions.verdict, createdAt: decisions.createdAt })
+        .from(decisions)
+        .innerJoin(intents, eq(decisions.intentId, intents.id)),
+    ]);
+    const metrics = cardMetrics(events);
+    return {
+      cards: await Promise.all(
+        rows
+          .filter((r) => r.status !== "rejected")
+          .map(async (r) => ({
+            ...(await present(r)),
+            metrics: metrics.get(r.id) ?? emptyMetrics(),
+            evidence: r.evidence ?? (r.habit ? evidenceFromHabit(r.habit) : null),
+            evidenceSource: r.evidence ? "recorded" : r.habit ? "habit" : null,
+          })),
+      ),
+    };
   });
 
   /**

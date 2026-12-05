@@ -84,8 +84,32 @@ export interface CardRow extends CardDraft {
   status: CardStatus;
   sentence: string;
   tokenSymbol: string;
-  /** The habit the card was drafted from; null for cards made before habits existed. */
+  /** The habit the card was drafted from; null for chat-taught cards. */
   habit?: Habit | null;
+  metrics: CardMetrics;
+  /** For a history-learned card: the trades it rests on and its backtest. Null for chat-taught cards. */
+  evidence: CardEvidence | null;
+  /** "recorded": stored when the card was armed. "habit": rebuilt from the stored habit (no backtest). */
+  evidenceSource: "recorded" | "habit" | null;
+}
+
+/** Operational counts from the decisions table. Never a price, profit or loss. */
+export interface CardMetrics {
+  fires: number;
+  allowed: number;
+  asked: number;
+  approved: number;
+  rejected: number;
+  refused: number;
+  lastFiredAt: string | null;
+}
+
+export interface CardEvidence {
+  supportingTrades: number;
+  from: string;
+  to: string;
+  lastObserved: string;
+  backtest: { fired: number; matched: number; extra: number; missed: number; realTrades: number } | null;
 }
 
 export type Verdict = "allow" | "ask" | "refuse";

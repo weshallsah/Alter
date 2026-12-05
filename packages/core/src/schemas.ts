@@ -289,3 +289,28 @@ export const ReplayReportSchema = z.object({
   fires: z.array(z.object({ at: IsoDateTimeSchema, matchedTxId: z.string().optional() })),
 });
 export type ReplayReport = z.infer<typeof ReplayReportSchema>;
+
+/**
+ * The evidence a history-learned card rests on, fixed when the owner armed it.
+ * Counts only: no price, profit or loss.
+ */
+export const CardEvidenceSchema = z.object({
+  /** The owner's own trades the habit was found in. */
+  supportingTrades: z.number().int().min(0),
+  /** First and last supporting trade. */
+  from: IsoDateTimeSchema,
+  to: IsoDateTimeSchema,
+  /** The most recent supporting trade. */
+  lastObserved: IsoDateTimeSchema,
+  /** The armed card (with any numbers the owner edited) replayed over the same history. Null when there were too few prices. */
+  backtest: z
+    .object({
+      fired: z.number().int().min(0),
+      matched: z.number().int().min(0),
+      extra: z.number().int().min(0),
+      missed: z.number().int().min(0),
+      realTrades: z.number().int().min(0),
+    })
+    .nullable(),
+});
+export type CardEvidence = z.infer<typeof CardEvidenceSchema>;

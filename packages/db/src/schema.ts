@@ -1,4 +1,4 @@
-import type { CardAction, CardConditions, Check, Habit } from "@alter/core";
+import type { CardAction, CardConditions, CardEvidence, Check, Habit } from "@alter/core";
 import {
   bigint,
   bigserial,
@@ -52,6 +52,8 @@ export const cards = pgTable("cards", {
   evidenceHash: text("evidence_hash"),
   /** True when the habit came from seeded demo history. */
   seeded: boolean("seeded").notNull().default(false),
+  /** Supporting trades, their window and the backtest of the card as armed. Null for chat-taught cards and older habit cards. */
+  evidence: jsonb("evidence").$type<CardEvidence>(),
   createdAt: createdAt(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
