@@ -35,21 +35,24 @@ function useScheduleCheck(a: ApprovalRow, vault: Vault | null, token: string): [
   const [attempt, setAttempt] = useState(0);
   const vaultId = vault?.contractId ?? null;
   const vaultAddress = vault?.address ?? null;
+  const owner = vault?.ownerAccountId ?? null;
   useEffect(() => {
-    if (!a.scheduleId || !vaultId || !vaultAddress) return;
+    if (!a.scheduleId || !vaultId || !vaultAddress || !owner) return;
     const scheduleId = a.scheduleId;
     let alive = true;
     setCheck({ state: "loading" });
     (async (): Promise<ScheduleState> => {
       const m = await import("@/lib/schedule-check");
-      const decoded = m.decodeSchedule((await m.fetchSchedule(scheduleId)).transaction_body);
+      const schedule = await m.fetchSchedule(scheduleId);
+      const decoded = m.decodeSchedule(schedule.transaction_body);
       const minAmountOut = a.minAmountOut && /^\d+$/.test(a.minAmountOut) ? BigInt(a.minAmountOut) : null;
       const problems = m.checkSchedule(decoded, {
         vault: { contractId: vaultId, address: vaultAddress },
+        owner,
         tokenOut: a.intent.tokenOut,
         amountInTinybar: m.toTinybar(a.intent.amountIn),
         minAmountOut,
-      });
+      }, schedule);
       if (problems.length) return { state: "refused", problems };
       const decimals = await m.fetchDecimals(a.intent.tokenOut);
       const min = decoded.minAmountOut!;
@@ -71,7 +74,7 @@ function useScheduleCheck(a: ApprovalRow, vault: Vault | null, token: string): [
     return () => {
       alive = false;
     };
-  }, [a.scheduleId, a.minAmountOut, a.intent.tokenOut, a.intent.amountIn, vaultId, vaultAddress, token, attempt]);
+  }, [a.scheduleId, a.minAmountOut, a.intent.tokenOut, a.intent.amountIn, vaultId, vaultAddress, owner, token, attempt]);
   return [check, () => setAttempt((n) => n + 1)];
 }
 

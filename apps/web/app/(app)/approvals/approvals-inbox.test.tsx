@@ -28,12 +28,12 @@ const approval: ApprovalRow = {
   card: { id: "c1", sentence: "Buy SAUCE when it drops 8% in a day." },
 };
 
-function serve(body: string) {
+function serve(body: string, mirror: Record<string, unknown> = {}) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
       if (url === "/api/approvals/a1") return new Response(JSON.stringify({ approval: { ...approval, status: "approved" } }));
-      if (url.endsWith("/schedules/0.0.9999")) return new Response(JSON.stringify({ transaction_body: body }));
+      if (url.endsWith("/schedules/0.0.9999")) return new Response(JSON.stringify({ transaction_body: body, payer_account_id: "0.0.42", deleted: false, executed_timestamp: null, ...mirror }));
       if (url.endsWith(`/tokens/${SAUCE_ID}`)) return new Response(JSON.stringify({ decimals: "6" }));
       return new Response("{}", { status: 404 });
     }),
@@ -86,5 +86,12 @@ describe("ApprovalsInbox schedule check", () => {
     await waitFor(() => expect(fly).toHaveBeenCalled(), { timeout: 4000 });
     expect(w.wallet.signSchedule).toHaveBeenCalledWith("0.0.9999");
     expect(fly.mock.calls[0]![1]).toBe("/activity");
+  });
+
+  it("refuses a schedule Hedera already ran", async () => {
+    serve(ownerSwapBody({ token: longZero(SAUCE_ID)! }), { executed_timestamp: "1700000000.000000001" });
+    mount();
+    await screen.findByText("Hedera already ran it.");
+    expect(hold().getAttribute("aria-disabled")).toBe("true");
   });
 });
