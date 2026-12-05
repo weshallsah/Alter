@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { ART, Art } from "@/components/art";
 import { cx } from "@/lib/cx";
 import { PLACES, placeIndex } from "@/lib/places";
+import { useVaultState } from "@/lib/vault-state";
 
 // Every drawing gets the same visual area so no place looks smaller than another; tall ones stop at a max height.
 const RAIL_AREA = 84;
@@ -13,6 +14,8 @@ const railWidth = ([w, h]: readonly [number, number]) => Math.round(w * Math.min
 
 export function MapRail() {
   const current = placeIndex(usePathname());
+  const waiting = useVaultState().pending?.length ?? 0;
+  const badge = (href: string) => (href === "/approvals" && waiting > 0 ? waiting : 0);
   return (
     <>
       <nav
@@ -46,6 +49,7 @@ export function MapRail() {
                     )}
                   >
                     {p.label}
+                    <Badge count={badge(p.href)} />
                   </span>
                 </Link>
               </li>
@@ -78,7 +82,10 @@ export function MapRail() {
                   >
                     <Art name={p.part} width={Math.round(w * fit)} label={p.alt} priority />
                   </span>
-                  <span className={cx("text-[11px] leading-3 transition-colors duration-300", on ? "text-ink" : "text-grey")}>{p.label}</span>
+                  <span className={cx("text-[11px] leading-3 transition-colors duration-300", on ? "text-ink" : "text-grey")}>
+                    {p.label}
+                    <Badge count={badge(p.href)} />
+                  </span>
                 </Link>
               </li>
             );
@@ -86,5 +93,16 @@ export function MapRail() {
         </ul>
       </nav>
     </>
+  );
+}
+
+/** Shown on Approvals only while an ask waits for your signature. */
+function Badge({ count }: { count: number }) {
+  if (!count) return null;
+  return (
+    <span className="ml-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 align-[1px] text-[11px] leading-none font-medium text-on-accent tabular-nums">
+      {count}
+      <span className="sr-only"> waiting</span>
+    </span>
   );
 }

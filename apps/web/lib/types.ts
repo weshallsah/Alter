@@ -161,6 +161,12 @@ export interface ApprovalRow {
   status: "pending" | "approved" | "rejected";
   scheduleId: string | null;
   scheduleUrl: string | null;
+  /** The owner's ScheduleSign transaction, once signed. */
+  txId?: string | null;
+  txStatus?: string | null;
+  /** Set once the worker has written the answer to HCS and to the decisions. */
+  loggedAt?: string | null;
+  decidedAt?: string | null;
   createdAt: string;
   intent: { amountIn: number; tokenOut: string; tokenOutSymbol: string | null; reason: string };
   card: { id: string; sentence: string };

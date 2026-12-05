@@ -1,0 +1,89 @@
+"use client";
+
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { api } from "./client";
+import type { ApprovalRow, VaultView } from "./types";
+import { useWallet } from "./wallet";
+
+const POLL_MS = 5000;
+
+export interface VaultState {
+  /** False until the wallet has answered /me. */
+  checked: boolean;
+  signedIn: boolean;
+  hasVault: boolean;
+  /** The on-chain view of the user's vault (GET /wallet); null before the first answer. */
+  view: VaultView | null;
+  viewError: string | null;
+  /** Asks waiting for the owner's signature; null before the first answer. */
+  pending: ApprovalRow[] | null;
+  refresh: () => Promise<void>;
+  /** Drop an answered ask right away, before the next poll confirms it. */
+  dropPending: (id: string) => void;
+}
+
+const VaultStateContext = createContext<VaultState | null>(null);
+
+export function useVaultState(): VaultState {
+  const v = useContext(VaultStateContext);
+  if (!v) throw new Error("useVaultState needs <VaultStateProvider>");
+  return v;
+}
+
+/** One poller for the vault and the ask inbox, shared by the places, the rail badge and the paused note. */
+export function VaultStateProvider({ children }: { children: ReactNode }) {
+  const wallet = useWallet();
+  const vaultId = wallet.me?.vault?.contractId ?? null;
+  const [view, setView] = useState<VaultView | null>(null);
+  const [viewError, setViewError] = useState<string | null>(null);
+  const [pending, setPending] = useState<ApprovalRow[] | null>(null);
+  const dropped = useRef(new Set<string>());
+  const key = useRef(vaultId);
+
+  const load = useCallback(async () => {
+    const forVault = key.current;
+    if (!forVault) return;
+    const [w, a] = await Promise.allSettled([
+      api<{ wallet: VaultView }>("/wallet"),
+      api<{ approvals: ApprovalRow[] }>("/approvals?status=pending"),
+    ]);
+    if (key.current !== forVault) return;
+    if (w.status === "fulfilled") {
+      setView(w.value.wallet);
+      setViewError(null);
+    } else setViewError((w.reason as Error).message);
+    if (a.status === "fulfilled") setPending(a.value.approvals.filter((x) => !dropped.current.has(x.id)));
+  }, []);
+
+  useEffect(() => {
+    key.current = vaultId;
+    setView(null);
+    setViewError(null);
+    setPending(null);
+    if (!vaultId) return;
+    void load();
+    const t = setInterval(() => void load(), POLL_MS);
+    return () => clearInterval(t);
+  }, [vaultId, load]);
+
+  const dropPending = useCallback((id: string) => {
+    dropped.current.add(id);
+    setPending((p) => p?.filter((x) => x.id !== id) ?? p);
+  }, []);
+
+  const value = useMemo<VaultState>(
+    () => ({
+      checked: wallet.checked,
+      signedIn: wallet.me !== null,
+      hasVault: vaultId !== null,
+      view,
+      viewError,
+      pending,
+      refresh: load,
+      dropPending,
+    }),
+    [wallet.checked, wallet.me, vaultId, view, viewError, pending, load, dropPending],
+  );
+
+  return <VaultStateContext.Provider value={value}>{children}</VaultStateContext.Provider>;
+}
