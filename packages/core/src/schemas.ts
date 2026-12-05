@@ -186,6 +186,9 @@ export const HcsDecisionMessageSchema = z.object({
   type: z.literal("decision"),
   /** The agent's Hedera account ID. */
   agent: z.string(),
+  /** The vault owner's account ID and the vault's EVM address. Absent on entries from before per-user vaults. */
+  owner: z.string().optional(),
+  vault: z.string().optional(),
   intentHash: z.string(),
   cardId: z.string(),
   verdict: VerdictSchema,
@@ -205,6 +208,8 @@ export const HcsCharterMessageSchema = z.object({
   v: z.literal(1),
   type: z.literal("charter"),
   agent: z.string(),
+  owner: z.string().optional(),
+  vault: z.string().optional(),
   charterHash: z.string(),
   version: z.number().int(),
   ts: IsoDateTimeSchema,

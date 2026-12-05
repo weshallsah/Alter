@@ -1,0 +1,93 @@
+# Contract: per-user vaults, browser-signed owner actions
+
+Every package is built against this file and nothing else. A change here re-opens the plan gate.
+Facts about today's code come from the backend map (file:line refs kept short).
+
+## Decisions
+
+| # | Decision | Why |
+|---|---|---|
+| 1 | **The api deploys each user's vault** with the operator (agent) key, passing the user's EVM address as `owner_` and the first limits as constructor args. The user signs nothing to get a vault. | AlterVault's constructor does not depend on `msg.sender`; `deployWallet` (`packages/chain/src/wallet.ts:120`) is reusable. A wallet-side deploy is FileCreate + FileAppend + ContractCreate: three or more signatures. |
+| 2 | **Unit cost:** one vault deploy is about 3M gas, roughly 2 HBAR on testnet, paid by the operator. One `setTokenAllowed(token,true)` is about 1M gas, paid by the user. Per-trade swaps are paid by the agent. | Feasibility is unit costs. Mainnet would need a cap or the user paying; out of scope (testnet only). |
+| 3 | **Owner EVM address** = mirror `GET /api/v1/accounts/{id}` → `evm_address` (ECDSA alias, or long-zero `0x0000…<num>` for ED25519). This must equal `msg.sender` of the user's native ContractExecute. Verified in task W0 with a real ED25519 HashPack account before anything else. | Many HashPack accounts are ED25519. |
+| 4 | **Auth** = sign-in with the wallet: api issues a nonce; the wallet signs it (`hedera_signMessage`); the api verifies the signature against the account's public key from the mirror node and sets an httpOnly session cookie (HMAC, 7 days). | No auth exists today; every route must be scoped to an account. |
+| 5 | **Owner actions are signed in the browser** through `@hashgraph/hedera-wallet-connect`'s `DAppSigner`: ContractExecute (`setLimits`, `setTokenAllowed`, `setPaused`, `deposit` payable, `withdraw`, `setAgent`) and `ScheduleSignTransaction`. The api never holds a user key. `OWNER_KEY`, `owner.ts`, `requireOwner`, `ownerKeyInBackend` are deleted. | Brief: the real owner signs. |
+| 6 | **Prepare + confirm** for anything the api must know: the api returns the exact calls to sign; after signing, the browser posts the transaction IDs; the api re-reads chain state and saves only if the chain matches. | DB never drifts from chain. |
+| 7 | One shared HCS topic and one shared agent; HCS messages gain `owner` and `vault`. | The topic's submit key is the agent's (`create-topic.ts`). |
+| 8 | **Local e2e signer:** in `NODE_ENV=development` only, `NEXT_PUBLIC_DEV_SIGNER=1` swaps WalletConnect for a signer that holds a testnet key from `.env.local`, so Playwright can walk every flow. The production build fails if the flag is set. | Playwright cannot drive HashPack. |
+
+## Database (`packages/db`, one new migration)
+
+```
+vaults            id pk, owner_account_id text unique not null, owner_evm text not null,
+                  contract_id text not null, address text not null, deploy_tx text not null,
+                  created_at timestamptz default now()
+sessions          id pk (random 32 bytes, hex), account_id text not null, expires_at timestamptz
+auth_nonces       nonce pk, account_id text, expires_at timestamptz, used_at timestamptz null
+charters          + owner_account_id text not null; unique (owner_account_id, version) replaces unique(version)
+cards             + owner_account_id text not null; "one armed card per token" scoped per owner
+approvals         + owner_account_id text not null (denormalised for listing)
+intents, decisions  scope through card (unchanged columns)
+```
+Existing rows are backfilled with the old `OWNER_ACCOUNT_ID`, and a `vaults` row is inserted for 0.0.11740560.
+
+## HTTP surface (`apps/api`, port 3001; web proxies `/api/*` and now forwards the `cookie` header)
+
+Errors stay `{error}` / 400 `{error:"validation_error",issues}`. "auth" = needs the session cookie, else 401.
+
+| Method + path | Auth | Body / query | Response |
+|---|---|---|---|
+| POST `/auth/nonce` | – | `{accountId}` | `{nonce, message}` where message = `"Sign in to Alter\naccount: <id>\nnonce: <nonce>"`, 5 min expiry |
+| POST `/auth/verify` | – | `{accountId, nonce, signatureMap}` (base64 from `hedera_signMessage`) | `{accountId, vault: Vault\|null}` + `Set-Cookie: alter_session` |
+| POST `/auth/logout` | auth | – | `{ok:true}` |
+| GET `/me` | auth | – | `{accountId, evmAddress, vault: Vault\|null}` |
+| GET `/status` | auth | – | today's shape, scoped to the user's vault (`wallet` null when no vault); drops `owner`, `ownerKeyInBackend` |
+| GET `/habits` | – | `account` (required), `network`, `refresh` | today's `HabitsResponse`; `isOwner` = account equals the session account |
+| POST `/vault` | auth | `{perTradeLimit, dailyCap}` (HBAR) | 201 `{vault, deployTx, calls: Call[]}`; idempotent (returns the existing vault). `calls` = nothing yet |
+| POST `/habits/arm` | auth + vault | `{token, evidenceHash, edit?}` | 201 `{card, calls: Call[]}`; `calls` holds `setTokenAllowed(token,true)` when the token is not yet allowed. The card is stored `pending_allow` until confirmed |
+| POST `/habits/reject` | auth | `{token}` | 201 `{card}` |
+| POST `/cards/:id/confirm` | auth | `{txIds: string[]}` | `{card}`; api checks `isTokenAllowed` on chain, then sets `armed` |
+| PATCH `/cards/:id/status` | auth | `{status:"armed"\|"paused"}` | `{card}` |
+| GET `/cards` | auth | – | `{cards}` for the user |
+| GET `/charter` | auth | – | `{charter\|null}` for the user |
+| POST `/charter/prepare` | auth + vault | `CharterInputSchema` | `{calls: Call[]}` (the diff `syncCharter` computes today) |
+| POST `/charter` | auth + vault | `CharterInputSchema & {txIds}` | `{charter}`; saved only if `readWallet` + `isTokenAllowed` match the input |
+| GET `/decisions` | auth | `limit` | user's decisions (today's shape) |
+| GET `/approvals` | auth | `status` | user's approvals (today's shape, `scheduleId` always present for asks) |
+| POST `/approvals/:id` | auth | `{approved, txId?, note?}` | `{approval}`; approve = browser already signed `ScheduleSign`, api records it, the worker reconciles from the mirror (`agent.ts:283`); reject = DB, the worker deletes the schedule |
+| POST `/wallet/refresh` | auth | – | `{ok}`; clears the status cache after a browser-signed pause, deposit, withdraw or revoke |
+
+```ts
+type Vault = { contractId: string; address: `0x${string}`; ownerAccountId: string; ownerEvm: `0x${string}`; deployTx: string; url: string };
+type Call  = { contractId: string; fn: "setLimits"|"setTokenAllowed"|"setPaused"|"deposit"|"withdraw"|"setAgent";
+               args: (string|boolean)[]; gas: number; payableHbar?: string; label: string };   // label = plain words for the review tray
+```
+These types live in `packages/core/src/app.ts` (zod schemas + inferred types) and are imported by api and web.
+
+## Browser signing (`apps/web/lib/wallet/`)
+
+- `DAppConnector` from `@hashgraph/hedera-wallet-connect` with `LedgerId.TESTNET`, methods `hedera_signMessage`, `hedera_signAndExecuteTransaction`; metadata name "Alter", url `https://altrego.org`, icon the ɒ glyph.
+- `signCall(call)`: builds `ContractExecuteTransaction` (contractId, gas, `setFunctionParameters(encodeFunctionData(walletAbi, fn, args))`, optional `setPayableAmount`), freezes with the signer, executes, waits for the receipt, returns the txId. Reverts are decoded through the api's mirror helper.
+- `signSchedule(scheduleId)`: `ScheduleSignTransaction`.
+- Env: `NEXT_PUBLIC_WC_PROJECT_ID` (from dashboard.reown.com), `NEXT_PUBLIC_HEDERA_NETWORK=testnet`.
+
+## Worker (`apps/worker`)
+
+- `SMART_WALLET_ADDRESS`, `OWNER_ACCOUNT_ID` become optional.
+- `tick`: group armed cards by `owner_account_id`; for each vault: `readWallet(vault.address)`, that owner's latest charter, its own `AgentState`, then `runCard` with `{vault, ownerId}` passed into `act` and `createOwnerSwapSchedule`.
+- Only vaults with armed cards are read (about 7 mirror calls each per tick).
+- HCS decision and charter messages carry `owner` and `vault`.
+
+## Env
+
+| Var | Who | Change |
+|---|---|---|
+| `OWNER_ACCOUNT_ID`, `OWNER_KEY`, `SMART_WALLET_*` | api, worker | removed from runtime (scripts may keep them for the demo seed) |
+| `AGENT_ACCOUNT_ID`, `AGENT_KEY` | worker, api (deploy) | the api now uses them to deploy vaults |
+| `SESSION_SECRET` | api | new, 32+ random bytes |
+| `NEXT_PUBLIC_WC_PROJECT_ID` | web | new |
+| `NEXT_PUBLIC_DEV_SIGNER`, `DEV_SIGNER_ACCOUNT_ID`, `DEV_SIGNER_KEY` | web, dev only | new, never in production |
+
+## Ports
+
+Postgres 5432, api 3001, web 3000 (docker-compose, unchanged).
