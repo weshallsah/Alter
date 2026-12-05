@@ -1,0 +1,147 @@
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { migrationsFolder, runMigrations, seedLegacyVault } from "./migrations.js";
+import { createTestDatabase, type TestDatabase } from "./testing.js";
+
+const fixture = (name: string) => JSON.parse(readFileSync(new URL(`./__fixtures__/${name}`, import.meta.url), "utf8"));
+const OWNER = "0.0.11722872";
+const TOKEN = "0.0.1183558";
+
+/** A copy of the migrations folder that stops before per-user vaults (0000 to 0002). */
+function folderBeforeOwners(): string {
+  const dir = mkdtempSync(join(tmpdir(), "alter-migrations-"));
+  cpSync(migrationsFolder, dir, { recursive: true });
+  const journalPath = join(dir, "meta", "_journal.json");
+  const journal = JSON.parse(readFileSync(journalPath, "utf8"));
+  journal.entries = journal.entries.filter((e: { tag: string }) => e.tag < "0003");
+  writeFileSync(journalPath, JSON.stringify(journal));
+  return dir;
+}
+
+async function seedOldRows(t: TestDatabase) {
+  await t.pool.query(
+    `INSERT INTO charters (version, hash, statement, allowed_tokens, banned_tokens, max_trade_amount, daily_cap_amount, max_slippage_bps)
+     VALUES (1, 'h1', 'old', ARRAY['${TOKEN}'], ARRAY[]::text[], 2, 10, 100)`,
+  );
+  const card = await t.pool.query(
+    `INSERT INTO cards (source_text, conditions, action, status) VALUES ('buy the dip', '{}', '{"tokenOut":"${TOKEN}","sizeAmount":2}', 'armed') RETURNING id`,
+  );
+  const intent = await t.pool.query(
+    `INSERT INTO intents (card_id, token_in, token_out, amount_in, expected_slippage_bps, hash, reason)
+     VALUES ($1, 'HBAR', '${TOKEN}', 2, 50, 'ih', 'dip') RETURNING id`,
+    [card.rows[0].id],
+  );
+  await t.pool.query(`INSERT INTO approvals (intent_id) VALUES ($1)`, [intent.rows[0].id]);
+  await t.pool.query(
+    `INSERT INTO decisions (intent_id, verdict, checks, charter_hash, explanation) VALUES ($1, 'ask', '[]', 'h1', 'over limit')`,
+    [intent.rows[0].id],
+  );
+}
+
+const card = (owner: string, status = "armed") =>
+  `INSERT INTO cards (owner_account_id, source_text, conditions, action, status)
+   VALUES ('${owner}', 's', '{}', '{"tokenOut":"${TOKEN}","sizeAmount":1}', '${status}')`;
+
+let db: TestDatabase | undefined;
+afterEach(async () => {
+  await db?.drop();
+  db = undefined;
+});
+
+describe("migration 0003 on a fresh database", () => {
+  it("creates vaults, sessions and auth_nonces and scopes uniqueness per owner", async () => {
+    db = await createTestDatabase();
+    const tables = await db.pool.query(`SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'`);
+    expect(tables.rows.map((r) => r.table_name)).toEqual(expect.arrayContaining(["vaults", "sessions", "auth_nonces"]));
+
+    await db.pool.query(card("0.0.1"));
+    await db.pool.query(card("0.0.2"));
+    await expect(db.pool.query(card("0.0.1"))).rejects.toThrow(/cards_owner_armed_token/);
+    await db.pool.query(card("0.0.1", "paused"));
+    await db.pool.query(card("0.0.1", "pending_allow"));
+
+    const charter = (owner: string) =>
+      `INSERT INTO charters (owner_account_id, version, hash, statement, allowed_tokens, banned_tokens, max_trade_amount, daily_cap_amount, max_slippage_bps)
+       VALUES ('${owner}', 1, 'h', 's', ARRAY[]::text[], ARRAY[]::text[], 1, 1, 100)`;
+    await db.pool.query(charter("0.0.1"));
+    await db.pool.query(charter("0.0.2"));
+    await expect(db.pool.query(charter("0.0.1"))).rejects.toThrow(/charters_owner_version_unique/);
+  });
+
+  it("keeps decisions append-only", async () => {
+    db = await createTestDatabase();
+    const c = await db.pool.query(`${card("0.0.1")} RETURNING id`);
+    const i = await db.pool.query(
+      `INSERT INTO intents (card_id, token_in, token_out, amount_in, expected_slippage_bps, hash, reason)
+       VALUES ($1, 'HBAR', '${TOKEN}', 1, 1, 'h', 'r') RETURNING id`,
+      [c.rows[0].id],
+    );
+    await db.pool.query(`INSERT INTO decisions (intent_id, verdict, checks, charter_hash, explanation) VALUES ($1, 'allow', '[]', 'h', 'e')`, [
+      i.rows[0].id,
+    ]);
+    await expect(db.pool.query(`UPDATE decisions SET explanation = 'x'`)).rejects.toThrow(/append-only/);
+    await expect(db.pool.query(`DELETE FROM decisions`)).rejects.toThrow(/append-only/);
+    await expect(db.pool.query(`TRUNCATE decisions CASCADE`)).rejects.toThrow(/append-only/);
+  });
+});
+
+describe("migration 0003 on a database with rows from before per-user vaults", () => {
+  it("backfills every row with the old owner", async () => {
+    db = await createTestDatabase({ folder: folderBeforeOwners() });
+    await seedOldRows(db);
+    await runMigrations(db.url, { legacyOwnerAccountId: OWNER });
+    for (const table of ["charters", "cards", "approvals"]) {
+      const { rows } = await db.pool.query(`SELECT DISTINCT owner_account_id FROM ${table}`);
+      expect(rows).toEqual([{ owner_account_id: OWNER }]);
+    }
+    const decisions = await db.pool.query(`SELECT count(*)::int AS n FROM decisions`);
+    expect(decisions.rows[0].n).toBe(1);
+  });
+
+  it("refuses to run without OWNER_ACCOUNT_ID and leaves the old schema untouched", async () => {
+    db = await createTestDatabase({ folder: folderBeforeOwners() });
+    await seedOldRows(db);
+    await expect(runMigrations(db.url)).rejects.toThrow(/set OWNER_ACCOUNT_ID/);
+    const col = await db.pool.query(
+      `SELECT 1 FROM information_schema.columns WHERE table_name = 'cards' AND column_name = 'owner_account_id'`,
+    );
+    expect(col.rowCount).toBe(0);
+    await runMigrations(db.url, { legacyOwnerAccountId: OWNER });
+    const { rows } = await db.pool.query(`SELECT owner_account_id FROM cards`);
+    expect(rows).toEqual([{ owner_account_id: OWNER }]);
+  });
+
+  it("rejects an owner that is not an account ID", async () => {
+    await expect(runMigrations("postgres://unused", { legacyOwnerAccountId: "x -c evil=1" })).rejects.toThrow(/not a Hedera account ID/);
+  });
+});
+
+describe("seedLegacyVault", () => {
+  it("adds the demo vault row from recorded mirror responses, once", async () => {
+    db = await createTestDatabase();
+    const responses: Record<string, unknown> = {
+      [`/api/v1/accounts/${OWNER}`]: fixture("owner-account.testnet.json"),
+      "/api/v1/contracts/0xfbff1593c17a33320c6e6e39de545fc5e38f265a": fixture("vault-contract.testnet.json"),
+      "/api/v1/contracts/0.0.11740560/results?order=asc&limit=1": fixture("vault-results.testnet.json"),
+    };
+    const fakeFetch = (async (url: string) => {
+      const body = responses[new URL(url).pathname + new URL(url).search];
+      return new Response(JSON.stringify(body ?? {}), { status: body ? 200 : 404 });
+    }) as typeof fetch;
+    const opts = { ownerAccountId: OWNER, vault: "0xfbff1593c17a33320c6e6e39de545fc5e38f265a", mirrorUrl: "https://mirror.test", fetch: fakeFetch };
+    expect(await seedLegacyVault(db.db, opts)).toBe(true);
+    expect(await seedLegacyVault(db.db, opts)).toBe(false);
+    const { rows } = await db.pool.query(`SELECT owner_account_id, owner_evm, contract_id, address, deploy_tx FROM vaults`);
+    expect(rows).toEqual([
+      {
+        owner_account_id: OWNER,
+        owner_evm: "0x3bd611e2ff44ee1d1bc05fd33508211552d342cb",
+        contract_id: "0.0.11740560",
+        address: "0xfbff1593c17a33320c6e6e39de545fc5e38f265a",
+        deploy_tx: "0x746c954ac7dc61bba2d6c1277960f0947a3fcebf24b27e9d0cd88802ec741876",
+      },
+    ]);
+  });
+});

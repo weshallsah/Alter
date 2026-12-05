@@ -1,16 +1,22 @@
-import { fileURLToPath } from "node:url";
-import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { createDb } from "./client.js";
 import { loadRootEnv, requireDatabaseUrl } from "./env.js";
-
-// Works from both src/ (tsx) and dist/ (node): the drizzle folder is one level up.
-const migrationsFolder = fileURLToPath(new URL("../drizzle", import.meta.url));
+import { runMigrations, seedLegacyVault } from "./migrations.js";
 
 loadRootEnv();
-const handle = createDb(requireDatabaseUrl());
-try {
-  await migrate(handle.db, { migrationsFolder });
-  console.log("migrations applied");
-} finally {
-  await handle.close();
+const url = requireDatabaseUrl();
+const { OWNER_ACCOUNT_ID: legacyOwner, SMART_WALLET_ADDRESS: legacyVault } = process.env;
+await runMigrations(url, { legacyOwnerAccountId: legacyOwner });
+console.log("migrations applied");
+
+if (legacyOwner && legacyVault) {
+  const handle = createDb(url);
+  try {
+    const mirrorUrl = process.env.HEDERA_MIRROR_NODE_URL || "https://testnet.mirrornode.hedera.com";
+    const added = await seedLegacyVault(handle.db, { ownerAccountId: legacyOwner, vault: legacyVault, mirrorUrl });
+    console.log(added ? `vault row added for ${legacyOwner}` : `vault row for ${legacyOwner} already present`);
+  } catch (err) {
+    console.warn(`legacy vault row skipped: ${err instanceof Error ? err.message : String(err)}`);
+  } finally {
+    await handle.close();
+  }
 }
