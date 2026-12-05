@@ -32,3 +32,36 @@ The demo flow walked live against the rebuilt stack, Hedera testnet. Every trans
 - Cards: none armed (habit b4ee44a6 paused, habit 2c26d38e paused at −0.64% / 3 HBAR, chat 9f0382e8 paused).
 - Agent: 0.0.11733148 (not revoked). Vault not paused. Charter v17.
 - Vault balance (mirror node, consensus 1796465391.869085104): **9.5 HBAR, 307.43943 SAUCE**. Agent spend today: 2.5 of 10 HBAR.
+
+---
+
+# Resumed after the fix (2026-12-05, from step 5)
+
+The fix `4832d91` puts the one-armed-card-per-token rule in one shared function (`apps/api/src/card-arming.ts`), used by habit arming, chat-card confirm and re-arm. The api container was rebuilt (healthy; its built code contains `card-arming.js`, and both routes call `pauseOtherArmedCards`). **Result: stopped at step 10 because of an unexpected result.**
+
+| # | Step | Result | Transactions |
+|---|---|---|---|
+| check | Exactly one card armed for SAUCE before step 5 | PASS. Re-armed habit card 2c26d38e (−0.64%, 3 HBAR); the database showed it as the only armed SAUCE card, chat card 9f0382e8 paused. Exposure 36.8%, under the 50% stop. | none |
+| 5 | Over-cap ask and approval | PASS. Mover −0.8%; verdict ask (per_trade_limit), 3 HBAR; schedule 0.0.11743775 created by the agent, payer the owner; mirror node showed it not executed; owner signed **before** the mover bought back; it ran: ownerSwap 3 HBAR → SAUCE, SUCCESS. HCS #56 (ask), #57 (approval). | mover https://hashscan.io/testnet/transaction/0.0.11733146@1796466104.036511423 · agent ScheduleCreate 0.0.11733148@1796466112.493098833 · owner ScheduleSign 0.0.11722872@1796466120.129919849, executed 1796466130.469009787 · https://hashscan.io/testnet/schedule/0.0.11743775 · mover https://hashscan.io/testnet/transaction/0.0.11733146@1796466130.935543589 |
+| 6 | Metrics and evidence | PASS. 2c26d38e: fires 1, asked 1, approved 1, evidence recorded (16 trades, backtest of the card as armed: 0 fired, 20 missed). 9f0382e8 (chat): fires 1, allowed 1, no evidence. b4ee44a6: fires 0, evidence 16 trades, backtest 16 matched / 0 extra / 4 missed. Same data through the web proxy `/api/cards`. | none |
+| 7 | Revoke | PASS. Owner setAgent(0x0000000000000000000000000000000000000000), SUCCESS; the chain shows no agent; vault not paused. | owner https://hashscan.io/testnet/transaction/0.0.11722872@1796466173.316507775 |
+| 8 | Agent's next swap rejected on-chain; backoff applies | PASS. Chat card re-armed (only armed SAUCE card). Mover −0.65%; evaluate() allowed 0.5 HBAR; the contract rejected it: `NotAgent()`, CONTRACT_REVERT_EXECUTED (decision 38, HCS #58). Mover +0.65%. A second −0.65% at +70 s (after the 1-minute cooldown, inside the 2-minute backoff): no decision between +70 s and +115 s. | mover 0.0.11733146@1796466221.252745614 · agent (reverted) https://hashscan.io/testnet/transaction/0.0.11733148@1796466223.856214404 · mover 0.0.11733146@1796466240.045748945 · mover 0.0.11733146@1796466302.943263416 · mover 0.0.11733146@1796466348.457222054 |
+| 8b | **Unplanned** | The restore of the second dip landed at +118 s; the worker reads the pool through the mirror node, which lags a few seconds, so when the backoff ended at +120 s it still saw the drop. The card fired again while the agent was still revoked: allow, then `NotAgent()` on-chain (decision 39, HCS #59). No funds moved; the agent paid gas. This transaction was not in the approved plan. The streak became 2, so the backoff became 4 minutes (until 10:29:50 UTC). | agent (reverted) https://hashscan.io/testnet/transaction/0.0.11733148@1796466345.545910620 |
+| 9 | Set the agent back | PASS. Mirror node: account 0.0.11733148 (ECDSA) has EVM address 0xe7c2ba03432c3a472a6cea669cf8edc2505c468d; the reverse lookup of that address gives 0.0.11733148; the vault's deployment AgentChanged event set the same address. Owner setAgent(0xe7c2ba03432c3a472a6cea669cf8edc2505c468d), SUCCESS; the chain shows agent 0.0.11733148, the worker's account. | owner https://hashscan.io/testnet/transaction/0.0.11722872@1796466382.044121958 |
+| 10 | Trade again | **STOPPED, unexpected.** Mover −0.65% at 10:26:52; no decision within 90 s; mover +0.65%. Cause: the 4-minute backoff from 8b was still running (until 10:29:50), so the card stayed quiet as designed. Not retried. | mover 0.0.11733146@1796466412.214199936 · mover 0.0.11733146@1796466521.621344396 |
+
+## What broke
+
+- Nothing in the code, as far as this run shows: the fix held (one armed SAUCE card at every step), and the backoff did what it is meant to do in 8 and 10.
+- **The rehearsal's own timing** caused 8b: the backoff check ended its dip too close to the end of the backoff, given the mirror node's lag. One unplanned reverted agent transaction (gas only) and one unplanned HCS entry (#59).
+- Step 10 was not completed: a successful agent swap after setting the agent back has **not** been shown.
+
+## Not done (condition 5)
+
+- The habit card's values were not restored. Card b4ee44a6 still holds the original values (−0.4%, 1 HBAR), and 2c26d38e holds the edited ones (−0.64%, 3 HBAR).
+
+## State at the stop
+
+- Cards: none armed (b4ee44a6, 2c26d38e and 9f0382e8 paused; 9f0382e8 paused by hand after the stop, database only).
+- Agent: 0.0.11733148 (set). Vault not paused. Charter v17. Agent spend today: 2.5 of 10 HBAR.
+- Vault balance (mirror node, after the last change at 1796466130.469009787): **6.5 HBAR, 475.361304 SAUCE**. Agent account: 6.597 HBAR.
