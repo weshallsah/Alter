@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ErrorNote, OkNote, SectionTitle } from "@/components/bits";
+import { ErrorNote, OkNote, Term } from "@/components/bits";
 import { ConfirmButton } from "@/components/confirm-button";
 import { Input, Label, Textarea } from "@/components/ui/input";
 import { api, useAction, type Poll } from "@/lib/client";
 import { exampleToken, useConfig } from "@/lib/config";
+import { FEES } from "@/lib/plain";
 import type { Charter, Status } from "@/lib/types";
 
 const splitIds = (text: string) =>
@@ -79,9 +80,9 @@ export function CharterSection({ status }: { status: Poll<Status> }) {
         statement: form.statement,
       });
       status.refresh();
-      if (res.unchanged) return `Nothing changed. Charter version ${res.charter.version} is still current.`;
-      const steps = res.onChain?.length ? ` Wallet contract updated: ${res.onChain.map((s) => s.action).join("; ")}.` : "";
-      return `Saved Charter version ${res.charter.version}.${steps}`;
+      if (res.unchanged) return "Nothing changed: these are already your rules.";
+      const steps = res.onChain?.length ? ` The wallet contract now enforces them (${res.onChain.map((s) => s.action).join("; ")}).` : "";
+      return `Saved your rules (version ${res.charter.version}).${steps}`;
     });
 
   return (
@@ -91,22 +92,28 @@ export function CharterSection({ status }: { status: Poll<Status> }) {
       onSubmit={(e) => e.preventDefault()}
     >
       <div className="space-y-1">
-        <SectionTitle>Charter</SectionTitle>
         {charter ? (
           <span className="text-muted-foreground block text-xs">
-            Version {charter.version} · hash {charter.hash.slice(0, 10)}…{" "}
-            {charter.hcsSequence !== null ? `· on HCS as #${charter.hcsSequence}` : "· HCS entry pending"}
+            Rules version {charter.version}
+            {charter.hcsSequence !== null ? (
+              <>
+                {" "}
+                · in the <Term meaning="Hedera Consensus Service: a public, timestamped log anyone can read">public log</Term> as #{charter.hcsSequence}
+              </>
+            ) : (
+              " · public log entry pending"
+            )}
           </span>
         ) : (
-          <span className="text-muted-foreground block text-xs">Not saved yet. The agent does nothing without one.</span>
+          <span className="text-muted-foreground block text-xs">Not saved yet. The agent does nothing until you save your rules.</span>
         )}
       </div>
 
       <div className="space-y-1.5">
-        <Label htmlFor="allowed">Allowed tokens</Label>
+        <Label htmlFor="allowed">Tokens it may buy</Label>
         <Input id="allowed" placeholder={example ? `for example ${example.tokenId}` : "0.0.x"} value={form.allowed} onChange={set("allowed")} />
         <p className="text-muted-foreground text-xs">
-          Hedera token IDs, separated by commas.{" "}
+          Hedera <Term meaning="Every token on Hedera has an ID like 0.0.1183558. You can look one up on HashScan.">token IDs</Term>, separated by commas.{" "}
           {allowedNow.length > 0
             ? `The vault allows now: ${allowedNow.map((t) => `${t.symbol} (${t.tokenId})`).join(", ")}.`
             : config
@@ -115,16 +122,16 @@ export function CharterSection({ status }: { status: Poll<Status> }) {
         </p>
       </div>
       <div className="space-y-1.5">
-        <Label htmlFor="banned">Banned tokens</Label>
+        <Label htmlFor="banned">Tokens it must never buy</Label>
         <Input id="banned" placeholder="none" value={form.banned} onChange={set("banned")} />
       </div>
-      <div className="grid grid-cols-3 items-end gap-2 lg:grid-cols-1 xl:grid-cols-3">
+      <div className="grid grid-cols-1 items-end gap-2 sm:grid-cols-3 lg:grid-cols-1">
         <div className="space-y-1.5">
-          <Label htmlFor="maxTrade">Per trade (HBAR)</Label>
+          <Label htmlFor="maxTrade">Most per trade (HBAR)</Label>
           <Input id="maxTrade" inputMode="decimal" value={form.maxTrade} onChange={set("maxTrade")} />
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor="dailyCap">Per day (HBAR)</Label>
+          <Label htmlFor="dailyCap">Daily limit (HBAR)</Label>
           <Input id="dailyCap" inputMode="decimal" value={form.dailyCap} onChange={set("dailyCap")} />
         </div>
         <div className="space-y-1.5">
@@ -133,7 +140,8 @@ export function CharterSection({ status }: { status: Poll<Status> }) {
         </div>
       </div>
       <p className="text-muted-foreground text-xs">
-        Above the per-trade limit the agent must ask you. All amounts are HBAR; there is no dollar conversion.
+        Above the per-trade amount the agent must ask you first. Slippage is how far the price may move between the agent&apos;s check and the trade. All
+        amounts are HBAR; there is no dollar conversion.
       </p>
       <div className="space-y-1.5">
         <Label htmlFor="statement">In your own words</Label>
@@ -143,13 +151,13 @@ export function CharterSection({ status }: { status: Poll<Status> }) {
           value={form.statement}
           onChange={set("statement")}
         />
-        <p className="text-muted-foreground text-xs">Kept with the Charter and included in its hash. Code never interprets it.</p>
+        <p className="text-muted-foreground text-xs">A note for yourself, kept with your rules. The agent never reads it as an instruction.</p>
       </div>
       <ConfirmButton
         busy={action.busy}
-        label="Save Charter"
-        confirmLabel="Yes, save and update the contract"
-        question="Save these limits? Your owner key sends a transaction to the vault for each limit or token that changed (per-trade limit, daily cap, allowlist), then the Charter is written to HCS."
+        label="Save rules"
+        confirmLabel="Yes, save my rules"
+        question={`Save these rules? Each limit or token you changed is written to your wallet contract, so the contract enforces it: one Hedera transaction per change from your account, ${FEES.setting} each (adding a token can cost ${FEES.big}). Then your rules are written to the public log.`}
         onConfirm={save}
       />
       <ErrorNote>{action.error}</ErrorNote>

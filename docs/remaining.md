@@ -39,7 +39,7 @@ Tick an item when its commit lands. One commit each, tests after each.
   - Teaching a new card from the chat goes through the existing compile and confirm step, shown inside the chat box. The chat cannot change rules, approve requests or send transactions; for those it points to the right button.
   - A typing state, a clear error with a retry when the LLM call fails, and a clear message when no LLM key is set.
   - Keeps the citation and no-record rules.
-- [ ] 7b. Consumer-ready UI and UX, for a person who has never used a trading bot and does not know Hedera terms:
+- [x] 7b. Consumer-ready UI and UX, for a person who has never used a trading bot and does not know Hedera terms:
   - Plain language on screen, labels only (code names stay): "Rules" for Charter, "Habits" for cards, "Needs your approval" for asks, "Spending limit" for cap; a one-line explanation or tooltip wherever a technical term stays.
   - First-run guide: a short checklist at the top until done (fund the wallet, set your limits, turn on a habit), each step linking to the right place.
   - Summary row kept: spent today against the daily limit as a bar, agent status in words (Active, Paused, Stopped).

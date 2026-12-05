@@ -18,7 +18,7 @@ export function ConfirmButton({
 }: {
   label: string;
   confirmLabel: string;
-  /** What will be sent to Hedera, in plain words. */
+  /** What will happen and what it costs, in plain words. */
   question: ReactNode;
   busy: boolean;
   onConfirm: () => void | Promise<void>;
@@ -29,12 +29,13 @@ export function ConfirmButton({
   if (!asking) {
     return (
       <Button variant={variant} disabled={busy || disabled} onClick={() => setAsking(true)}>
-        {busy ? "Waiting for Hedera…" : label}
+        {busy ? "Sending to Hedera…" : label}
       </Button>
     );
   }
   return (
     <div role="alertdialog" aria-label={confirmLabel} className="border-ask/50 bg-ask/10 w-full space-y-2 rounded-md border px-3 py-2">
+      <p className="text-sm font-semibold">Please confirm</p>
       <p className="text-sm">{question}</p>
       <div className="flex flex-wrap gap-2">
         <Button
@@ -45,7 +46,7 @@ export function ConfirmButton({
             setAsking(false);
           }}
         >
-          {busy ? "Waiting for Hedera…" : confirmLabel}
+          {busy ? "Sending to Hedera… a few seconds" : confirmLabel}
         </Button>
         <Button variant="ghost" disabled={busy} onClick={() => setAsking(false)}>
           Cancel

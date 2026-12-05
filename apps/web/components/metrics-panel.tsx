@@ -1,19 +1,19 @@
 "use client";
 
-import { ErrorNote, SectionTitle, StatTile } from "@/components/bits";
+import { Empty, ErrorNote, Loading, SectionTitle, StatTile, Term } from "@/components/bits";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { fmt, usePoll } from "@/lib/client";
 import type { OverallMetrics } from "@/lib/types";
 
 /** Plain words for each refusal reason. */
 const REASON: Record<string, string> = {
-  paused: "Wallet paused",
-  token_banned: "Token banned in the Charter",
-  token_allowlisted: "Token not on the allowlist",
-  slippage: "Price impact over the slippage limit",
-  daily_cap: "Over the daily cap",
-  per_trade_limit: "Over the per-trade limit",
-  onchain_rejected: "Rejected by the wallet contract",
+  paused: "The agent was paused",
+  token_banned: "A token you banned in your rules",
+  token_allowlisted: "A token not on the list it may buy",
+  slippage: "The price would have moved too much (slippage)",
+  daily_cap: "Over your daily spending limit",
+  per_trade_limit: "Over your per-trade limit",
+  onchain_rejected: "Refused by the wallet contract",
   unknown: "No reason recorded",
 };
 
@@ -21,16 +21,16 @@ const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString(und
 
 /** Agent spend per UTC day against the cap in force that day: a table with a meter per row. */
 function CapByDay({ rows }: { rows: OverallMetrics["capByDay"] }) {
-  if (rows.length === 0) return <p className="text-muted-foreground text-sm">The agent has not spent anything yet.</p>;
+  if (rows.length === 0) return <Empty title="Nothing spent yet">Each day the agent buys something, a row appears here.</Empty>;
   return (
     <table className="w-full text-sm">
-      <caption className="sr-only">Daily cap used by the agent, per UTC day</caption>
+      <caption className="sr-only">Daily spending limit used by the agent, per UTC day</caption>
       <thead>
         <tr className="text-muted-foreground text-left text-xs">
           <th scope="col" className="py-1 font-normal">Day (UTC)</th>
           <th scope="col" className="py-1 font-normal">Used</th>
           <th scope="col" className="w-2/5 py-1 font-normal">
-            <span className="sr-only">Share of the cap</span>
+            <span className="sr-only">Share of the daily limit</span>
           </th>
         </tr>
       </thead>
@@ -50,7 +50,7 @@ function CapByDay({ rows }: { rows: OverallMetrics["capByDay"] }) {
                     aria-valuemin={0}
                     aria-valuemax={100}
                     aria-valuenow={Math.round(share * 100)}
-                    aria-label={`${Math.round(share * 100)}% of the daily cap`}
+                    aria-label={`${Math.round(share * 100)}% of the daily spending limit`}
                     className="bg-muted h-2 w-full overflow-hidden rounded-full"
                   >
                     <div className={share >= 1 ? "bg-refuse h-full" : "bg-foreground/70 h-full"} style={{ width: `${share * 100}%` }} />
@@ -79,26 +79,26 @@ export function MetricsPanel() {
       <CardHeader>
         <CardTitle className="text-lg">Metrics</CardTitle>
         <CardDescription>
-          What the wallet has done: swaps and amounts read from the vault&apos;s events on Hedera, asks and refusals from the agent&apos;s
-          decisions. Each card&apos;s own operational metrics are shown with the card.
+          Counts of what the wallet has done: purchases and amounts from Hedera&apos;s public records, requests and refusals from the agent&apos;s decisions. No
+          profit figures. Each habit&apos;s own operational metrics are shown with the habit.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
         <ErrorNote>{poll.error}</ErrorNote>
-        {!m && !poll.error && <p className="text-muted-foreground text-sm">Loading…</p>}
+        {!m && !poll.error && <Loading>Loading the numbers…</Loading>}
         {m && (
           <>
             <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <StatTile label="Trades" value={m.trades.total} note={`${m.trades.byAgent} by the agent · ${m.trades.ownerSigned} owner-signed`} />
+              <StatTile label="Trades" value={m.trades.total} note={`${m.trades.byAgent} by the agent · ${m.trades.ownerSigned} you approved`} />
               <StatTile label="HBAR spent" value={fmt(m.hbarSpent)} unit="HBAR" />
-              <StatTile label="Asks" value={m.asks.asked} note={`${m.asks.approved} approved · ${m.asks.rejected} rejected · ${m.asks.pending} waiting`} />
-              <StatTile label="Refusals" value={m.refusals.reduce((n, r) => n + r.count, 0)} note="checks and contract" />
+              <StatTile label="Approval requests" value={m.asks.asked} note={`${m.asks.approved} approved · ${m.asks.rejected} rejected · ${m.asks.pending} waiting`} />
+              <StatTile label="Not bought" value={m.refusals.reduce((n, r) => n + r.count, 0)} note="stopped by your rules or the contract" />
             </dl>
 
             <div className="space-y-2">
-              <SectionTitle>Tokens acquired</SectionTitle>
+              <SectionTitle>Tokens bought</SectionTitle>
               {m.tokens.length === 0 ? (
-                <p className="text-muted-foreground text-sm">No token has been bought yet.</p>
+                <Empty title="Nothing bought yet">Tokens the agent buys are listed here.</Empty>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[36rem] text-sm">
@@ -120,11 +120,11 @@ export function MetricsPanel() {
                             {t.symbol} <span className="text-muted-foreground text-xs font-normal">{t.tokenId}</span>
                           </th>
                           <td className="py-1.5 text-right">
-                            {fmt(t.acquired)} <span className="text-muted-foreground text-xs">for {fmt(t.hbarSpent)} HBAR</span>
+                            {fmt(t.acquired)} {t.symbol} <span className="text-muted-foreground text-xs">for {fmt(t.hbarSpent)} HBAR</span>
                           </td>
                           <td className="py-1.5 text-right">{t.averageBuyPriceHbar === null ? "–" : `${fmt(t.averageBuyPriceHbar, 6)} HBAR`}</td>
                           <td className="py-1.5 text-right">{t.currentPoolPriceHbar === null ? "unavailable" : `${fmt(t.currentPoolPriceHbar, 6)} HBAR`}</td>
-                          <td className="py-1.5 text-right">{fmt(t.holding)}</td>
+                          <td className="py-1.5 text-right">{fmt(t.holding)} {t.symbol}</td>
                           <td className="py-1.5 text-right">{t.valueAtCurrentPoolPriceHbar === null ? "–" : `${fmt(t.valueAtCurrentPoolPriceHbar, 2)} HBAR`}</td>
                         </tr>
                       ))}
@@ -133,21 +133,22 @@ export function MetricsPanel() {
                 </div>
               )}
               <p className="text-muted-foreground text-xs">
-                Prices are HBAR per token. The current pool price is the SaucerSwap pool&apos;s price now; value at current pool price is what
-                is held now times that price, not what a sale would get.
+                Prices are HBAR per token. The current pool price is the price in the{" "}
+                <Term meaning="SaucerSwap is the exchange on Hedera the agent buys from; a pool is the pair of tokens traded there.">SaucerSwap pool</Term> now;
+                value at current pool price is what is held now times that price, not what a sale would get.
               </p>
             </div>
 
             <div className="grid gap-6 md:grid-cols-2">
               <div className="space-y-2">
-                <SectionTitle>Daily cap used</SectionTitle>
+                <SectionTitle>Daily spending limit used</SectionTitle>
                 <CapByDay rows={m.capByDay} />
-                <p className="text-muted-foreground text-xs">Agent swaps only: owner-signed swaps do not count against the cap.</p>
+                <p className="text-muted-foreground text-xs">Agent purchases only: purchases you approved do not count against the daily limit.</p>
               </div>
               <div className="space-y-2">
-                <SectionTitle>Refusals by reason</SectionTitle>
+                <SectionTitle>Why trades were not bought</SectionTitle>
                 {m.refusals.length === 0 ? (
-                  <p className="text-muted-foreground text-sm">No trade has been refused.</p>
+                  <Empty title="Nothing refused">If your rules or the contract stop a purchase, the reason is counted here.</Empty>
                 ) : (
                   <ul className="space-y-1 text-sm">
                     {m.refusals.map((r) => (
@@ -162,7 +163,7 @@ export function MetricsPanel() {
             </div>
             {m.since && (
               <p className="text-muted-foreground text-xs">
-                Since this vault was deployed ({new Date(m.since).toLocaleString()}). Decisions made for an earlier vault are not counted.
+                Since this wallet was created ({new Date(m.since).toLocaleString()}). Decisions made for an earlier wallet are not counted.
               </p>
             )}
           </>

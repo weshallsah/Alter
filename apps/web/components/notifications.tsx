@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { When } from "@/components/bits";
 import { Button } from "@/components/ui/button";
-import { timeAgo } from "@/lib/client";
 import { arrived, noticesFrom, unseen, type Notice, type NoticeSources } from "@/lib/notify";
 
 const SEEN_KEY = "alter.notices.seenAt";
@@ -99,16 +99,16 @@ export function Notifications({ sources }: { sources: NoticeSources }) {
           <div className="bg-card absolute right-0 z-40 mt-2 w-[min(22rem,calc(100vw-2rem))] space-y-2 rounded-md border p-3 shadow-lg">
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={browser} onChange={() => void toggleBrowser()} />
-              Browser notifications (off unless you turn them on)
+              Also show notifications from my browser (off unless you turn this on)
             </label>
             {permissionNote && <p className="text-refuse text-xs">{permissionNote}</p>}
             {!loaded && <p className="text-muted-foreground text-sm">Loading…</p>}
-            {loaded && notices.length === 0 && <p className="text-muted-foreground text-sm">Nothing waiting: no approval requests, suggestions or recent refusals.</p>}
+            {loaded && notices.length === 0 && <p className="text-muted-foreground text-sm">All clear: no approval requests, suggestions or recent refusals.</p>}
             <ul className="max-h-80 space-y-1.5 overflow-y-auto">
               {notices.map((n) => (
                 <li key={n.key}>
                   <a href={n.href} onClick={() => setOpen(false)} className={`block rounded border px-2 py-1.5 text-sm hover:underline ${tone[n.kind]}`}>
-                    <span className="font-medium">{n.title}</span> <span className="text-muted-foreground text-xs">{timeAgo(n.at)}</span>
+                    <span className="font-medium">{n.title}</span> <When iso={n.at} className="text-muted-foreground text-xs" />
                     <span className="block text-xs">{n.body}</span>
                   </a>
                 </li>
@@ -125,7 +125,7 @@ export function Notifications({ sources }: { sources: NoticeSources }) {
               <a href={n.href} className="font-medium hover:underline">
                 {n.title}
               </a>
-              <button className="text-muted-foreground text-xs" aria-label="Dismiss" onClick={() => setToasts((t) => t.filter((x) => x.key !== n.key))}>
+              <button className="text-muted-foreground -m-2 min-h-10 min-w-10 text-sm" aria-label="Dismiss" onClick={() => setToasts((t) => t.filter((x) => x.key !== n.key))}>
                 ✕
               </button>
             </div>

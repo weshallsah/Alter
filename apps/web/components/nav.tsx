@@ -14,10 +14,10 @@ export function Nav() {
         <a href="/" className="font-semibold">
           Alter
         </a>
-        <ul className="flex items-center gap-4 text-sm">
+        <ul className="flex flex-wrap items-center gap-x-1 text-sm">
           {links.map((link) => (
             <li key={link.href}>
-              <a href={link.href} className="text-muted-foreground hover:text-foreground transition-colors motion-reduce:transition-none">
+              <a href={link.href} className="text-muted-foreground hover:text-foreground inline-flex min-h-10 items-center px-2 transition-colors motion-reduce:transition-none">
                 {link.label}
               </a>
             </li>

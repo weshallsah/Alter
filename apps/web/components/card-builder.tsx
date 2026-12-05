@@ -18,12 +18,12 @@ function CardFields({ card, symbol }: { card: CardDraft; symbol: string }) {
       <Row label="Token">
         {symbol} ({card.action.tokenOut})
       </Row>
-      <Row label="Trigger">
+      <Row label="Buys when the price moves">
         {pct(c.priceChangePct)} within {c.windowMin} min
       </Row>
-      <Row label="Spend per trade">{card.action.sizeAmount} HBAR</Row>
-      <Row label="Wait after firing">{c.minMinutesSinceLastTrade} min</Row>
-      <Row label="Stop at exposure">{c.maxExposurePct}% of the wallet</Row>
+      <Row label="Spends per buy">{card.action.sizeAmount} HBAR</Row>
+      <Row label="Waits between buys">{c.minMinutesSinceLastTrade} min</Row>
+      <Row label="Stops when this much of the wallet is in it">{c.maxExposurePct}%</Row>
     </div>
   );
 }
@@ -70,13 +70,13 @@ export function CardBuilder({
       setResult(null);
       setConfirmed(false);
       onSaved?.();
-      return "Card confirmed and armed. It now runs inside your Charter, like a habit card.";
+      return "Done: the habit is on. The agent follows it, only inside your rules.";
     });
 
   return (
     <div className="space-y-3">
       <div className="space-y-1.5">
-        <Label htmlFor={`${idPrefix}-cardText`}>The rule, in your words</Label>
+        <Label htmlFor={`${idPrefix}-cardText`}>The habit, in your words</Label>
         <Textarea
           id={`${idPrefix}-cardText`}
           rows={compact ? 3 : undefined}
@@ -94,17 +94,17 @@ export function CardBuilder({
         />
       </div>
       <Button variant="secondary" disabled={action.busy || text.trim().length < 3 || !llmConfigured} onClick={compile}>
-        {action.busy && !result ? "Reading…" : "Build the card"}
+        {action.busy && !result ? "Building…" : "Build the habit"}
       </Button>
-      {!llmConfigured && <p className="text-muted-foreground text-xs">Building a card from text needs LLM_API_KEY in .env.</p>}
+      {!llmConfigured && <p className="text-muted-foreground text-xs">Building a habit from words needs an AI key (LLM_API_KEY in .env). Whoever runs Alter can add it.</p>}
       {config.data && config.data.tokens.length === 0 && !config.data.tokensError && (
-        <p className="text-muted-foreground text-xs">The vault allows no token yet. Add one to the Charter first.</p>
+        <p className="text-muted-foreground text-xs">Your rules allow no token yet. Add one under &quot;Change your rules&quot; first.</p>
       )}
       <ErrorNote>{config.data?.tokensError}</ErrorNote>
 
       {result?.status === "questions" && (
         <div role="status" className="border-ask/40 bg-ask/10 space-y-1 rounded-md border px-3 py-2 text-sm">
-          <p className="font-medium">I need more before I can build this card:</p>
+          <p className="font-medium">I need a bit more before I can build this habit:</p>
           <ul className="list-disc space-y-1 pl-5">
             {result.questions.map((q) => (
               <li key={q}>{q}</li>
@@ -116,12 +116,12 @@ export function CardBuilder({
 
       {result?.status === "ok" && (
         <div className="space-y-3 rounded-md border px-3 py-3">
-          <p className="text-muted-foreground text-xs">This is the card that would run. Read it before you confirm.</p>
+          <p className="text-muted-foreground text-xs">This is the habit that would run. Read it before you confirm.</p>
           <p className="text-sm font-medium">{result.sentence}</p>
           <CardFields card={result.card} symbol={result.tokenSymbol} />
           {result.assumptions.length > 0 ? (
             <div className="border-ask/40 bg-ask/10 rounded-md border px-3 py-2">
-              <p className="text-xs font-medium">Assumptions (you did not write these)</p>
+              <p className="text-xs font-medium">Things Alter filled in (you did not write these)</p>
               <ul className="list-disc space-y-0.5 pl-5 text-xs">
                 {result.assumptions.map((n) => (
                   <li key={n}>{n}</li>
@@ -132,12 +132,12 @@ export function CardBuilder({
             <p className="text-muted-foreground text-xs">No assumptions: every value above comes from your text.</p>
           )}
           <label className="flex items-start gap-2 text-xs">
-            <input type="checkbox" className="mt-0.5 size-4" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
-            <span>I have read this card{result.assumptions.length > 0 ? " and its assumptions" : ""}. Arm it.</span>
+            <input type="checkbox" className="mt-0.5" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
+            <span>I have read this habit{result.assumptions.length > 0 ? " and what Alter filled in" : ""}. Turn it on.</span>
           </label>
           <div className="flex gap-2">
             <Button disabled={action.busy || !confirmed} onClick={arm}>
-              Confirm and arm
+              Confirm and turn on
             </Button>
             <Button variant="ghost" disabled={action.busy} onClick={() => setResult(null)}>
               Discard

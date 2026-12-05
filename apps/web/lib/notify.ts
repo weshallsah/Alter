@@ -1,4 +1,5 @@
-import type { ApprovalRow, DecisionRow, Proposal } from "@/lib/types";
+import { REFUSAL } from "./plain";
+import type { ApprovalRow, DecisionRow, Proposal } from "./types";
 
 export type NoticeKind = "approval" | "suggestion" | "refusal";
 
@@ -30,22 +31,22 @@ export function noticesFrom({ approvals, proposals, decisions }: NoticeSources):
     out.push({
       key: `approval:${a.id}`,
       kind: "approval",
-      title: "Approval needed",
-      body: `The agent asks to buy ${symbol(a.intent)} with ${a.intent.amountIn} HBAR, above your per-trade limit.`,
+      title: "Needs your approval",
+      body: `Your agent wants to buy ${symbol(a.intent)} with ${a.intent.amountIn} HBAR, more than your per-trade limit.`,
       at: a.createdAt,
       href: "#approvals",
     });
   }
   for (const p of proposals ?? []) {
-    out.push({ key: `suggestion:${p.id}`, kind: "suggestion", title: "New suggestion", body: `Change a card's size from ${p.change.from} to ${p.change.to} HBAR.`, at: p.createdAt, href: "#suggestions" });
+    out.push({ key: `suggestion:${p.id}`, kind: "suggestion", title: "New suggestion", body: `Change a habit's spend per buy from ${p.change.from} to ${p.change.to} HBAR.`, at: p.createdAt, href: "#suggestions" });
   }
   for (const d of decisions ?? []) {
     if (d.event !== "evaluated" || d.verdict !== "refuse") continue;
     out.push({
       key: `refusal:${d.id}`,
       kind: "refusal",
-      title: "Trade refused",
-      body: `${symbol(d.intent)}, ${d.intent.amountIn} HBAR: ${d.failedCheck ?? "a check failed"}. Nothing was sent.`,
+      title: "Not bought",
+      body: `${d.intent.amountIn} HBAR of ${symbol(d.intent)}: ${REFUSAL[d.failedCheck ?? "unknown"] ?? REFUSAL.unknown}. Nothing was sent.`,
       at: d.createdAt,
       href: "#activity",
     });

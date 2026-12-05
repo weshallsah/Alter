@@ -91,7 +91,7 @@ describe("finalizeReply: code enforces the rules", () => {
     expect(finalizeReply(reply({ kind: "app", answer: "Press Deposit.", cites: [] }), records, "how do I fund it?").answer).toBe(NO_RECORD);
     const r = finalizeReply(reply({ kind: "app", answer: "Press Deposit.", cites: ["help:fund"] }), records, "how do I fund it?");
     expect(r.kind).toBe("app");
-    expect(r.citations).toEqual([{ ref: "help:fund", label: "Move funds", href: "#move-funds" }]);
+    expect(r.citations).toEqual([{ ref: "help:fund", label: "Add or take out money", href: "#move-funds" }]);
   });
 
   it("a request to change policy or act gets the fixed reply, never the model's text, with links to the buttons", () => {

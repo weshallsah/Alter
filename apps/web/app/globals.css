@@ -81,13 +81,28 @@
   }
   /* Links and disclosure summaries get a visible keyboard focus; buttons and inputs carry their own ring. */
   a:focus-visible,
-  summary:focus-visible {
+  summary:focus-visible,
+  select:focus-visible,
+  input[type="checkbox"]:focus-visible,
+  [tabindex]:focus-visible,
+  .term:focus-visible {
     outline: 2px solid var(--foreground);
     outline-offset: 2px;
     border-radius: 2px;
   }
   summary {
     cursor: pointer;
+  }
+  input[type="checkbox"] {
+    width: 1.25rem;
+    height: 1.25rem;
+    flex-shrink: 0;
+  }
+  /* A word that stays technical: dotted underline, its meaning on hover and focus (title). */
+  .term {
+    text-decoration: underline dotted;
+    text-underline-offset: 3px;
+    cursor: help;
   }
   :target {
     scroll-margin-top: 1rem;

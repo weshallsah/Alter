@@ -144,11 +144,14 @@ export function ChatWidget() {
   }, [chat.open, setOpen]);
 
   useEffect(() => {
-    if (chat.open) {
-      setMovedAside(false);
-      input.current?.focus({ preventScroll: true });
-    }
+    if (chat.open) input.current?.focus({ preventScroll: true });
   }, [chat.open]);
+  // The "moved aside" note shows for a few seconds, then the button shrinks back.
+  useEffect(() => {
+    if (!movedAside) return;
+    const t = setTimeout(() => setMovedAside(false), 6000);
+    return () => clearTimeout(t);
+  }, [movedAside]);
 
   // Keep the newest message in view.
   useEffect(() => {
@@ -304,14 +307,21 @@ export function ChatWidget() {
         aria-controls="assistant"
         aria-hidden={hideLauncher || undefined}
         tabIndex={hideLauncher ? -1 : undefined}
-        onClick={() => setOpen(!chat.open)}
+        onClick={() => {
+          setMovedAside(false);
+          setOpen(!chat.open);
+        }}
         title={movedAside ? "The chat moved aside so it doesn't cover a button you need to press." : undefined}
-        className={`bg-primary text-primary-foreground focus-visible:ring-foreground/50 fixed right-4 bottom-4 z-40 h-14 items-center gap-2 rounded-full px-5 text-sm font-semibold shadow-lg outline-none focus-visible:ring-[3px] focus-visible:ring-offset-2 ${chat.open ? "hidden sm:inline-flex" : "inline-flex"} ${hideLauncher ? "pointer-events-none opacity-0" : ""}`}
+        className={`bg-primary text-primary-foreground focus-visible:ring-foreground/50 fixed right-4 bottom-4 z-40 h-14 min-w-14 items-center justify-center gap-2 rounded-full px-4 text-sm sm:px-5 font-semibold shadow-lg outline-none focus-visible:ring-[3px] focus-visible:ring-offset-2 ${chat.open ? "hidden sm:inline-flex" : "inline-flex"} ${hideLauncher ? "pointer-events-none opacity-0" : ""}`}
       >
         <span aria-hidden className="text-lg leading-none">
           {chat.open ? "▾" : "?"}
         </span>
-        {chat.open ? "Minimise chat" : movedAside ? "Chat (moved aside)" : chat.turns.length > 0 ? "Back to chat" : "Ask Alter"}
+        {movedAside && !chat.open ? (
+          <span role="status">Chat moved aside so you can answer first</span>
+        ) : (
+          <span className="sr-only sm:not-sr-only">{chat.open ? "Minimise chat" : chat.turns.length > 0 ? "Back to chat" : "Ask Alter"}</span>
+        )}
       </button>
     </div>
   );

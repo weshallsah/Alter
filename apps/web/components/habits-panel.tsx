@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ErrorNote, ExtLink, OkNote, SectionTitle, StatTile } from "@/components/bits";
+import { ErrorNote, ExtLink, OkNote, SectionTitle, StatTile, When } from "@/components/bits";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -28,7 +28,7 @@ import type { CardEvidence, CardMetrics, CardRow, CardStatus, EvidenceTrade, Fou
 
 type Target = { account: string; network: Network };
 
-const STATUS_LABEL: Record<CardStatus, string> = { armed: "Armed", paused: "Paused", rejected: "Rejected", draft: "Draft" };
+const STATUS_LABEL: Record<CardStatus, string> = { armed: "On", paused: "Off", rejected: "Dismissed", draft: "Not on yet" };
 
 const SUMMARY = "text-sm underline decoration-dotted underline-offset-4 hover:decoration-solid";
 
@@ -44,7 +44,7 @@ function SeededBadge() {
 function SeededHiddenNote() {
   return (
     <p className="text-muted-foreground text-xs">
-      This card was learned from seeded demo trades. Its evidence is shown only in demo mode (ALTER_DEMO=1).
+      This habit was learned from practice trades made by a script (demo data). Those trades are shown only in demo mode (ALTER_DEMO=1).
     </p>
   );
 }
@@ -53,7 +53,7 @@ function EvidenceList({ evidence, symbol }: { evidence: EvidenceTrade[]; symbol:
   return (
     <details className="text-sm">
       <summary className={SUMMARY}>
-        Evidence: the {evidence.length} trade{evidence.length === 1 ? "" : "s"} behind this habit
+        The {evidence.length} past buy{evidence.length === 1 ? "" : "s"} this habit is based on
       </summary>
       <ul className="mt-2 space-y-1.5">
         {evidence.map((t) => (
@@ -73,11 +73,11 @@ function EvidenceList({ evidence, symbol }: { evidence: EvidenceTrade[]; symbol:
 }
 
 const EDIT_FIELDS: { key: keyof EditForm; label: string }[] = [
-  { key: "priceChangePct", label: "Trigger (%, negative)" },
-  { key: "windowMin", label: "Window (min)" },
-  { key: "minMinutesSinceLastTrade", label: "Wait (min)" },
-  { key: "maxExposurePct", label: "Max exposure (%)" },
-  { key: "sizeAmount", label: "Size (HBAR)" },
+  { key: "priceChangePct", label: "Price drop that triggers it (%, negative)" },
+  { key: "windowMin", label: "Within (minutes)" },
+  { key: "minMinutesSinceLastTrade", label: "Wait between buys (minutes)" },
+  { key: "maxExposurePct", label: "Stop when this % of the wallet is in it" },
+  { key: "sizeAmount", label: "Spend per buy (HBAR)" },
 ];
 
 const clock = (iso: string) =>
@@ -85,7 +85,7 @@ const clock = (iso: string) =>
 
 const ROW_STATE: Record<TimelineRow["kind"], { label: string; className: string }> = {
   both: { label: "Both", className: "border-allow/60 text-allow" },
-  "card only": { label: "Card only", className: "border-ask/60 text-ask" },
+  "card only": { label: "Habit only", className: "border-ask/60 text-ask" },
   "you only": { label: "You only", className: "text-foreground" },
 };
 
@@ -98,7 +98,7 @@ function SideBySide({ found, symbol }: { found: FoundHabit; symbol: string }) {
   if (rows.length === 0) return null;
   return (
     <details open={rows.length <= 30}>
-      <summary className={SUMMARY}>Side by side: the card and your real buys ({rows.length} rows)</summary>
+      <summary className={SUMMARY}>Side by side: the habit and your real buys ({rows.length} rows)</summary>
       <div
         className="focus-visible:ring-foreground/60 mt-2 max-h-[30rem] overflow-auto rounded-md border outline-none focus-visible:ring-2"
         role="region"
@@ -106,11 +106,11 @@ function SideBySide({ found, symbol }: { found: FoundHabit; symbol: string }) {
         tabIndex={0}
       >
         <table className="w-full table-fixed text-left text-xs">
-          <caption className="sr-only">When the card would have fired, next to what you actually did</caption>
+          <caption className="sr-only">When the habit would have bought, next to what you actually did</caption>
           <thead className="bg-secondary sticky top-0">
             <tr>
               <th scope="col" className="w-[38%] px-2 py-1.5 font-medium">
-                The card would have
+                The habit would have
               </th>
               <th scope="col" className="px-2 py-1.5 font-medium">
                 You actually
@@ -171,7 +171,7 @@ function Replay({ found, symbol }: { found: FoundHabit; symbol: string }) {
   if (!r) {
     return (
       <div className="space-y-1">
-        <SectionTitle>What this card would have done</SectionTitle>
+        <SectionTitle>What this habit would have done</SectionTitle>
         <p className="text-muted-foreground text-xs">No replay: there were not enough price points for this token in the period.</p>
       </div>
     );
@@ -180,15 +180,15 @@ function Replay({ found, symbol }: { found: FoundHabit; symbol: string }) {
   return (
     <div className="space-y-3">
       <div className="space-y-1">
-        <SectionTitle>What this card would have done</SectionTitle>
+        <SectionTitle>What this habit would have done</SectionTitle>
         <p className="text-muted-foreground text-xs">
-          Replayed over the same period, the card would have fired {r.fired} time{r.fired === 1 ? "" : "s"}. A match is a fire that one of your real buys followed within{" "}
-          {fmt(r.toleranceMin, 1)} min.
+          Replayed over the same period, the habit would have bought {r.fired} time{r.fired === 1 ? "" : "s"}. A match is when you really bought within{" "}
+          {fmt(r.toleranceMin, 1)} minutes of it.
         </p>
       </div>
       <dl className="grid grid-cols-3 gap-2">
-        <StatTile label="Matched" value={r.coincided} note="card and you" />
-        <StatTile label="Extra" value={r.extra} note="card only" />
+        <StatTile label="Matched" value={r.coincided} note="habit and you" />
+        <StatTile label="Extra" value={r.extra} note="habit only" />
         <StatTile label="Missed" value={r.missed} note="you only" />
       </dl>
       {bar.total > 0 && (
@@ -223,7 +223,7 @@ function Replay({ found, symbol }: { found: FoundHabit; symbol: string }) {
       {bar.total === 0 && <p className="text-sm">{bar.label}</p>}
       <SideBySide found={found} symbol={symbol} />
       <p className="text-muted-foreground text-xs">
-        The card was fitted to this same history, so a high match shows consistency, not prediction.
+        The habit was found in this same history, so a high match shows it copies what you did, not that it predicts anything.
       </p>
     </div>
   );
@@ -243,8 +243,7 @@ function OperationalMetrics({ metrics: m }: { metrics: CardMetrics }) {
         <StatTile label="Refused" value={m.refused} note="no transaction" />
       </dl>
       <p className="text-muted-foreground text-xs">
-        Last fired: {m.lastFiredAt ? <time dateTime={m.lastFiredAt}>{new Date(m.lastFiredAt).toLocaleString()} ({timeAgo(m.lastFiredAt)})</time> : "never"}.
-        These count what the agent did, not whether a trade did well.
+        Last fired: {m.lastFiredAt ? <When iso={m.lastFiredAt} /> : "never"}. These count what the agent did, not whether a trade did well.
       </p>
     </div>
   );
@@ -254,7 +253,7 @@ function OperationalMetrics({ metrics: m }: { metrics: CardMetrics }) {
 function CardEvidenceBlock({ evidence: e, source }: { evidence: CardEvidence; source: CardRow["evidenceSource"] }) {
   return (
     <div className="space-y-2">
-      <SectionTitle>Evidence this card was armed on</SectionTitle>
+      <SectionTitle>What this habit was based on when you turned it on</SectionTitle>
       <dl className="grid grid-cols-2 gap-2">
         <StatTile label="Supporting trades" value={e.supportingTrades} note="your own buys" />
         <StatTile label="Last observed" value={timeAgo(e.lastObserved)} note={new Date(e.lastObserved).toLocaleString()} />
@@ -265,17 +264,17 @@ function CardEvidenceBlock({ evidence: e, source }: { evidence: CardEvidence; so
       {e.backtest ? (
         <>
           <dl className="grid grid-cols-3 gap-2">
-            <StatTile label="Matched" value={e.backtest.matched} note="card and you" />
-            <StatTile label="Extra" value={e.backtest.extra} note="card only" />
+            <StatTile label="Matched" value={e.backtest.matched} note="habit and you" />
+            <StatTile label="Extra" value={e.backtest.extra} note="habit only" />
             <StatTile label="Missed" value={e.backtest.missed} note="you only" />
           </dl>
           <p className="text-muted-foreground text-xs">
-            Backtest of the card as armed: it would have fired {e.backtest.fired} time{e.backtest.fired === 1 ? "" : "s"} against your {e.backtest.realTrades} real buys.
+            Replayed on your history, it would have bought {e.backtest.fired} time{e.backtest.fired === 1 ? "" : "s"}, next to your {e.backtest.realTrades} real buys.
           </p>
         </>
       ) : (
         <p className="text-muted-foreground text-xs">
-          {source === "habit" ? "Backtest not recorded: this card was armed before backtests were stored with it." : "No backtest: too few prices in the period."}
+          {source === "habit" ? "No replay was saved: this habit was turned on before replays were stored." : "No replay: too few prices in the period."}
         </p>
       )}
     </div>
@@ -316,7 +315,7 @@ function HabitItem({
       const res = await api<{ card: { sentence: string } }>("/habits/arm", "POST", { token: h.token, evidenceHash: found.evidenceHash, edit });
       setEditing(false);
       onChanged();
-      return `Armed. The agent now runs this card: ${res.card.sentence}`;
+      return `Turned on. The agent now follows this habit: ${res.card.sentence}`;
     });
 
   const reject = () =>
@@ -324,7 +323,7 @@ function HabitItem({
       await api("/habits/reject", "POST", { token: h.token });
       setEditing(false);
       onChanged();
-      return "Rejected. No card runs for this habit.";
+      return "Dismissed. The agent will not follow this habit.";
     });
 
   const setStatus = (status: "armed" | "paused") =>
@@ -366,23 +365,23 @@ function HabitItem({
 
       <div className="bg-secondary/50 space-y-3 rounded-md border p-3">
         <div className="space-y-1">
-          <SectionTitle>Proposed card</SectionTitle>
+          <SectionTitle>Suggested habit</SectionTitle>
           <p className="text-sm font-medium">{found.draftSentence}</p>
         </div>
 
         {decided && card && (
           <div className="space-y-1 border-t pt-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-muted-foreground text-xs">Your decision</span>
+              <span className="text-muted-foreground text-xs">Status</span>
               <Badge variant={card.status === "armed" ? "default" : "secondary"}>{STATUS_LABEL[card.status]}</Badge>
             </div>
-            {card.status !== "rejected" && <p className="text-sm">Card now: {card.sentence}</p>}
+            {card.status !== "rejected" && <p className="text-sm">Set up now: {card.sentence}</p>}
             {card.status === "rejected" && (
-              <p className="text-muted-foreground text-xs">You turned this habit down. You can still arm it below.</p>
+              <p className="text-muted-foreground text-xs">You dismissed this habit. You can still turn it on below.</p>
             )}
             {card.evidenceHash && card.evidenceHash !== found.evidenceHash && (
               <p className="text-muted-foreground text-xs">
-                The history has changed since that decision. The draft above is from the history as it is now.
+                Your history has changed since then. The suggestion above is from your history as it is now.
               </p>
             )}
           </div>
@@ -406,19 +405,19 @@ function HabitItem({
                   </div>
                 ))}
                 <p className="text-muted-foreground col-span-full text-xs">
-                  The Charter still applies: a size above the per-trade limit makes the agent ask you each time.
+                  Your rules still apply: spending more than your per-trade amount makes the agent ask you each time.
                 </p>
               </div>
             )}
             <div className="flex flex-wrap items-center gap-2">
               {showArm && (
                 <Button disabled={action.busy} onClick={arm}>
-                  {action.busy ? "Working…" : editing ? "Arm with these numbers" : decided ? "Arm the new draft" : "Arm this card"}
+                  {action.busy ? "Saving…" : editing ? "Turn on with these numbers" : decided ? "Turn on the new version" : "Turn on this habit"}
                 </Button>
               )}
               {card?.status === "paused" && !editing && (
                 <Button variant={showArm ? "outline" : "default"} disabled={action.busy} onClick={() => setStatus("armed")}>
-                  Re-arm
+                  Turn on again
                 </Button>
               )}
               <Button
@@ -430,11 +429,11 @@ function HabitItem({
                   setEditing(!editing);
                 }}
               >
-                {editing ? "Cancel edit" : "Edit"}
+                {editing ? "Cancel" : "Change numbers"}
               </Button>
               {card?.status === "armed" && (
                 <Button variant="outline" disabled={action.busy} onClick={() => setStatus("paused")}>
-                  Pause
+                  Turn off
                 </Button>
               )}
               {card?.status !== "rejected" && (
@@ -444,18 +443,18 @@ function HabitItem({
                   disabled={action.busy}
                   onClick={reject}
                 >
-                  Reject
+                  Dismiss
                 </Button>
               )}
             </div>
             {showArm && decided && card?.status !== "rejected" && (
               <p className="text-muted-foreground text-xs">
-                Arming the draft replaces the card above: the earlier one is paused, so one card runs per token.
+                Turning on the new version replaces the one set up now (that one is turned off), so one habit runs per token.
               </p>
             )}
           </>
         ) : (
-          <p className="text-muted-foreground text-xs">View only: habits can be armed only for the owner&apos;s own account, on this app&apos;s network.</p>
+          <p className="text-muted-foreground text-xs">View only: habits can be turned on only for your own account, on this app&apos;s network.</p>
         )}
         <ErrorNote>{action.error}</ErrorNote>
         <OkNote>{action.note}</OkNote>
@@ -493,7 +492,7 @@ function TryAccount({ viewing, busy, onLook, onBack }: { viewing: Target | null;
         onLook({ account: account.trim(), network: shownNetwork });
       }}
     >
-      <SectionTitle>Try any account ID</SectionTitle>
+      <SectionTitle>Look at another account</SectionTitle>
       <div className="grid grid-cols-[1fr_auto] gap-2">
         <div className="space-y-1.5">
           <Label htmlFor="tryAccount" className="block">Account ID</Label>
@@ -520,7 +519,7 @@ function TryAccount({ viewing, busy, onLook, onBack }: { viewing: Target | null;
       </div>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" variant="secondary" disabled={busy}>
-          Read its history
+          Read its trades
         </Button>
         {viewing && (
           <Button variant="outline" disabled={busy} onClick={onBack}>
@@ -545,8 +544,8 @@ function OtherCards({ cards, onChanged }: { cards: CardRow[]; onChanged: () => v
     });
   return (
     <details>
-      <summary className={SUMMARY}>Other cards ({cards.length})</summary>
-      <p className="text-muted-foreground mt-2 text-xs">Cards that do not belong to a habit shown above, such as cards taught in chat. They can be paused or re-armed here.</p>
+      <summary className={SUMMARY}>Other habits ({cards.length})</summary>
+      <p className="text-muted-foreground mt-2 text-xs">Habits not shown above, such as ones you taught in words. Turn them on or off here.</p>
       <ErrorNote>{action.error}</ErrorNote>
       <ul className="mt-2 space-y-2">
         {cards.map((card) => {
@@ -557,9 +556,9 @@ function OtherCards({ cards, onChanged }: { cards: CardRow[]; onChanged: () => v
                 <p className="text-xs">{card.sentence}</p>
                 <Badge variant={armed ? "default" : "secondary"}>{STATUS_LABEL[card.status]}</Badge>
               </div>
-              <p className="text-muted-foreground mt-1 text-xs">{card.habit ? "Learned from your history" : `Taught in chat: “${card.sourceText}”`}</p>
+              <p className="text-muted-foreground mt-1 text-xs">{card.habit ? "Learned from your history" : `Taught in words: “${card.sourceText}”`}</p>
               <Button size="sm" variant="outline" className="mt-2" disabled={action.busy} onClick={() => setStatus(card, armed ? "paused" : "armed")}>
-                {armed ? "Pause" : "Re-arm"}
+                {armed ? "Turn off" : "Turn on again"}
               </Button>
               <div className="mt-3 space-y-3">
                 {card.evidence && <CardEvidenceBlock evidence={card.evidence} source={card.evidenceSource} />}
@@ -660,7 +659,8 @@ export function HabitsPanel() {
       <CardHeader>
         <CardTitle className="text-lg">Habits</CardTitle>
         <CardDescription>
-          What your own trade history shows you do, found by code, not by a model. A habit becomes a card only when you arm it.
+          Habits are buying rules the agent can follow, found in your own past trades (by code, not an AI model). The agent follows a habit only after you turn
+          it on.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
@@ -677,7 +677,7 @@ export function HabitsPanel() {
           <p role="status" className="text-muted-foreground text-sm empty:hidden">
             {loading ? (
               <>
-                Reading your SaucerSwap trades and prices from the Hedera mirror node. This usually takes 15 to 40 seconds. <Elapsed />
+                Reading your past trades and prices from Hedera. This usually takes 15 to 40 seconds. <Elapsed />
               </>
             ) : null}
           </p>
@@ -705,7 +705,7 @@ export function HabitsPanel() {
                 <span className="text-foreground">{data.account}</span>
                 {data.isOwner ? " (yours)" : " (view only)"} · {data.network} · {data.tradeCount} trade{data.tradeCount === 1 ? "" : "s"} read ·{" "}
                 {span ? `buys from ${periodWords(span.from, span.to)}` : `prices checked from ${periodWords(data.period.from, data.period.to)}`}
-                {readAt && ` · read ${timeAgo(readAt)}`}
+                {readAt && <> · read <When iso={readAt} /></>}
               </p>
               {data.note && <p className="text-muted-foreground text-xs">{data.note}</p>}
               {data.hiddenSeededCount > 0 && (
@@ -717,7 +717,7 @@ export function HabitsPanel() {
                 <p className="rounded-md border px-3 py-3 text-sm">
                   A habit needs at least {data.minTrades} buys of one token that follow a price drop.
                   <span className="text-muted-foreground block text-xs">
-                    This history has none, and nothing is made up when there is none. Try another account below.
+                    This history has none, and Alter never makes one up. Look at another account below, or teach a habit in words.
                   </span>
                 </p>
               )}

@@ -13,9 +13,10 @@ export function TeachPanel({ status, onSaved }: { status: Poll<Status>; onSaved?
   return (
     <Card id="teach">
       <CardHeader>
-        <CardTitle className="text-lg">Teach a card</CardTitle>
+        <CardTitle className="text-lg">Teach a habit</CardTitle>
         <CardDescription>
-          Another way to make a card: describe the rule. A model turns it into a card and asks when something is missing. Nothing runs until you confirm.
+          Describe a buying rule in your own words. An AI model turns it into a habit and asks if something is missing. Nothing runs until you read it and
+          confirm.
         </CardDescription>
       </CardHeader>
       <CardContent>

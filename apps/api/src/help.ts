@@ -2,7 +2,7 @@
  * How to use the app, as fixed records the chat can cite. Each topic names the button
  * to press and where it is (`href`, an anchor on the dashboard), so an answer about
  * using the app points to the right place. The chat never presses anything itself.
- * Keep the button names here in step with the labels on screen.
+ * Button names are in single quotes; help.test.ts checks each one is on screen.
  */
 export interface HelpTopic {
   /** "help:<slug>". */
@@ -17,45 +17,45 @@ export interface HelpTopic {
 export const HELP_TOPICS: HelpTopic[] = [
   {
     ref: "help:fund",
-    label: "Move funds",
+    label: "Add or take out money",
     href: "#move-funds",
-    text: "To fund the wallet: in the Wallet panel, under 'Move funds', type an amount of HBAR and press 'Deposit', then confirm. The HBAR moves from your owner account into the agent's wallet (the vault, a contract you own). 'Withdraw' sends HBAR back to your owner account at any time, even while the agent is paused. Each move is one Hedera transaction with a network fee of a fraction of a cent in HBAR.",
+    text: "To fund the wallet: in the Wallet panel, under 'Add or take out money', type an amount of HBAR and press 'Add money', then confirm. The HBAR moves from your owner account into the agent's wallet (the vault, a contract you own). 'Take money out' sends HBAR back to your owner account at any time, even while the agent is paused. Each move is one Hedera transaction with a network fee of a fraction of a cent in HBAR.",
   },
   {
     ref: "help:limits",
-    label: "Edit limits",
+    label: "Change your rules",
     href: "#limits",
-    text: "To set limits: in the Wallet panel, under 'Your limits', open 'Edit limits (Charter)'. You set the most the agent may spend on one trade (above it, it must ask you), the daily spending limit, which tokens it may buy, which it must never buy, and the most price slippage it accepts. Press 'Save Charter' and confirm: each changed limit is written to the wallet contract on Hedera, so the contract itself enforces it.",
+    text: "To set limits: in the Wallet panel, under 'Your rules', open 'Change your rules'. You set the most the agent may spend on one trade (above it, it must ask you), the daily spending limit, which tokens it may buy, which it must never buy, and the most price slippage it accepts. Press 'Save rules' and confirm: each changed limit is written to the wallet contract on Hedera, so the contract itself enforces it.",
   },
   {
     ref: "help:habits",
     label: "Turn a habit on or off",
     href: "#habits",
-    text: "Habits are the trading rules the agent follows (called cards inside the app). In the Habits panel, a habit found in your own trade history has an 'Arm this card' button; press it to let the agent follow it. A habit that is on can be paused with 'Pause' and turned on again with 'Re-arm'. Habits you taught in words are listed under 'Other cards'. The agent only trades when a habit that is on matches the market, and always inside your rules.",
+    text: "Habits are the trading rules the agent follows (called cards inside the app). In the Habits panel, a habit found in your own trade history has a 'Turn on this habit' button; press it to let the agent follow it. A habit that is on can be turned off with 'Turn off' and on again with 'Turn on again'. Habits you taught in words are listed under 'Other habits'. The agent only trades when a habit that is on matches the market, and always inside your rules.",
   },
   {
     ref: "help:teach",
     label: "Teach a new habit",
     href: "#teach",
-    text: "To teach a new habit: describe it in words, in the 'Teach a card' panel or here in the chat, for example 'When SAUCE falls 1% within 5 minutes, buy 1 HBAR of it'. Alter turns it into a habit and shows its numbers and anything it assumed. Nothing runs until you tick 'I have read this card' and press 'Confirm and arm'.",
+    text: "To teach a new habit: describe it in words, in the 'Teach a habit' panel or here in the chat, for example 'When SAUCE falls 1% within 5 minutes, buy 1 HBAR of it'. Alter turns it into a habit when you press 'Build the habit', and shows its numbers and anything it assumed. Nothing runs until you tick 'I have read this habit' and press 'Confirm and turn on'.",
   },
   {
     ref: "help:approve",
     label: "Answer an approval request",
     href: "#approvals",
-    text: "When the agent wants to spend more than your per-trade limit, it asks you first. The request appears at the top of the page under 'Waiting for you', saying what it wants to buy, how much and why. Press 'Approve and sign' or 'Reject', then confirm. Approve signs the trade the agent prepared; Reject cancels it and nothing is bought. A request expires 30 minutes after it was made if you do not answer.",
+    text: "When the agent wants to spend more than your per-trade limit, it asks you first. The request appears at the top of the page under 'Needs your approval', saying what it wants to buy, how much and why. Press 'Approve' or 'Reject', then confirm. Approve signs the trade the agent prepared; Reject cancels it and nothing is bought. A request expires 30 minutes after it was made if you do not answer.",
   },
   {
     ref: "help:pause",
     label: "Pause or resume the agent",
     href: "#controls",
-    text: "To pause the agent: in the Activity panel, under 'Controls', press 'Pause' and confirm. The wallet contract then rejects every agent trade until you press 'Resume'. Pausing does not move your money, and you can still take money out while paused.",
+    text: "To pause the agent: in the Activity panel, under 'Controls', press 'Pause the agent' and confirm. The wallet contract then rejects every agent trade until you press 'Resume the agent'. Pausing does not move your money, and you can still take money out while paused.",
   },
   {
     ref: "help:revoke",
-    label: "Revoke the agent",
+    label: "Remove the agent's access",
     href: "#agent-key",
-    text: "To revoke the agent: in the Wallet panel, under 'Agent key', press 'Revoke agent' and confirm. The wallet contract then refuses every trade from the agent; your money stays in the wallet and you can take it out. To let the agent trade again later, give its account back with 'Set agent…'. Use Pause instead if you only want a break.",
+    text: "To revoke the agent: in the Wallet panel, under 'Agent access', press 'Remove the agent's access' and confirm. The wallet contract then refuses every trade from the agent; your money stays in the wallet and you can take it out. To let the agent trade again later, give its account back with 'Give access to…'. Use Pause instead if you only want a break.",
   },
   {
     ref: "help:notifications",

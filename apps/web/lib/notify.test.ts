@@ -32,7 +32,7 @@ describe("notices", () => {
   it("come from pending approvals, suggestions and refusals only, newest first", () => {
     const list = noticesFrom(sources);
     expect(list.map((n) => n.key)).toEqual(["refusal:1", "suggestion:p1", "approval:a1"]);
-    expect(list[0]!.body).toMatch(/SAUCE, 5 HBAR: token_banned\. Nothing was sent\./);
+    expect(list[0]!.body).toBe("5 HBAR of SAUCE: you banned this token in your rules. Nothing was sent.");
   });
 
   it("sources not loaded yet give nothing", () => {
