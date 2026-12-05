@@ -106,11 +106,15 @@ export const RULES: Record<string, string> = {
   other: "Other",
 };
 
+/** An allowed trade whose result Hedera hasn't confirmed yet (the worker's UNKNOWN): neither done nor refused. */
+export type ShownVerdict = Verdict | "pending";
+
 /**
  * The verdict a log row shows. A trade the Charter allowed but the vault contract rejected
  * (the agent key was revoked, say) did not happen, so it reads as refused, by the vault.
  */
-export function shownVerdict(d: { event: string; verdict: Verdict; failedCheck: string | null; txStatus: string | null }): { verdict: Verdict; rule: string | null } {
+export function shownVerdict(d: { event: string; verdict: Verdict; failedCheck: string | null; txStatus: string | null }): { verdict: ShownVerdict; rule: string | null } {
+  if (d.event === "evaluated" && d.verdict === "allow" && d.txStatus === "UNKNOWN") return { verdict: "pending", rule: null };
   if (d.event === "evaluated" && d.verdict === "allow" && d.txStatus !== "SUCCESS") return { verdict: "refuse", rule: "onchain_rejected" };
   return { verdict: d.verdict, rule: d.verdict === "refuse" ? d.failedCheck : null };
 }
@@ -152,6 +156,7 @@ export function plainLine(d: DecisionLike): string {
   if (d.event === "approved") return `You signed. Alter bought ${amt} HBAR of ${sym}.`;
   if (d.event === "rejected") return `You declined. Alter didn't buy ${sym}.`;
   const { verdict, rule } = shownVerdict(d);
+  if (verdict === "pending") return "Pending: Alter is confirming this trade with Hedera.";
   if (verdict === "allow") return `Alter bought ${amt} HBAR of ${sym}.`;
   if (verdict === "ask") {
     const limit = detailOf(d, "per_trade_limit").match(/per-trade limit is ([\d.]+) HBAR/)?.[1];

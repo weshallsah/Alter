@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
+import { ToastProvider } from "@/components/toast";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WalletBackend } from "./backend";
 
@@ -20,9 +21,11 @@ async function mount(): Promise<{ current: Wallet }> {
   }
   await act(async () => {
     render(
-      <WalletProvider>
-        <Grab />
-      </WalletProvider>,
+      <ToastProvider>
+        <WalletProvider>
+          <Grab />
+        </WalletProvider>
+      </ToastProvider>,
     );
   });
   return ref;
@@ -75,5 +78,50 @@ describe("WalletProvider.signCall", () => {
       expect(((await settled) as Error).message).toBe(CANCELLED);
     });
     expect(w.current.status).toBe("ready");
+  });
+
+  async function cancelThenSign(opts?: { onLate: (txId: string) => void }) {
+    let answer!: (txId: string) => void;
+    backend.execute.mockReturnValue(new Promise((r) => (answer = r)));
+    const w = await mount();
+    let settled!: Promise<unknown>;
+    await act(async () => {
+      settled = w.current.signCall(pause, opts).catch((e: Error) => e);
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    await act(async () => {
+      w.current.cancelSigning();
+      expect(((await settled) as Error).message).toBe(CANCELLED);
+    });
+    await act(async () => {
+      answer("0.0.42@9.9");
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    return w;
+  }
+
+  it("runs the operation's commit when the wallet signs after Cancel", async () => {
+    const onLate = vi.fn();
+    const w = await cancelThenSign({ onLate });
+    expect(onLate).toHaveBeenCalledWith("0.0.42@9.9");
+    await screen.findByText("Your wallet signed after all.");
+    expect(screen.getByRole("link", { name: "View" }).getAttribute("href")).toBe("https://hashscan.io/testnet/transaction/0.0.42-9-9");
+    expect(w.current.lateSigns).toBe(0);
+  });
+
+  it("refreshes the vault when nothing was registered for a late signature", async () => {
+    const w = await cancelThenSign();
+    await screen.findByText("Your wallet signed after all.");
+    expect(vi.mocked(fetch).mock.calls.some(([url, init]) => url === "/api/wallet/refresh" && init?.method === "POST")).toBe(true);
+    expect(w.current.lateSigns).toBe(1);
+  });
+
+  it("stays quiet when the wallet answers before any Cancel", async () => {
+    const onLate = vi.fn();
+    const w = await mount();
+    await act(async () => expect(await w.current.signCall(pause, { onLate })).toBe("0.0.42@1.1"));
+    expect(onLate).not.toHaveBeenCalled();
+    expect(screen.queryByText("Your wallet signed after all.")).toBeNull();
+    expect(w.current.lateSigns).toBe(0);
   });
 });

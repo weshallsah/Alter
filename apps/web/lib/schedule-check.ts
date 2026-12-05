@@ -1,9 +1,12 @@
 import { walletAbi } from "@alter/chain/abi";
 import { proto } from "@hiero-ledger/proto";
 import { bytesToHex, decodeFunctionData, toFunctionSelector } from "viem";
-
-export const MIRROR = "https://testnet.mirrornode.hedera.com";
+import { MIRROR_URL } from "./wallet/config";
 const OWNER_SWAP = toFunctionSelector("ownerSwap(address,uint256,uint256)");
+/** Mirrors OWNER_SWAP_MAX_GAS in @alter/core: the most gas a scheduled ownerSwap may ask for. */
+export const OWNER_SWAP_MAX_GAS = 500_000;
+/** The most a scheduled call may let Hedera charge its payer in fees: 5 HBAR. */
+export const SCHEDULE_MAX_FEE_TINYBAR = 500_000_000n;
 
 /** What the scheduled transaction body actually holds. */
 export interface DecodedSchedule {
@@ -14,6 +17,8 @@ export interface DecodedSchedule {
   contractEvm: string | null;
   gas: number;
   payableTinybar: bigint;
+  /** The most the scheduled body lets Hedera charge its payer. */
+  maxFeeTinybar: bigint;
   selector: string | null;
   fn: string | null;
   tokenOut: string | null;
@@ -23,6 +28,8 @@ export interface DecodedSchedule {
 
 export interface ScheduleExpect {
   vault: { contractId: string; address: string };
+  /** The signed-in owner's account, who must pay for the scheduled call. */
+  owner: string;
   /** Token ID ("0.0.N") or EVM address the ask shows. */
   tokenOut: string;
   amountInTinybar: bigint;
@@ -47,7 +54,7 @@ export const toTinybar = (hbar: number) => BigInt(Math.round(hbar * 1e8));
 export function decodeSchedule(base64: string): DecodedSchedule {
   const body = proto.SchedulableTransactionBody.decode(Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)));
   const kind = body.data ?? "unknown";
-  const empty: DecodedSchedule = { kind, contractNum: null, contractEvm: null, gas: 0, payableTinybar: 0n, selector: null, fn: null, tokenOut: null, amountIn: null, minAmountOut: null };
+  const empty: DecodedSchedule = { kind, contractNum: null, contractEvm: null, gas: 0, payableTinybar: 0n, maxFeeTinybar: toBig(body.transactionFee), selector: null, fn: null, tokenOut: null, amountIn: null, minAmountOut: null };
   const call = body.contractCall;
   if (kind !== "contractCall" || !call) return empty;
   const id = call.contractID as proto.ContractID | null | undefined;
@@ -77,10 +84,15 @@ export function decodeSchedule(base64: string): DecodedSchedule {
   return out;
 }
 
-/** Each way the schedule differs from what Alter shows; empty means it matches. */
-export function checkSchedule(d: DecodedSchedule, e: ScheduleExpect): string[] {
+const hbarOf = (tinybar: bigint) => String(Number(tinybar) / 1e8);
+
+/** Each way the schedule differs from what Alter shows, or can't be signed as it stands; empty means it matches. */
+export function checkSchedule(d: DecodedSchedule, e: ScheduleExpect, s: Omit<MirrorSchedule, "transaction_body">): string[] {
   const problems: string[] = [];
-  if (d.kind !== "contractCall") return [`It is a ${d.kind} transaction, not a call to your vault.`];
+  if (s.deleted) problems.push("It was deleted on Hedera.");
+  if (s.executed_timestamp) problems.push("Hedera already ran it.");
+  if (s.payer_account_id !== e.owner) problems.push(s.payer_account_id ? `It charges ${s.payer_account_id}, not your account ${e.owner}.` : "Hedera doesn't say who pays for it.");
+  if (d.kind !== "contractCall") return [...problems, `It is a ${d.kind} transaction, not a call to your vault.`];
   const vaultEvm = e.vault.address.toLowerCase();
   const onVault =
     (d.contractNum !== null && d.contractNum === e.vault.contractId) ||
@@ -88,6 +100,8 @@ export function checkSchedule(d: DecodedSchedule, e: ScheduleExpect): string[] {
   if (!onVault) problems.push("It calls a contract that is not your vault.");
   if (d.selector !== OWNER_SWAP || d.fn !== "ownerSwap") problems.push("It is not an ownerSwap call.");
   if (d.payableTinybar !== 0n) problems.push("It sends HBAR with the call.");
+  if (d.gas > OWNER_SWAP_MAX_GAS) problems.push(`It asks for ${d.gas.toLocaleString("en-US")} gas, above the ${OWNER_SWAP_MAX_GAS.toLocaleString("en-US")} Alter allows.`);
+  if (d.maxFeeTinybar > SCHEDULE_MAX_FEE_TINYBAR) problems.push(`It lets Hedera charge you up to ${hbarOf(d.maxFeeTinybar)} HBAR in fees, above the ${hbarOf(SCHEDULE_MAX_FEE_TINYBAR)} HBAR Alter allows.`);
   if (d.fn === "ownerSwap") {
     if (d.tokenOut !== asAddress(e.tokenOut)) problems.push("It buys a different token.");
     if (d.amountIn !== e.amountInTinybar) problems.push("It spends a different amount.");
@@ -100,12 +114,13 @@ export interface MirrorSchedule {
   transaction_body: string;
   deleted?: boolean;
   executed_timestamp?: string | null;
+  payer_account_id?: string | null;
 }
 
 /** Reads the schedule from the testnet mirror node. */
 export async function fetchSchedule(scheduleId: string, get: typeof fetch = fetch): Promise<MirrorSchedule> {
   if (!/^\d+\.\d+\.\d+$/.test(scheduleId)) throw new Error("That schedule ID is not valid.");
-  const res = await get(`${MIRROR}/api/v1/schedules/${scheduleId}`, { cache: "no-store" });
+  const res = await get(`${MIRROR_URL}/api/v1/schedules/${scheduleId}`, { cache: "no-store" });
   if (!res.ok) throw new Error(`Could not read the schedule from Hedera (HTTP ${res.status}).`);
   const body = (await res.json()) as MirrorSchedule;
   if (typeof body?.transaction_body !== "string") throw new Error("Hedera returned the schedule without its transaction.");
@@ -116,7 +131,7 @@ export async function fetchSchedule(scheduleId: string, get: typeof fetch = fetc
 export async function fetchDecimals(tokenId: string, get: typeof fetch = fetch): Promise<number | null> {
   if (!/^\d+\.\d+\.\d+$/.test(tokenId)) return null;
   try {
-    const res = await get(`${MIRROR}/api/v1/tokens/${tokenId}`, { cache: "force-cache" });
+    const res = await get(`${MIRROR_URL}/api/v1/tokens/${tokenId}`, { cache: "force-cache" });
     if (!res.ok) return null;
     const d = Number(((await res.json()) as { decimals?: string | number }).decimals);
     return Number.isInteger(d) && d >= 0 && d <= 36 ? d : null;

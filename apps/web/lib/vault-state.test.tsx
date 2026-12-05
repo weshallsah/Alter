@@ -53,4 +53,44 @@ describe("VaultStateProvider", () => {
     });
     expect(ref.current.view).toEqual({ paused: true });
   });
+
+  it("reads the vault again when the wallet signs after a Cancel", async () => {
+    w.current = { ...fakeWallet(), lateSigns: 0 };
+    const fetchFn = vi.fn(async (url: string) => new Response(JSON.stringify(url.includes("/wallet") ? { wallet: { paused: false } } : { approvals: [] })));
+    vi.stubGlobal("fetch", fetchFn);
+    const tree = () => (
+      <VaultStateProvider>
+        <i />
+      </VaultStateProvider>
+    );
+    const view = render(tree());
+    await act(async () => {});
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+    w.current = { ...w.current, lateSigns: 1 };
+    await act(async () => view.rerender(tree()));
+    expect(fetchFn).toHaveBeenCalledTimes(4);
+  });
+
+  it("keeps the inbox error instead of loading forever", async () => {
+    w.current = fakeWallet();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url.includes("/approvals") ? new Response(JSON.stringify({ error: "Alter is down." }), { status: 502 }) : new Response(JSON.stringify({ wallet: { paused: false } })),
+      ),
+    );
+    const ref = { current: null as unknown as VaultState };
+    function Grab() {
+      ref.current = useVaultState();
+      return null;
+    }
+    render(
+      <VaultStateProvider>
+        <Grab />
+      </VaultStateProvider>,
+    );
+    await act(async () => {});
+    expect(ref.current.pending).toBeNull();
+    expect(ref.current.pendingError).toBe("Alter is down.");
+  });
 });
