@@ -1,15 +1,17 @@
 "use client";
 
+import { useMemo } from "react";
 import { ActivityPanel } from "@/components/activity-panel";
 import { ErrorNote } from "@/components/bits";
 import { HabitsPanel } from "@/components/habits-panel";
 import { MetricsPanel } from "@/components/metrics-panel";
+import { Notifications } from "@/components/notifications";
 import { SuggestionsPanel } from "@/components/suggestions-panel";
 import { TeachPanel } from "@/components/teach-panel";
 import { WalletPanel } from "@/components/wallet-panel";
 import { usePoll } from "@/lib/client";
 import { useConfig } from "@/lib/config";
-import type { Proposal, Status } from "@/lib/types";
+import type { ApprovalRow, DecisionRow, Proposal, Status } from "@/lib/types";
 
 function AgentLine({ status }: { status: Status }) {
   const w = status.worker;
@@ -47,6 +49,12 @@ export function Dashboard() {
   const status = usePoll<Status>("/status");
   const config = useConfig();
   const proposals = usePoll<{ proposals: Proposal[] }>("/proposals", 10_000);
+  const approvals = usePoll<{ approvals: ApprovalRow[] }>("/approvals");
+  const decisions = usePoll<{ decisions: DecisionRow[] }>("/decisions?limit=30");
+  const sources = useMemo(
+    () => ({ approvals: approvals.data?.approvals ?? null, proposals: proposals.data?.proposals ?? null, decisions: decisions.data?.decisions ?? null }),
+    [approvals.data, proposals.data, decisions.data],
+  );
 
   return (
     <div className="space-y-4">
@@ -58,9 +66,12 @@ export function Dashboard() {
               Learns how you trade from your own Hedera history, then trades like you, inside rules you sign.
             </p>
           </div>
-          <p className="text-muted-foreground text-xs" aria-live="polite">
-            {status.data ? <AgentLine status={status.data} /> : "Connecting…"}
-          </p>
+          <div className="flex items-center gap-3">
+            <p className="text-muted-foreground text-xs" aria-live="polite">
+              {status.data ? <AgentLine status={status.data} /> : "Connecting…"}
+            </p>
+            <Notifications sources={sources} />
+          </div>
         </div>
         <ol aria-label="How it works" className="text-muted-foreground grid grid-cols-1 gap-x-4 gap-y-1 border-y py-2 text-xs sm:grid-cols-2 lg:grid-cols-5">
           {STEPS.map((step, i) => (
@@ -93,7 +104,7 @@ export function Dashboard() {
           <TeachPanel status={status} />
         </div>
         <div className="min-w-0 lg:col-span-4">
-          <ActivityPanel status={status} />
+          <ActivityPanel status={status} approvals={approvals} decisions={decisions} />
         </div>
         <div className="min-w-0 lg:col-span-3">
           <WalletPanel status={status} />

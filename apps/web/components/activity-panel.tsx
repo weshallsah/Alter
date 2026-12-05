@@ -65,6 +65,7 @@ function Approvals({ approvals, onAnswered }: { approvals: Poll<{ approvals: App
 
   return (
     <div
+      id="approvals"
       className={waiting ? "border-ask bg-ask/10 space-y-3 rounded-lg border-2 p-3" : "space-y-2"}
       aria-live="polite"
     >
@@ -226,9 +227,16 @@ function ChainHistory() {
   );
 }
 
-export function ActivityPanel({ status }: { status: Poll<Status> }) {
-  const approvals = usePoll<{ approvals: ApprovalRow[] }>("/approvals");
-  const decisions = usePoll<{ decisions: DecisionRow[] }>("/decisions?limit=30");
+/** Approvals and decisions are polled by the dashboard and shared with the notifications. */
+export function ActivityPanel({
+  status,
+  approvals,
+  decisions,
+}: {
+  status: Poll<Status>;
+  approvals: Poll<{ approvals: ApprovalRow[] }>;
+  decisions: Poll<{ decisions: DecisionRow[] }>;
+}) {
   return (
     <Card id="activity">
       <CardHeader>

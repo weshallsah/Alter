@@ -22,6 +22,8 @@ A second way to make a card: describe the rule in plain text in the Teach panel.
 
 **Suggestions.** When you reject a card's asks twice and its size is above your per-trade limit, the agent suggests lowering the size to the limit (a fixed rule in `packages/core/src/feedback.ts`, not a model). A suggestion is only a proposal: the Suggestions panel shows the card before and after, and the card changes only when you accept and confirm the changed card. Declining changes nothing. An accepted change is written to HCS as a `card_update` diff.
 
+**Notifications.** The dashboard shows a toast and a count on the Notifications button for a new approval request, a new suggestion and a refusal. Browser notifications are off until you turn them on in that list; the browser asks for permission only then.
+
 Every decision, including every refusal, is written to a Hedera Consensus Service (HCS) topic together with the hash of the evidence the card was built from.
 
 ### What a habit is, exactly
