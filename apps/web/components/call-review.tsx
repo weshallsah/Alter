@@ -5,6 +5,7 @@ import { useAdvanced } from "@/lib/advanced";
 import { cx } from "@/lib/cx";
 import { describeCall, type ReviewCall } from "@/lib/describe-call";
 import { txUrl } from "@/lib/vault-calls";
+import "@/components/tx/tx.css";
 
 type Notes = { token?: string; minOut?: string };
 
@@ -19,8 +20,23 @@ interface ItemProps {
 }
 
 /** The exact values a wallet signature carries (spec D5), one block per call. Simple view folds the raw call away. */
-export function CallReview({ calls, payer, txIds, notes }: { calls: ReviewCall[]; payer: string | null; txIds?: string[]; notes?: Notes }) {
-  const [exact, toggle] = useExact();
+export function CallReview({
+  calls,
+  payer,
+  txIds,
+  notes,
+  exact: forced,
+}: {
+  calls: ReviewCall[];
+  payer: string | null;
+  txIds?: string[];
+  notes?: Notes;
+  /** Already revealed by the owner (a review's Details), so no toggle of its own. */
+  exact?: boolean;
+}) {
+  const [own, ownToggle] = useExact();
+  const exact = forced || own;
+  const toggle = forced ? null : ownToggle;
   return (
     <div>
       <ol className="flex flex-col gap-2">
@@ -50,7 +66,12 @@ function useExact(): [boolean, ReactNode] {
   const advanced = useAdvanced();
   const [open, setOpen] = useState(false);
   const toggle = advanced ? null : (
-    <button type="button" className="more mt-2 text-[13px]" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+    <button
+      type="button"
+      className="mt-2 rounded-md text-[13px] font-medium text-[var(--tx-ink)] underline decoration-[var(--tx-line)] underline-offset-4"
+      onClick={() => setOpen((v) => !v)}
+      aria-expanded={open}
+    >
       {open ? "Hide the exact call" : "Show the exact call"}
     </button>
   );
@@ -61,7 +82,7 @@ function CallBox({ call: c, index = 0, total = 1, payer, txId, notes, exact }: I
   const { rows, signature } = describeCall(c, notes);
   const plain = rows.filter((r) => r.label !== "Gas limit");
   return (
-    <div className="rounded-[14px] bg-field px-4 py-3" data-testid="call-review">
+    <div className="rounded-[20px] bg-[var(--tx-tile)] px-5 py-4" data-testid="call-review">
       <p className="text-[15px] leading-[1.35] tracking-[-0.01em] text-ink">
         {total > 1 ? <span className="text-sub tabular-nums">{index + 1}. </span> : null}
         {c.label}
