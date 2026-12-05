@@ -4,7 +4,7 @@ import { Bell, MagnifyingGlass } from "@phosphor-icons/react";
 import { LayoutGroup, motion } from "motion/react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useId } from "react";
+import { useEffect, useId, useRef } from "react";
 import { ConnectTray } from "@/components/connect-tray";
 import { DropdownMenu } from "@/components/ui/dropdown-menu";
 import { Wordmark } from "@/components/wordmark";
@@ -38,8 +38,22 @@ export function NavTabs({ layout }: { layout: "bar" | "row" }) {
   const group = useId();
   const tabs = PLACES.filter((p) => !p.advanced || advanced);
   const current = ALL_PLACES[placeIndex(pathname)]?.href;
+  const row = useRef<HTMLElement>(null);
+  // On phone the active pill may sit past the edge; bring it into view.
+  useEffect(() => {
+    if (layout !== "row") return;
+    const nav = row.current;
+    const on = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!nav || !on) return;
+    const center = () => nav.scrollTo({ left: on.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2 });
+    center();
+    // Widths change as the font, the Agent tab and the Approvals count arrive.
+    const ro = new ResizeObserver(center);
+    ro.observe(nav.firstElementChild ?? nav);
+    return () => ro.disconnect();
+  }, [layout, current]);
   return (
-    <nav aria-label="Places" className={cx(layout === "row" && "no-scrollbar overflow-x-auto")}>
+    <nav ref={row} aria-label="Places" className={cx("relative", layout === "row" && "no-scrollbar overflow-x-auto")}>
       <LayoutGroup id={group}>
         <ul className={cx("flex items-center gap-2", layout === "row" && "w-max px-4")}>
           {tabs.map((p) => {
