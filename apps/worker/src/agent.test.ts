@@ -400,6 +400,23 @@ describe("worker tick with per-user vaults", () => {
     expect(await db.db.select().from(schema.intents)).toHaveLength(1);
   });
 
+  it("stores the txId of a trade whose receipt timed out, with an unknown status", async () => {
+    await addVault(A);
+    await addCharter(A.owner, 2);
+    const card = await addCard(A.owner);
+    await seedRise();
+    const { ops, calls } = fakeChain(new Map([[A.vault, wallet(A.vault)]]));
+    ops.swap = async () => ({ ok: false, txId: "0.0.9@5.0", status: "UNKNOWN", error: "timeout" });
+
+    await tick(deps(ops));
+
+    const [row] = await db.db.select().from(schema.decisions);
+    expect(row).toMatchObject({ verdict: "allow", txId: "0.0.9@5.0", txStatus: "UNKNOWN" });
+    expect(row!.explanation).toMatch(/sent as 0\.0\.9@5\.0.*may or may not have gone through/);
+    const logged = calls.hcs.find((m) => m.type === "decision" && m.cardId === card.id);
+    expect(logged).toMatchObject({ txId: "0.0.9@5.0" });
+  });
+
   it("reconciles each owner's asks from the mirror node and logs them with owner and vault", async () => {
     await addVault(A);
     await addVault(B);

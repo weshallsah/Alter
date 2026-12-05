@@ -8,6 +8,7 @@ import {
   quoteHbarToToken,
   readWallet,
   sendWalletTx,
+  TX_STATUS_UNKNOWN,
   type Address,
   type PoolState,
   type TxOutcome,
@@ -285,6 +286,11 @@ async function runCard(
   if (acted.tx?.ok) {
     state.spentTodayAmount += intent.amountIn;
     deps.log(`traded ${intent.amountIn} HBAR -> ${safeTokenSymbol(pool.token.symbol, tokenId)} from ${ctx.vault}: ${acted.tx.txId}`);
+  } else if (acted.tx?.status === TX_STATUS_UNKNOWN) {
+    // It may have gone through: count it against today's spend and keep its txId so it can be checked.
+    state.spentTodayAmount += intent.amountIn;
+    explanation += ` The trade was sent as ${acted.tx.txId}, but its result could not be read in time, so it may or may not have gone through.`;
+    deps.log(`trade ${acted.tx.txId} from ${ctx.vault} sent but unconfirmed: ${acted.tx.error ?? "no receipt"}`);
   } else if (acted.tx) {
     explanation += ` ${revertWords(acted.tx.revert, acted.tx.status)}`;
   }
