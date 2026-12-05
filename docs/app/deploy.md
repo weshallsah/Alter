@@ -32,14 +32,16 @@ Shared by api and worker:
 
 Never set `NEXT_PUBLIC_DEV_SIGNER` or `DEV_SIGNER_*` on any service; the build guard refuses them in production anyway.
 
-## Deploy
+## Deploy (CI: every push to `feat/app`)
+
+Each service is connected to GitHub `weshallsah/Alter`, branch `feat/app`, so a push builds and deploys all three. Set up once with:
 
 ```sh
-railway up --service api --detach
-railway up --service worker --detach
-railway up --service web --detach
-railway domain --service web          # a *.up.railway.app URL first
+railway service source connect --repo weshallsah/Alter --branch feat/app --service api   # same for worker, web
+railway domain --service web          # https://web-production-4659be96.up.railway.app
 ```
+
+A manual deploy from a local checkout is `railway up --service <name> --detach`. The worker takes a Postgres advisory lock per tick, so a rolling deploy never runs two trading workers at once.
 
 `.dockerignore` keeps every `.env*` file out of the upload and the image.
 
