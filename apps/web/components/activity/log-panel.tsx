@@ -39,62 +39,66 @@ export function LogPanel({
   className?: string;
 }) {
   const reduce = useReducedMotion();
+  const advanced = useAdvanced();
   const [verdict, setVerdict] = useState<VerdictFilter>("all");
   const [card, setCard] = useState<string>("all");
-  const rows = (data ?? []).filter((d) => (verdict === "all" || shownVerdict(d).verdict === verdict) && (card === "all" || d.card.id === card));
+  // Filters are an Advanced tool; Simple is the plain feed.
+  const rows = advanced ? (data ?? []).filter((d) => (verdict === "all" || shownVerdict(d).verdict === verdict) && (card === "all" || d.card.id === card)) : (data ?? []);
   const cardOptions = [...new Map([...cards.map((c) => [c.id, c.sentence] as const), ...(data ?? []).map((d) => [d.card.id, d.card.sentence] as const)])];
 
   return (
-    <Panel id="log" title="Log" hint="Newest first. Each entry is also on the public Hedera log." order={order} className={className}>
-      <div className="mt-4 flex flex-wrap items-center gap-2">
-        <div role="radiogroup" aria-label="Show decisions" className="flex flex-wrap gap-1.5">
-          {FILTERS.map((f) => {
-            const on = verdict === f.id;
-            return (
-              <button
-                key={f.id}
-                type="button"
-                role="radio"
-                aria-checked={on}
-                onClick={() => setVerdict(f.id)}
-                className={cx(
-                  "flex h-[28px] items-center gap-1.5 rounded-full px-3 text-[13px] transition-colors duration-200",
-                  on ? "bg-ink text-bg" : "bg-chip text-sub hover:bg-chip-hi hover:text-ink",
-                )}
+    <Panel id="log" title="Log" order={order} className={className}>
+      {advanced ? (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <div role="radiogroup" aria-label="Show decisions" className="flex flex-wrap gap-1.5">
+            {FILTERS.map((f) => {
+              const on = verdict === f.id;
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  onClick={() => setVerdict(f.id)}
+                  className={cx(
+                    "flex h-[28px] items-center gap-1.5 rounded-full px-3 text-[13px] transition-colors duration-200",
+                    on ? "bg-ink text-bg" : "bg-chip text-sub hover:bg-chip-hi hover:text-ink",
+                  )}
+                >
+                  {f.id !== "all" ? <span aria-hidden="true" className="size-[7px] rounded-full" style={{ background: verdictColor(f.id) }} /> : null}
+                  {f.label}
+                </button>
+              );
+            })}
+          </div>
+          {cardOptions.length > 1 ? (
+            <label className="relative min-w-0 flex-1 basis-[180px]">
+              <span className="sr-only">Show decisions of one card</span>
+              <select
+                value={card}
+                onChange={(e) => setCard(e.target.value)}
+                className="h-[28px] w-full cursor-pointer appearance-none truncate rounded-full bg-chip pr-8 pl-3 text-[13px] text-sub outline-none hover:bg-chip-hi focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
               >
-                {f.id !== "all" ? <span aria-hidden="true" className="size-[7px] rounded-full" style={{ background: verdictColor(f.id) }} /> : null}
-                {f.label}
-              </button>
-            );
-          })}
+                <option value="all">All cards</option>
+                {cardOptions.map(([id, sentence]) => (
+                  <option key={id} value={id}>
+                    {sentence}
+                  </option>
+                ))}
+              </select>
+              <svg aria-hidden="true" viewBox="0 0 12 12" className="pointer-events-none absolute top-1/2 right-3 size-2.5 -translate-y-1/2 text-grey">
+                <path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </label>
+          ) : null}
         </div>
-        {cardOptions.length > 1 ? (
-          <label className="relative min-w-0 flex-1 basis-[180px]">
-            <span className="sr-only">Show decisions of one card</span>
-            <select
-              value={card}
-              onChange={(e) => setCard(e.target.value)}
-              className="h-[28px] w-full cursor-pointer appearance-none truncate rounded-full bg-chip pr-8 pl-3 text-[13px] text-sub outline-none hover:bg-chip-hi focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-            >
-              <option value="all">All cards</option>
-              {cardOptions.map(([id, sentence]) => (
-                <option key={id} value={id}>
-                  {sentence}
-                </option>
-              ))}
-            </select>
-            <svg aria-hidden="true" viewBox="0 0 12 12" className="pointer-events-none absolute top-1/2 right-3 size-2.5 -translate-y-1/2 text-grey">
-              <path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </label>
-        ) : null}
-      </div>
+      ) : null}
 
-      <p className="mt-2 min-h-[18px] text-[13px] leading-[18px] text-[var(--refuse)]" role="status">
+      <p className="mt-1 min-h-[18px] text-[13px] leading-[18px] text-[var(--refuse)]" role="status">
         {error && data ? "Couldn't refresh the log just now. Showing the last entries." : error ?? ""}
       </p>
 
-      <div className="log-scroll -mx-5 mt-1 min-h-0 flex-1 overflow-y-auto px-5 md:-mx-6 md:px-6">
+      <div className="log-scroll -mr-3 min-h-0 flex-1 overflow-y-auto pr-3">
         {!data ? (
           <div>
             <SkeletonRow />
@@ -102,7 +106,7 @@ export function LogPanel({
             <SkeletonRow />
           </div>
         ) : data.length === 0 ? (
-          <PanelEmpty className="min-h-[220px]" title="No decisions yet." hint="Allowed, asked and refused calls appear here the moment the agent makes them." />
+          <PanelEmpty className="min-h-[220px]" title="No decisions yet." />
         ) : rows.length === 0 ? (
           <PanelEmpty className="min-h-[160px]" title="Nothing matches these filters." />
         ) : (

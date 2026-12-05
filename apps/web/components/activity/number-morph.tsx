@@ -23,9 +23,11 @@ export function NumberMorph({ value, className }: { value: string; className?: s
             );
           return (
             <span key={`d${key}`} className="odo-slot">
-              <span className="odo-strip" style={{ transform: `translateY(${-d * 10}%)` }}>
-                {DIGITS.split("").map((n) => (
-                  <span key={n}>{n}</span>
+              <span className="odo-strip" style={{ transform: `translateY(${-d * 1.25}em)` }}>
+                {DIGITS.split("").map((n, k) => (
+                  <span key={n} data-on={k === d ? "" : undefined}>
+                    {n}
+                  </span>
                 ))}
               </span>
               <span className="odo-ghost">{ch}</span>

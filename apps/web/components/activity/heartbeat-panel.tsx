@@ -1,8 +1,8 @@
 "use client";
 
 import { Skeleton, SkeletonText } from "@/components/skeleton";
+import { cx } from "@/lib/cx";
 import { Columns, TimeChart } from "./chart";
-import { NumberMorph } from "./number-morph";
 import { Panel, PanelEmpty } from "./panel";
 import { ago, agoText, count, niceTicks } from "./scale";
 import { RANGES, type ActivityResponse, type Frame, type Range } from "./types";
@@ -10,6 +10,34 @@ import { RANGES, type ActivityResponse, type Frame, type Range } from "./types";
 /** Past this, the agent counts as not checking in. The worker ticks every few seconds. */
 const QUIET_MS = 60_000;
 
+/** "every 5 s" from checks in a span; null when there were too few to say. */
+export function everyText(checks: number, spanMs: number): string | null {
+  if (checks < 2 || !(spanMs > 0)) return null;
+  const s = spanMs / checks / 1000;
+  if (s < 60) return `every ${Math.max(1, Math.round(s))} s`;
+  return `every ${Math.round(s / 60)} min`;
+}
+
+/** The agent's pulse as one quiet line: "Checked 4 s ago · every 5 s". The age is plain text, never a rolling number. */
+export function HeartbeatLine({ lastTickAt, every, now }: { lastTickAt: string | null | undefined; every: string | null; now: number }) {
+  if (lastTickAt === undefined) return <SkeletonText size={13} width={170} />;
+  if (lastTickAt === null) return <p className="text-[13px] leading-[18px] text-sub">The agent hasn&apos;t checked in yet</p>;
+  const age = Math.max(0, now - Date.parse(lastTickAt));
+  const quiet = age > QUIET_MS;
+  const a = ago(age);
+  return (
+    <p className="flex items-center gap-2 text-[13px] leading-[18px] text-sub" role="status" aria-live="off">
+      <span aria-hidden="true" className={cx("size-2 flex-none rounded-full", quiet ? "bg-[var(--viz-ask)]" : "live-dot bg-accent")} />
+      <span className="tabular-nums">
+        {quiet ? "Not checking in · last check " : "Checked "}
+        {a.value} {a.unit} ago
+        {!quiet && every ? ` · ${every}` : ""}
+      </span>
+    </p>
+  );
+}
+
+/** Advanced: how long each check takes, checks over time, and errors. */
 export function HeartbeatPanel({
   data,
   frame,
@@ -26,43 +54,26 @@ export function HeartbeatPanel({
   className?: string;
 }) {
   const spoken = RANGES.find((r) => r.id === range)!.spoken;
-  const last = data?.lastTickAt ? Date.parse(data.lastTickAt) : null;
-  const age = last === null ? null : now - last;
-  const quiet = age !== null && age > QUIET_MS;
   const counts = data?.ticks.map((t) => t.count) ?? [];
   const errors = data?.ticks.reduce((n, t) => n + t.errors, 0) ?? 0;
   const latest = data?.errors[0];
-  const a = age === null ? null : ago(age);
 
   return (
-    <Panel id="heartbeat" title="Heartbeat" hint="Each check reads prices and your vault." order={order} className={className}>
+    <Panel id="heartbeat" title="Heartbeat" order={order} className={className}>
       {!data || !frame ? (
-        <div className="mt-5" aria-hidden="true">
-          <Skeleton className="h-[46px] w-[150px]" radius={8} />
-          <div className="mt-3">
-            <SkeletonText size={13} width="52%" />
-          </div>
-          <Skeleton className="mt-5 h-[48px] w-full" radius={6} />
+        <div className="mt-4" aria-hidden="true">
+          <SkeletonText size={15} width="46%" />
+          <Skeleton className="mt-4 h-[48px] w-full" radius={6} />
           <div className="mt-4">
             <SkeletonText size={13} width="40%" />
           </div>
         </div>
-      ) : last === null ? (
-        <PanelEmpty className="min-h-[170px]" title="The agent hasn't checked in yet." hint="Once the agent is running, every check shows up here." />
+      ) : data.lastTickAt === null ? (
+        <PanelEmpty className="min-h-[150px]" title="The agent hasn't checked in yet." />
       ) : (
         <>
-          <div className="mt-4 flex items-baseline gap-2">
-            <span className="text-[44px] leading-none font-medium tracking-[-0.03em] text-ink">
-              <NumberMorph value={String(a!.value)} />
-            </span>
-            <span className="text-[17px] tracking-[-0.01em] text-sub">{a!.unit} ago</span>
-          </div>
-          <p className="mt-2 flex items-center gap-2 text-[13px] leading-[18px] text-sub">
-            <span
-              aria-hidden="true"
-              className={quiet ? "size-2 rounded-full bg-[var(--viz-ask)]" : "live-dot size-2 rounded-full bg-accent"}
-            />
-            {quiet ? `Not checking in. Last check ${agoText(age!)}.` : `Checking in${data.avgMs !== null ? `, about ${count(data.avgMs)} ms a check` : ""}.`}
+          <p className="mt-3 text-[15px] leading-5 tracking-[-0.01em] text-ink tabular-nums">
+            {data.avgMs !== null ? `About ${count(data.avgMs)} ms a check` : "No timing yet"}
           </p>
           <TimeChart
             className="mt-4"
@@ -78,10 +89,10 @@ export function HeartbeatPanel({
               if (!t) return null;
               return {
                 rows: [
-                  { label: t.count === 1 ? "check" : "checks", value: count(t.count) },
-                  ...(t.ms !== null ? [{ label: "average", value: `${count(t.ms)} ms` }] : []),
-                  { label: t.vaults === 1 ? "vault read" : "vaults read", value: count(t.vaults) },
-                  ...(t.errors ? [{ key: "var(--viz-refuse)", label: t.errors === 1 ? "error" : "errors", value: count(t.errors) }] : []),
+                  { label: t.count === 1 ? "Check" : "Checks", value: count(t.count) },
+                  ...(t.ms !== null ? [{ label: "Average", value: `${count(t.ms)} ms` }] : []),
+                  { label: t.vaults === 1 ? "Vault read" : "Vaults read", value: count(t.vaults) },
+                  ...(t.errors ? [{ key: "var(--viz-refuse)", label: t.errors === 1 ? "Error" : "Errors", value: count(t.errors) }] : []),
                 ],
                 note: t.error,
               };
@@ -90,9 +101,7 @@ export function HeartbeatPanel({
             {(g) => (
               <>
                 <Columns g={g} values={counts} color="var(--viz-muted)" accent={counts.length - 1} accentColor="var(--viz-muted-hi)" />
-                {data.ticks.map((t, i) =>
-                  t.errors ? <circle key={i} cx={g.x(i)} cy={g.top + 3} r={2.5} fill="var(--viz-refuse)" /> : null,
-                )}
+                {data.ticks.map((t, i) => (t.errors ? <circle key={i} cx={g.x(i)} cy={g.top + 3} r={2.5} fill="var(--viz-refuse)" /> : null))}
               </>
             )}
           </TimeChart>

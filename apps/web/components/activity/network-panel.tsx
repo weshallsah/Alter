@@ -28,10 +28,11 @@ export function NetworkPanel({
   const perMin = data ? data.decisionsPerMin.allow + data.decisionsPerMin.ask + data.decisionsPerMin.refuse : 0;
   const last = data?.lastTickAt ? ago(now - Date.parse(data.lastTickAt)) : null;
 
-  const figures: { id: string; label: string; value: string | null; unit?: string; sub?: string }[] = data
+  // Counts roll to their new value; rates, balances and ages are plain text.
+  const figures: { id: string; label: string; value: string | null; unit?: string; sub?: string; roll?: boolean }[] = data
     ? [
-        { id: "vaults", label: "Vaults watched", value: count(data.vaults) },
-        { id: "armed", label: "Armed cards", value: count(data.armedCards) },
+        { id: "vaults", label: "Vaults watched", value: count(data.vaults), roll: true },
+        { id: "armed", label: "Armed cards", value: count(data.armedCards), roll: true },
         { id: "ticks", label: "Checks a minute", value: rate(data.ticksPerMin) },
         {
           id: "decisions",
@@ -39,14 +40,14 @@ export function NetworkPanel({
           value: rate(perMin),
           sub: `${count(data.decisions.allow)} allowed, ${count(data.decisions.ask)} asked, ${count(data.decisions.refuse)} refused`,
         },
-        { id: "agent", label: "Agent balance", value: data.agentBalanceHbar === null ? null : hbar(data.agentBalanceHbar), unit: "HBAR", sub: "pays for gas" },
-        { id: "hcs", label: "Messages on HCS", value: data.hcsMessages === null ? null : count(data.hcsMessages), sub: "the public log" },
+        { id: "agent", label: "Agent balance", value: data.agentBalanceHbar === null ? null : hbar(data.agentBalanceHbar), unit: "HBAR", sub: "Pays for gas" },
+        { id: "hcs", label: "Messages on HCS", value: data.hcsMessages === null ? null : count(data.hcsMessages), sub: "The public log", roll: true },
         { id: "last", label: "Last check", value: last ? String(last.value) : null, unit: last ? `${last.unit} ago` : undefined },
       ]
     : [];
 
   return (
-    <Panel id="network" title="Everyone on Alter" hint={`All vaults together, no names. Rates over ${spoken}.`} order={order} className={className}>
+    <Panel id="network" title="Everyone on Alter" order={order} className={className}>
       {!data || !frame ? (
         <div className="mt-5 grid grid-cols-2 gap-5 sm:grid-cols-4 xl:grid-cols-7" aria-hidden="true">
           {Array.from({ length: 7 }, (_, i) => (
@@ -64,7 +65,7 @@ export function NetworkPanel({
                 <dt className="text-[12px] leading-4 text-grey">{f.label}</dt>
                 <dd className="mt-1.5 flex items-baseline gap-1">
                   <span className="text-[24px] leading-none font-medium tracking-[-0.02em] text-ink">
-                    {f.value === null ? <span className="text-grey">Unknown</span> : <NumberMorph value={f.value} />}
+                    {f.value === null ? <span className="text-grey">Unknown</span> : f.roll ? <NumberMorph value={f.value} /> : <span className="tabular-nums">{f.value}</span>}
                   </span>
                   {f.unit && f.value !== null ? <span className="text-[13px] text-sub">{f.unit}</span> : null}
                 </dd>
@@ -83,7 +84,7 @@ export function NetworkPanel({
                 yTicks={[0, 1]}
                 yDomain={[0, Math.max(1, ...data.series.map((s) => s.ticks))]}
                 label={`Checks by all vaults per interval over ${spoken}`}
-                tip={(i) => ({ rows: [{ label: "checks", value: count(data.series[i]?.ticks ?? 0) }] })}
+                tip={(i) => ({ rows: [{ label: "Checks", value: count(data.series[i]?.ticks ?? 0) }] })}
               >
                 {(g) => <Columns g={g} values={data.series.map((s) => s.ticks)} color="var(--viz-muted)" />}
               </TimeChart>
@@ -100,7 +101,7 @@ export function NetworkPanel({
                 label={`Decisions by all vaults per interval over ${spoken}`}
                 tip={(i) => {
                   const s = data.series[i];
-                  return s ? { rows: VERDICTS.map((v) => ({ key: verdictColor(v.id), label: v.word, value: count(s[v.id]) })) } : null;
+                  return s ? { rows: VERDICTS.map((v) => ({ key: verdictColor(v.id), label: v.label, value: count(s[v.id]) })) } : null;
                 }}
               >
                 {(g) => (

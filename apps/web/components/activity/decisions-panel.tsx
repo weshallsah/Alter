@@ -13,12 +13,14 @@ export function DecisionsPanel({
   data,
   frame,
   range,
+  height = 208,
   order,
   className,
 }: {
   data: ActivityResponse["decisions"] | null;
   frame: Frame | null;
   range: Range;
+  height?: number;
   order: number;
   className?: string;
 }) {
@@ -33,14 +35,8 @@ export function DecisionsPanel({
   const max = Math.max(0, ...(data ?? []).map((b) => b.allow + b.ask + b.refuse));
 
   return (
-    <Panel
-      id="decisions"
-      title="Decisions"
-      hint="When a card fires, your Charter allows it, asks you, or refuses."
-      order={order}
-      className={className}
-    >
-      <ul className="mt-4 flex flex-wrap gap-x-6 gap-y-2" aria-label={`Totals over ${spoken}`}>
+    <Panel id="decisions" title="Decisions" order={order} className={className}>
+      <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-2" aria-label={`Totals over ${spoken}`}>
         {VERDICTS.map((v) => (
           <li key={v.id} className="flex items-center gap-2">
             <span aria-hidden="true" className="size-2.5 rounded-[3px]" style={{ background: verdictColor(v.id) }} />
@@ -57,14 +53,14 @@ export function DecisionsPanel({
             <TimeChart
               frame={frame}
               range={range}
-              height={208}
+              height={height}
               yTicks={niceTicks(Math.max(max, 4), 4, true)}
               label={`Decisions per interval over ${spoken}, stacked by outcome`}
               tip={(i) => {
                 const b = data[i];
                 if (!b) return null;
                 return {
-                    rows: VERDICTS.map((v) => ({ key: verdictColor(v.id), label: v.word, value: count(b[v.id]) })),
+                    rows: VERDICTS.map((v) => ({ key: verdictColor(v.id), label: v.label, value: count(b[v.id]) })),
                 };
               }}
             >
@@ -77,10 +73,7 @@ export function DecisionsPanel({
               )}
             </TimeChart>
             {total === 0 ? (
-              <p className="pointer-events-none absolute inset-x-0 top-[72px] px-6 text-center text-[15px] text-balance text-text2">
-                No decisions in {spoken}.
-                <span className="mt-1 block text-[13px] text-grey">The agent only decides when a card&apos;s conditions are met.</span>
-              </p>
+              <p className="pointer-events-none absolute inset-x-0 top-[38%] px-6 text-center text-[15px] text-balance text-text2">No decisions in {spoken}.</p>
             ) : null}
             <table className="sr-only">
               <caption>Decisions per interval</caption>
@@ -108,7 +101,7 @@ export function DecisionsPanel({
             </table>
           </>
         ) : (
-          <Skeleton className="h-[208px] w-full" radius={8} />
+          <Skeleton className="w-full" style={{ height }} radius={8} />
         )}
       </div>
     </Panel>
