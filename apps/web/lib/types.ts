@@ -199,3 +199,34 @@ export interface HabitsResponse {
   seededTradeCount: number;
   habits: FoundHabit[];
 }
+
+// ---------- Per-user vaults (mirrors packages/core/src/app.ts) ----------
+
+export interface Vault {
+  contractId: string;
+  address: `0x${string}`;
+  ownerAccountId: string;
+  ownerEvm: `0x${string}`;
+  deployTx: string;
+  url: string;
+}
+
+export type CallFn = "setLimits" | "setTokenAllowed" | "setPaused" | "deposit" | "withdraw" | "setAgent";
+
+/** One owner-signed contract call the api asks the browser wallet to sign. */
+export interface Call {
+  contractId: string;
+  fn: CallFn;
+  args: (string | boolean)[];
+  gas: number;
+  /** HBAR sent with a payable call, as a decimal string. */
+  payableHbar?: string;
+  /** Plain words shown in the review tray before signing. */
+  label: string;
+}
+
+export interface Me {
+  accountId: string;
+  evmAddress: `0x${string}`;
+  vault: Vault | null;
+}
