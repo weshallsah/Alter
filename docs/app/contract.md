@@ -64,6 +64,26 @@ type Call  = { contractId: string; fn: "setLimits"|"setTokenAllowed"|"setPaused"
 ```
 These types live in `packages/core/src/app.ts` (zod schemas + inferred types) and are imported by api and web.
 
+### Added after the teammate merge (live in feat/app)
+| Method + path | Auth | Body | Response |
+|---|---|---|---|
+| GET `/wallet` | auth + vault | – | on-chain vault view (owner, agent, balances, limits, used today, allowlist from TokenAllowedSet events, paused) |
+| POST `/wallet/agent/revoke` | auth + vault | `{confirm:"revoke"}` | `{calls}` (setAgent 0) |
+| POST `/wallet/agent` | auth + vault | `{agent, confirm:true}` | `{calls}` |
+| POST `/wallet/agent/confirm` | auth + vault | `{agent, txIds}` | 409 until the chain matches |
+| POST `/cards/compile` | auth | `{text}` | `CompileResult` (card + assumptions, or a question); needs `LLM_API_KEY` |
+| POST `/cards` | auth + vault | `CardInput & {confirmed:true}` | `{card, calls}` like `/habits/arm` |
+
+### Chat (task C1)
+| POST `/chat` | auth | `{messages: {role, content}[]}` (client keeps history) | `text/event-stream`: `text` deltas, `tool` events (`card_preview` = CompileResult, `answer_sources` = [{kind, id, url}], `command` = {summary, calls: Call[]}), `done`, `error` |
+- Server-side tools the model may call, all read-only and scoped to `req.account`: `read_cards`, `read_decisions(range, cardId?)`, `read_charter`, `read_vault`, `read_replay(cardId)`, `compile_card(text)`, `prepare_command(kind, params)` → `Call[]` (setPaused, setLimits, setTokenAllowed, withdraw, deposit, card pause/arm via existing routes). No tool writes, signs or arms; the browser does that through the existing routes after the user confirms.
+- System prompt: answer only from tool results, cite each number, say when the data doesn't answer. Model from `LLM_MODEL`.
+
+### Activity (task M1)
+| GET `/activity` | auth | `range=1h\|24h\|7d` | `{heartbeat:{lastTickAt, ticks:[{at, ms, vaults, decisions, error?}]}, decisions:[{bucket, allow, ask, refuse}], spend:{today, cap, series}, prices:[{tokenId, symbol, points:[{at,price}], fires:[{at, verdict}]}], cards: CardMetrics[]}` |
+| GET `/network` | – | `range` | `{vaults, armedCards, ticksPerMin, decisionsPerMin:{allow,ask,refuse}, agentBalanceHbar, hcsMessages, lastTickAt}` (aggregates only) |
+- New table `worker_ticks` (id, at, duration_ms, vaults_read, decisions, error text null), written by the worker each tick, pruned after 7 days.
+
 ## Browser signing (`apps/web/lib/wallet/`)
 
 - `DAppConnector` from `@hashgraph/hedera-wallet-connect` with `LedgerId.TESTNET`, methods `hedera_signMessage`, `hedera_signAndExecuteTransaction`; metadata name "Alter", url `https://altrego.org`, icon the ɒ glyph.

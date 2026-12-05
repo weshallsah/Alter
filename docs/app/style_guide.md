@@ -27,17 +27,18 @@ craft, never its content or look-alike components. Brand comes from the landing 
 
 - **Top bar:** wordmark left; right: account chip (when connected), theme icon button, one pill
   ("Connect wallet" or the network name). Transparent on the page.
-- **Left rail, the map:** the five parts from the landing drawing, stacked, as navigation. Each part is a
+- **Left rail, the map:** six drawings stacked as navigation (the five landing parts + the telephone for Chat; the seismograph replaces the stone tablet for Activity). Each part is a
   place in the app; the current one is full colour, the others faded, exactly like the landing's focus state.
   | Part | Place | Holds |
   |---|---|---|
   | Wallet | Wallet | balance, deposit, withdraw, agent key, revoke |
   | Rule book | Habits | Learn and Prove: cards found in your history, replay, arm, edit, reject |
+  | Telephone | Chat | talk to Alter: teach a card by typing, ask why it did something, tell it what to change |
   | Envelope | Approvals | Ask: scheduled transactions waiting for your signature |
-  | Stone tablet | Log | every decision from the HCS topic, allowed, asked, refused |
+  | Seismograph | Activity | the monitor: your agent's heartbeat, decisions over time, spend vs cap, prices with fires, network totals; the Log is a panel here |
   | Pool | Charter | limits, allowed and banned tokens, slippage, pause |
-- **Centre:** one focused column, max 640px, generous top space, the place's title large.
-- **Phone:** the rail becomes a bottom bar of the five small parts; trays become bottom sheets.
+- **Centre:** one focused column, max 640px, generous top space, the place's title large. Activity is the one exception: a full-width panel grid.
+- **Phone:** the rail becomes a bottom bar of the six small parts; trays become bottom sheets.
 
 ## Type
 

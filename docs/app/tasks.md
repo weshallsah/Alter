@@ -18,6 +18,8 @@ File-disjoint. Each task names its owner package, its proof, and its done check.
 | U5 | `apps/web` (Arm) | Arm sequence tray: explain → limits → vault deploy → allow token (sign) → fund (sign) → armed | Playwright with dev signer on testnet | spec D passes |
 | U6 | `apps/web` (Approvals, Log) | approvals inbox, hold to sign → ScheduleSign, fly to Log; Log list with live updates | Playwright with dev signer | spec E and F pass |
 | U7 | `apps/web` (Wallet, Charter) | balance, spend vs cap, deposit/withdraw, charter edit trays, pause, revoke with hold | Playwright with dev signer | spec G passes |
+| C1 | `apps/api/src/routes/chat.ts` + `apps/web/app/(app)/chat` | Chat place end to end (spec I): streaming `/chat` with read-only scoped tools on the Anthropic SDK, card preview → Arm, sourced answers, command → review tray → wallet signs | vitest with a recorded model boundary + real Postgres; Playwright with the dev signer | spec I passes |
+| M1 | `packages/db` (worker_ticks), `apps/worker` (write ticks), `apps/api/src/routes/activity.ts`, `apps/web/app/(app)/activity` | Activity monitor (spec J), Log moves in as a panel | vitest; Playwright vs live api + one live worker tick | spec J passes |
 | E1 | `apps/web/e2e` | the full walk A→G recorded, against local api + worker on testnet | Playwright video per flow | green run + recordings |
 
 Assets: the five parts (light coloured + dark cream) and eight new drawings (key, pouch, ledger, seal,

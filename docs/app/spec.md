@@ -45,6 +45,20 @@ Each line is an acceptance criterion a test or a recorded walkthrough can check.
 - G3. Pause stops the agent (setPaused) and the whole app shows a calm paused state; resume restores it.
 - G4. Revoke agent (setAgent to zero) needs a hold-to-confirm and shows the result in the Log.
 
+## I. Chat (needs a connected wallet)
+- I1. The Chat place is a conversation with Alter: composer pinned at the bottom, answers stream in, first visit shows three starter prompts drawn from your real cards (or, with no cards, from teaching one).
+- I2. Teach: "buy SAUCE when it drops 8% in a day, 2 HBAR, at most twice a week" becomes a card preview inline (the same card component as Habits) with the model's assumptions listed; anything missing is asked back in one question; "Arm card" opens the normal Arm tray. Nothing is saved until you confirm.
+- I3. Ask: "why didn't you buy yesterday's dip?" is answered only from your real decisions, charter, cards and replay; every number in the answer links to its source (decision → HashScan HCS message, card → the card). When the data doesn't answer it, Alter says so.
+- I4. Command: "pause the SAUCE card", "raise my daily cap to 5 HBAR", "withdraw 2 HBAR" become a review tray with the exact contract call and values (D5); your wallet signs; the result toast links HashScan. The model never signs, arms or moves funds itself.
+- I5. History survives a reload (kept per account on this device); "New chat" clears it. Errors (no model key, rate limit) show in plain words in the reserved line under the composer.
+
+## J. Activity (the monitor)
+- J1. Activity is a full-width grid of panels, Grafana-like but calm: a time range switch (1h, 24h, 7d) at the top, every panel shares it, hovering a chart shows a crosshair synced across panels.
+- J2. Your agent: heartbeat (last tick age, ticks over time, errors), decisions over time stacked by verdict (allowed, asked, refused), spend today vs daily cap, each armed card's token price with its fires marked, per-card metrics (fires, trades, refusals by rule, last fired).
+- J3. The Log is a panel here: every decision newest first, live (F1, F2), filterable by verdict and card.
+- J4. Network (anonymous): vaults watched, armed cards, decisions per minute by verdict, ticks per minute, agent balance, HCS messages on the topic, last tick. No account IDs of other users appear.
+- J5. Every panel has a real empty state; numbers update without a reload and morph rather than jump; no profit or loss figure anywhere.
+
 ## H. Quality bar
 - H1. Every chain action ends in a toast with a View link to HashScan; failures show the decoded revert in plain words.
 - H2. Desktop 1440x900 and phone 390x844 both work; keyboard reachable; reduced motion respected.
