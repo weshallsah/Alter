@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ErrorNote, OkNote, SectionTitle } from "@/components/bits";
-import { Button } from "@/components/ui/button";
+import { ConfirmButton } from "@/components/confirm-button";
 import { Input, Label, Textarea } from "@/components/ui/input";
 import { api, useAction, type Poll } from "@/lib/client";
 import { exampleToken, useConfig } from "@/lib/config";
@@ -87,10 +87,8 @@ export function CharterSection({ status }: { status: Poll<Status> }) {
   return (
     <form
       className="space-y-3"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void save();
-      }}
+      // Saving sends transactions, so it happens only through the confirm step below, never on Enter.
+      onSubmit={(e) => e.preventDefault()}
     >
       <div className="space-y-1">
         <SectionTitle>Charter</SectionTitle>
@@ -147,9 +145,13 @@ export function CharterSection({ status }: { status: Poll<Status> }) {
         />
         <p className="text-muted-foreground text-xs">Kept with the Charter and included in its hash. Code never interprets it.</p>
       </div>
-      <Button type="submit" disabled={action.busy}>
-        {action.busy ? "Saving and updating the contract…" : "Save Charter"}
-      </Button>
+      <ConfirmButton
+        busy={action.busy}
+        label="Save Charter"
+        confirmLabel="Yes, save and update the contract"
+        question="Save these limits? Your owner key sends a transaction to the vault for each limit or token that changed (per-trade limit, daily cap, allowlist), then the Charter is written to HCS."
+        onConfirm={save}
+      />
       <ErrorNote>{action.error}</ErrorNote>
       <OkNote>{action.note}</OkNote>
     </form>

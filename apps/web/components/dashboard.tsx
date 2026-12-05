@@ -1,7 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ActivityPanel } from "@/components/activity-panel";
+import { ActivityPanel, Approvals } from "@/components/activity-panel";
+import { SummaryBar } from "@/components/summary-bar";
 import { ChatPanel } from "@/components/chat-panel";
 import { ErrorNote } from "@/components/bits";
 import { HabitsPanel } from "@/components/habits-panel";
@@ -79,7 +80,7 @@ export function Dashboard() {
             <Notifications sources={sources} />
           </div>
         </div>
-        <ol aria-label="How it works" className="text-muted-foreground grid grid-cols-1 gap-x-4 gap-y-1 border-y py-2 text-xs sm:grid-cols-2 lg:grid-cols-5">
+        <ol aria-label="How it works" className="text-muted-foreground hidden gap-x-4 gap-y-1 border-y py-2 text-xs sm:grid sm:grid-cols-2 lg:grid-cols-5">
           {STEPS.map((step, i) => (
             <li key={step.name} className="flex gap-1.5">
               <span className="tabular-nums">{i + 1}.</span>
@@ -90,6 +91,21 @@ export function Dashboard() {
           ))}
         </ol>
       </div>
+
+      <SummaryBar status={status.data} statusError={status.error} pending={approvals.data ? approvals.data.approvals.length : null} />
+
+      {/* A pending approval is the most important thing on the page: it sits here, full width, until answered. */}
+      {(approvals.data?.approvals.length ?? 0) > 0 && (
+        <div className="bg-card rounded-lg shadow-md">
+          <Approvals
+              approvals={approvals}
+              onAnswered={() => {
+                decisions.refresh();
+                status.refresh();
+              }}
+            />
+        </div>
+      )}
 
       {config.data?.demo && (
         <p role="note" className="border-ask/50 bg-ask/10 rounded-md border px-3 py-2 text-sm">

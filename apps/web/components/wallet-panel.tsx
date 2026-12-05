@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { CharterSection } from "@/components/charter-section";
+import { ConfirmButton } from "@/components/confirm-button";
 import { ErrorNote, ExtLink, OkNote, Row, SectionTitle } from "@/components/bits";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -240,7 +241,8 @@ export function WalletPanel({ status }: { status: Poll<Status> }) {
           </p>
         )}
 
-        <ErrorNote>{vaultPoll.error}</ErrorNote>
+        <ErrorNote>{vaultPoll.error ? `Could not read the vault: ${vaultPoll.error}` : null}</ErrorNote>
+        {wallet && !vault && !vaultPoll.error && <p className="text-muted-foreground text-sm">Reading the vault from Hedera…</p>}
         {vault && (
           <>
             <SmartWallet vault={vault} />
@@ -256,14 +258,25 @@ export function WalletPanel({ status }: { status: Poll<Status> }) {
                 onChange={(e) => setAmount(e.target.value)}
               />
               <div className="flex flex-wrap gap-2">
-                <Button variant="secondary" disabled={action.busy} onClick={() => move("deposit")}>
-                  Deposit
-                </Button>
-                <Button variant="outline" disabled={action.busy} onClick={() => move("withdraw")}>
-                  Withdraw
-                </Button>
+                <ConfirmButton
+                  variant="secondary"
+                  busy={action.busy}
+                  disabled={!(Number(amount) > 0)}
+                  label="Deposit"
+                  confirmLabel={`Yes, deposit ${amount || "0"} HBAR`}
+                  question={`Deposit ${amount} HBAR? Your owner account sends it to the vault ${vault.vaultId}.`}
+                  onConfirm={() => move("deposit")}
+                />
+                <ConfirmButton
+                  variant="outline"
+                  busy={action.busy}
+                  disabled={!(Number(amount) > 0)}
+                  label="Withdraw"
+                  confirmLabel={`Yes, withdraw ${amount || "0"} HBAR`}
+                  question={`Withdraw ${amount} HBAR? Your owner key calls withdraw() on the vault; the HBAR goes to the owner account.`}
+                  onConfirm={() => move("withdraw")}
+                />
               </div>
-              {action.busy && <p className="text-muted-foreground text-sm">Waiting for Hedera…</p>}
               <ErrorNote>{action.error}</ErrorNote>
               <OkNote>{action.note}</OkNote>
               <p className="text-muted-foreground text-xs">

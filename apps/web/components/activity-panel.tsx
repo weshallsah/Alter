@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { ErrorNote, ExtLink, SectionTitle, VerdictBadge } from "@/components/bits";
+import { ConfirmButton } from "@/components/confirm-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -22,7 +23,9 @@ function Controls({ status }: { status: Poll<Status> }) {
   return (
     <div className="space-y-3">
       <SectionTitle>Controls</SectionTitle>
-      {wallet ? (
+      {status.data === null && !status.error ? (
+        <p className="text-muted-foreground text-sm">Loading…</p>
+      ) : wallet ? (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border px-3 py-3">
             <div className="min-w-0">
@@ -33,13 +36,18 @@ function Controls({ status }: { status: Poll<Status> }) {
                   : "Pause stops every agent trade at the contract."}
               </p>
             </div>
-            <Button
+            <ConfirmButton
               variant={wallet.paused ? "default" : "destructive"}
-              disabled={action.busy}
-              onClick={() => setPaused(!wallet.paused)}
-            >
-              {action.busy ? "Waiting for Hedera…" : wallet.paused ? "Resume" : "Pause"}
-            </Button>
+              busy={action.busy}
+              label={wallet.paused ? "Resume" : "Pause"}
+              confirmLabel={wallet.paused ? "Yes, resume the agent" : "Yes, pause the agent"}
+              question={
+                wallet.paused
+                  ? "Resume? This sends setPaused(false) to the vault from your owner account; the agent can trade again inside your limits."
+                  : "Pause? This sends setPaused(true) to the vault from your owner account; the contract then rejects every agent trade."
+              }
+              onConfirm={() => setPaused(!wallet.paused)}
+            />
           </div>
           <ErrorNote>{action.error}</ErrorNote>
         </>
@@ -50,7 +58,8 @@ function Controls({ status }: { status: Poll<Status> }) {
   );
 }
 
-function Approvals({ approvals, onAnswered }: { approvals: Poll<{ approvals: ApprovalRow[] }>; onAnswered: () => void }) {
+/** Asks waiting for the owner. Shown at the top of the dashboard while one is pending; otherwise in Activity. */
+export function Approvals({ approvals, onAnswered }: { approvals: Poll<{ approvals: ApprovalRow[] }>; onAnswered: () => void }) {
   const action = useAction();
   const list = approvals.data?.approvals ?? [];
 
@@ -76,7 +85,8 @@ function Approvals({ approvals, onAnswered }: { approvals: Poll<{ approvals: App
         {waiting && <Badge className="bg-ask border-transparent text-white">{list.length} to sign</Badge>}
       </div>
       <ErrorNote>{approvals.error ?? action.error}</ErrorNote>
-      {!waiting && <p className="text-sm">Nothing is waiting for your approval.</p>}
+      {approvals.data === null && !approvals.error && <p className="text-muted-foreground text-sm">Loading…</p>}
+      {approvals.data !== null && !waiting && <p className="text-sm">Nothing is waiting for your approval.</p>}
       <ul className="space-y-3 empty:hidden">
         {list.map((a) => (
           <li key={a.id} className="bg-background space-y-2 rounded-md border px-3 py-3">
@@ -99,12 +109,21 @@ function Approvals({ approvals, onAnswered }: { approvals: Poll<{ approvals: App
               )}
             </p>
             <div className="flex flex-wrap gap-2">
-              <Button disabled={action.busy} onClick={() => answer(a, true)}>
-                {action.busy ? "Waiting for Hedera…" : "Approve and sign"}
-              </Button>
-              <Button variant="outline" disabled={action.busy} onClick={() => answer(a, false)}>
-                Reject
-              </Button>
+              <ConfirmButton
+                busy={action.busy}
+                label="Approve and sign"
+                confirmLabel={`Yes, buy with ${fmt(a.intent.amountIn)} HBAR`}
+                question={`Approve? Your owner key signs ${a.scheduleId ? `scheduled transaction ${a.scheduleId}` : "an ownerSwap() call"}: the vault buys ${a.intent.tokenOutSymbol ?? a.intent.tokenOut} with ${fmt(a.intent.amountIn)} HBAR, above your per-trade limit.`}
+                onConfirm={() => answer(a, true)}
+              />
+              <ConfirmButton
+                variant="outline"
+                busy={action.busy}
+                label="Reject"
+                confirmLabel="Yes, reject"
+                question={`Reject? Nothing is bought.${a.scheduleId ? ` The agent then deletes scheduled transaction ${a.scheduleId} on Hedera so it can never be signed.` : ""}`}
+                onConfirm={() => answer(a, false)}
+              />
             </div>
           </li>
         ))}
@@ -244,13 +263,22 @@ export function ActivityPanel({
         <CardDescription>What the agent asks you, and what it decided and why. Every decision is also written to Hedera.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
-        <Approvals
-          approvals={approvals}
-          onAnswered={() => {
-            decisions.refresh();
-            status.refresh();
-          }}
-        />
+        {(approvals.data?.approvals.length ?? 0) > 0 ? (
+          <p className="text-sm">
+            <a href="#approvals" className="text-ask font-medium underline">
+              {approvals.data!.approvals.length} waiting for your approval
+            </a>{" "}
+            at the top of the page.
+          </p>
+        ) : (
+          <Approvals
+            approvals={approvals}
+            onAnswered={() => {
+              decisions.refresh();
+              status.refresh();
+            }}
+          />
+        )}
         <hr />
         <Controls status={status} />
         <hr />

@@ -22,7 +22,7 @@ Tick an item when its commit lands. One commit each, tests after each.
 - [x] 4. Suggestions and feedback: restore `feedback.ts` from dc38ad3 and the proposals routes, with an accept and decline UI. A suggestion is only a proposal; accepting it goes through the same confirm step as any card.
 - [x] 5. Notifications: a toast and a badge in the dashboard for a new approval request, a new suggestion, and a refusal. Browser notifications only if the owner turns them on.
 - [x] 6. Chat with the agent: the owner asks about trades, cards, policy and metrics. Answers are built from the decisions table, cards, Charter and metrics passed as context, and cite the decision or card they come from. With no record, it says so. Creating a card from chat still goes through compile and confirm. Chat cannot change policy.
-- [ ] 7. UI and UX pass, without a redesign from scratch:
+- [x] 7. UI and UX pass, without a redesign from scratch:
   - A top summary: vault balance, cap used today, agent status, pending approvals.
   - Pending approvals are the most prominent thing on the page when one exists.
   - Clear loading, empty and error states on every panel.
