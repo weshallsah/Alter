@@ -1,13 +1,20 @@
 import type { Db } from "@alter/db";
 import type { Habit, Network, PricePoint, Trade } from "@alter/core";
-import type { OwnerOps } from "./owner.js";
+import type { FastifyRequest } from "fastify";
+import type { ChainOps } from "./chain.js";
 
 export interface AppDeps {
   /** Resolves true when the database answers. Must not throw. */
   checkDb: () => Promise<boolean>;
   db?: Db;
-  /** Owner-signed wallet actions (demo-only shortcut). Null when OWNER_KEY or the wallet address is not set. */
-  owner?: OwnerOps | null;
+  /** HMAC key for the session cookie, 32+ characters. Sign-in answers 503 without it. */
+  sessionSecret?: string;
+  /** Adds `Secure` to the session cookie. Defaults to NODE_ENV === "production". */
+  secureCookies?: boolean;
+  /** Chain reads and the vault deploy. Each missing entry falls back to the live @alter/chain call. */
+  chain?: Partial<ChainOps>;
+  /** Pause between chain re-reads while the mirror node catches up. Tests pass a no-op. */
+  sleep?: (ms: number) => Promise<void>;
   /** Read an account's swap history and the price series of the tokens it traded. */
   history?: (accountId: string, network: Network) => Promise<HistoryResult>;
   /** Display symbol of a token. Defaults to a mirror-node lookup. */
@@ -30,7 +37,7 @@ export interface HistoryResult {
   seededTxIds?: string[];
 }
 
-/** An error with an HTTP status and a message that is safe to show the owner. */
+/** An error with an HTTP status and a message that is safe to show the user. */
 export class HttpError extends Error {
   constructor(
     public statusCode: number,
@@ -45,9 +52,9 @@ export function requireDb(deps: AppDeps): Db {
   return deps.db;
 }
 
-export function requireOwner(deps: AppDeps): OwnerOps {
-  if (!deps.owner) {
-    throw new HttpError(503, "Owner actions need OWNER_ACCOUNT_ID, OWNER_KEY and SMART_WALLET_ADDRESS in .env.");
-  }
-  return deps.owner;
+/** The signed-in account, or 401. */
+export function requireAccount(deps: AppDeps, req: FastifyRequest): string {
+  requireDb(deps);
+  if (!req.account) throw new HttpError(401, "Sign in with your wallet first.");
+  return req.account;
 }

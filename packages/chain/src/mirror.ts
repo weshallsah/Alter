@@ -70,6 +70,8 @@ export async function readContract(
 export interface AccountInfo {
   account: string;
   evm_address: Address;
+  /** Null for contracts and keyless accounts; `_type` is ED25519, ECDSA_SECP256K1 or ProtobufEncoded (key lists). */
+  key?: { _type: string; key: string } | null;
   balance: { balance: number; tokens?: { token_id: string; balance: number }[] };
 }
 
