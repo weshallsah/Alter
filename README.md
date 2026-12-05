@@ -22,6 +22,8 @@ A second way to make a card: describe the rule in plain text in the Teach panel.
 
 **Suggestions.** When you reject a card's asks twice and its size is above your per-trade limit, the agent suggests lowering the size to the limit (a fixed rule in `packages/core/src/feedback.ts`, not a model). A suggestion is only a proposal: the Suggestions panel shows the card before and after, and the card changes only when you accept and confirm the changed card. Declining changes nothing. An accepted change is written to HCS as a `card_update` diff.
 
+**Ask the agent (chat).** Ask about trades, cards, your limits and metrics. The API passes the recent decisions, the cards, the current Charter and the metrics to the model as data, and checks the answer in code (`apps/api/src/chat.ts`): a citation counts only if it names a record that was sent, an answer with none becomes "There is no record of that", and a request to change limits, a card or the Charter gets a fixed reply saying chat cannot do that. Asking for a card puts your words in Teach, where you build and confirm it as usual. The chat route has no write path.
+
 **Notifications.** The dashboard shows a toast and a count on the Notifications button for a new approval request, a new suggestion and a refusal. Browser notifications are off until you turn them on in that list; the browser asks for permission only then.
 
 Every decision, including every refusal, is written to a Hedera Consensus Service (HCS) topic together with the hash of the evidence the card was built from.

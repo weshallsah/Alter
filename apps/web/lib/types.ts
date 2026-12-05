@@ -334,3 +334,11 @@ export interface Proposal {
   proposedSentence: string;
   createdAt: string;
 }
+
+/** POST /chat: an answer built only from cited records, or "no record". */
+export interface ChatAnswer {
+  answer: string;
+  citations: { ref: string; label: string }[];
+  /** The owner's words, when they asked for a card: built and confirmed in Teach, never here. */
+  cardRequest: string | null;
+}

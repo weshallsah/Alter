@@ -1,5 +1,6 @@
 import type { Db } from "@alter/db";
 import type { Habit, Network, PricePoint, Trade } from "@alter/core";
+import type { ChatReply } from "./chat.js";
 import type { Extraction } from "./compile.js";
 import type { OwnerOps } from "./owner.js";
 
@@ -17,6 +18,8 @@ export interface AppDeps {
   word?: (habit: Habit, tokenSymbol: string, sentence: string) => Promise<string>;
   /** Ask the LLM to read the owner's card text into CardInput fields. Absent when no LLM key is set. */
   extract?: (ownerText: string) => Promise<Extraction>;
+  /** Ask the LLM a read-only question over records (chat). Absent when no LLM key is set. The answer is checked by code. */
+  ask?: (prompt: string) => Promise<ChatReply>;
   logger?: boolean;
 }
 

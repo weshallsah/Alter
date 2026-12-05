@@ -2,6 +2,7 @@ import { getHistory, loadRootEnv as loadChainEnv, networkConfigError } from "@al
 import { createDb, loadRootEnv, requireDatabaseUrl } from "@alter/db";
 import { buildApp } from "./app.js";
 import { ExtractionSchema, compilePrompt } from "./compile.js";
+import { ChatReplySchema } from "./chat.js";
 import { completeJson } from "./llm/index.js";
 import { WordingSchema, wordingPrompt } from "./wording.js";
 import { createOwnerOps } from "./owner.js";
@@ -29,6 +30,7 @@ const app = buildApp({
     ? async (habit, symbol, sentence) => (await completeJson(WordingSchema, wordingPrompt(habit, symbol, sentence))).sentence
     : undefined,
   extract: process.env.LLM_API_KEY ? (text) => completeJson(ExtractionSchema, compilePrompt(text)) : undefined,
+  ask: process.env.LLM_API_KEY ? (prompt) => completeJson(ChatReplySchema, prompt) : undefined,
   logger: true,
 });
 

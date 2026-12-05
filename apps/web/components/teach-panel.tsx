@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ErrorNote, OkNote, Row } from "@/components/bits";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -35,7 +35,16 @@ function CardFields({ card, symbol }: { card: CardDraft; symbol: string }) {
  * assumption, then confirms. Text never reaches the agent: only the confirmed card does,
  * and it runs through the same checks as a card armed from a habit.
  */
-export function TeachPanel({ status, onSaved }: { status: Poll<Status>; onSaved?: () => void }) {
+export function TeachPanel({
+  status,
+  onSaved,
+  prefill,
+}: {
+  status: Poll<Status>;
+  onSaved?: () => void;
+  /** Text handed over from chat. It only fills the box: the owner still builds and confirms the card. */
+  prefill?: { text: string; n: number } | null;
+}) {
   const llmConfigured = status.data?.llmConfigured ?? true;
   const [text, setText] = useState("");
   const [result, setResult] = useState<CompileResult | null>(null);
@@ -43,6 +52,13 @@ export function TeachPanel({ status, onSaved }: { status: Poll<Status>; onSaved?
   const action = useAction();
   const config = useConfig();
   const token = exampleToken(config.data);
+
+  useEffect(() => {
+    if (!prefill) return;
+    setText(prefill.text);
+    setResult(null);
+    setConfirmed(false);
+  }, [prefill]);
 
   const compile = () =>
     action.run(async () => {
