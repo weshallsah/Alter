@@ -1,0 +1,85 @@
+import { describe, expect, it } from "vitest";
+import type { FoundHabit } from "../../lib/types";
+import recorded from "./fixtures/sauce-0.0.11722872.json";
+import { buildChart, countsAt, editedDraft, formOf, isEdited, parseHabitForm, priceAt, replayPeriod, runReplay, sameReplay, type PricePoint } from "./model";
+
+const found = recorded.habit as unknown as FoundHabit;
+const prices = recorded.prices as PricePoint[];
+
+describe("replay re-run in the browser", () => {
+  it("equals the api's replay for the unedited card, count for count and fire for fire", () => {
+    const mine = runReplay(found, prices, null);
+    expect(mine).not.toBeNull();
+    expect(sameReplay(mine, found.replay)).toBe(true);
+    expect({ fired: mine!.fired, coincided: mine!.coincided, extra: mine!.extra, missed: mine!.missed }).toEqual({ fired: 16, coincided: 16, extra: 0, missed: 4 });
+  });
+
+  it("uses the api's period: one window before the first buy to two minutes after the last", () => {
+    expect(replayPeriod(found)).toEqual({ from: "2026-12-04T21:33:54.433Z", to: "2026-12-04T22:04:57.697Z" });
+  });
+
+  it("re-runs with edited numbers; a shallower trigger and no wait fires more often", () => {
+    const edit = { priceChangePct: -0.25, sizeAmount: 1, minMinutesSinceLastTrade: 0 };
+    const edited = runReplay(found, prices, edit)!;
+    expect(edited.fired).toBeGreaterThan(found.replay!.fired);
+    expect(edited.coincided + edited.missed).toBe(edited.realTrades);
+    expect(sameReplay(edited, found.replay)).toBe(false);
+  });
+
+  it("has no replay without at least two prices", () => {
+    expect(runReplay(found, prices.slice(0, 1), null)).toBeNull();
+  });
+});
+
+describe("chart", () => {
+  const replay = found.replay!;
+  const chart = buildChart(prices, replayPeriod(found)!, found.buys, replay, 600, 168)!;
+
+  it("places every buy and every fire, in time order", () => {
+    expect(chart.marks.filter((m) => m.kind === "buy")).toHaveLength(replay.realTrades);
+    expect(chart.marks.filter((m) => m.kind === "fire")).toHaveLength(replay.fired);
+    const ts = chart.marks.map((m) => m.t);
+    expect([...ts].sort((a, b) => a - b)).toEqual(ts);
+    expect(chart.path.startsWith("M0 ")).toBe(true);
+  });
+
+  it("counts up as it draws and ends on the replay's counts", () => {
+    expect(countsAt(chart.marks, 0)).toEqual({ matched: 0, extra: 0, missed: 0 });
+    const half = countsAt(chart.marks, 0.5);
+    expect(half.matched).toBeGreaterThan(0);
+    expect(half.matched).toBeLessThan(replay.coincided);
+    expect(countsAt(chart.marks, 1)).toEqual({ matched: replay.coincided, extra: replay.extra, missed: replay.missed });
+  });
+
+  it("reads the step price at a moment", () => {
+    const sorted = [...prices].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+    expect(priceAt(sorted, Date.parse(sorted[3]!.at))).toBe(sorted[3]!.price);
+    expect(priceAt(sorted, Date.parse(sorted[3]!.at) + 1)).toBe(sorted[3]!.price);
+    expect(priceAt(sorted, 0)).toBe(sorted[0]!.price);
+  });
+});
+
+describe("edit form", () => {
+  it("starts from the draft and round-trips without an edit", () => {
+    const form = formOf(found.draft);
+    expect(form).toEqual({ trigger: "0.4", size: "1", wait: "1" });
+    const parsed = parseHabitForm(form);
+    expect(parsed.ok && isEdited(found.draft, parsed.edit)).toBe(false);
+  });
+
+  it("names the first problem in plain words", () => {
+    expect(parseHabitForm({ trigger: "", size: "1", wait: "1" })).toEqual({ ok: false, error: "The dip must be a percent above 0, like 0.5." });
+    expect(parseHabitForm({ trigger: "60", size: "1", wait: "1" })).toMatchObject({ ok: false });
+    expect(parseHabitForm({ trigger: "0.5", size: "0", wait: "1" })).toEqual({ ok: false, error: "The size must be an amount of HBAR above 0." });
+    expect(parseHabitForm({ trigger: "0.5", size: "1", wait: "1.5" })).toEqual({ ok: false, error: "The wait must be whole minutes, 0 or more." });
+  });
+
+  it("applies an edit on top of the draft, keeping the window and exposure", () => {
+    const parsed = parseHabitForm({ trigger: "0.8", size: "2", wait: "3" });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const d = editedDraft(found.draft, parsed.edit);
+    expect(d.conditions).toEqual({ ...found.draft.conditions, priceChangePct: -0.8, minMinutesSinceLastTrade: 3 });
+    expect(d.action).toEqual({ ...found.draft.action, sizeAmount: 2 });
+  });
+});
