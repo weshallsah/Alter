@@ -269,19 +269,9 @@ const sse = (events) => events.map(([event, data]) => `event: ${event}\ndata: ${
 const words = (text) => text.split(/(?<= )/).map((delta) => ["text", { delta }]);
 
 export const CHAT_COMMAND = sse([
-  ["tool", { name: "step", payload: { tool: "prepare_command", label: "Preparing the change" } }],
-  [
-    "tool",
-    {
-      name: "command",
-      payload: {
-        kind: "deposit",
-        summary: "Deposit 1 HBAR into your vault",
-        calls: [{ contractId: VAULT, fn: "deposit", args: [], gas: 100000, payableHbar: "1", label: "Deposit 1 HBAR into your vault" }],
-      },
-    },
-  ],
-  ...words("Here is the deposit. Review it and your wallet signs; I never move funds myself."),
+  ["tool", { name: "step", payload: { tool: "show_funds", label: "Reading your vault" } }],
+  ["tool", { name: "block", payload: { kind: "funds", direction: "deposit", amountHbar: 1 } }],
+  ...words("Here is the deposit. Your wallet signs it; I never move funds myself."),
   ["done", { stopReason: "end_turn" }],
 ]);
 export const CHAT_ASK = sse([
@@ -291,8 +281,30 @@ export const CHAT_ASK = sse([
     {
       name: "answer_sources",
       payload: [
-        { ref: "decision:41", kind: "decision", id: "41", url: "https://hashscan.io/testnet/topic/0.0.5", label: "Refused · 4 Dec 14:02" },
-        { ref: "charter:v3", kind: "charter", id: "3", url: "/charter", label: "Charter v3" },
+        {
+          ref: "decision:41",
+          kind: "decision",
+          id: "41",
+          label: "Refused · 4 Dec 14:02",
+          facts: [
+            { label: "When", value: "4 Dec, 14:02 UTC" },
+            { label: "Decision", value: "Refused" },
+            { label: "Amount", value: "1 HBAR of SAUCE" },
+            { label: "Stopped by", value: "1 HBAR is over the 0.5 HBAR limit" },
+          ],
+          txId: "0.0.7425312@1764950400.000000041",
+        },
+        {
+          ref: "charter:v3",
+          kind: "charter",
+          id: "3",
+          label: "Charter v3",
+          facts: [
+            { label: "Per trade", value: "0.5 HBAR" },
+            { label: "Per day", value: "5 HBAR" },
+          ],
+          txId: null,
+        },
       ],
     },
   ],
@@ -301,25 +313,50 @@ export const CHAT_ASK = sse([
   ),
   ["done", { stopReason: "end_turn" }],
 ]);
-export const CHAT_TEACH = sse([
-  ["tool", { name: "step", payload: { tool: "compile_card", label: "Writing the card" } }],
+const say = (tool, label, blocks, text) =>
+  sse([["tool", { name: "step", payload: { tool, label } }], ...blocks.map((b) => ["tool", { name: "block", payload: b }]), ...words(text), ["done", { stopReason: "end_turn" }]]);
+
+export const CHAT_TEACH = say(
+  "show_make_card",
+  "Writing the card",
   [
-    "tool",
     {
-      name: "card_preview",
-      payload: {
-        status: "ok",
+      kind: "make_card",
+      prefill: {
         card: {
           sourceText: "Buy SAUCE when it drops 8% in a day, 2 HBAR, at most twice a week",
-          conditions: { priceChangePct: -8, windowMin: 1440, minMinutesSinceLastTrade: 5040, maxExposurePct: 100 },
+          conditions: { priceChangePct: -8, windowMin: 1440, minMinutesSinceLastTrade: 5040, maxExposurePct: 50 },
           action: { tokenOut: SAUCE, sizeAmount: 2 },
         },
         sentence: "When SAUCE falls 8% or more within 1 day, buy SAUCE with 2 HBAR, at most once every 3.5 days.",
         tokenSymbol: "SAUCE",
-        assumptions: ["You gave no exposure limit, so the card does not stop at any share of the wallet."],
+        assumptions: ["You gave no exposure limit, so the card stops once the token is 50% of the wallet."],
       },
+      questions: [],
     },
   ],
-  ...words("Here is your card. It buys 2 HBAR of SAUCE after an 8% drop in a day, at most twice a week."),
+  "Here is your card from your words. Arm it when the numbers look right.",
+);
+export const CHAT_MAKE_CARD = say("show_make_card", "Writing the card", [{ kind: "make_card", prefill: null, questions: [] }], "Here is a card to start from. Change any number, then arm it.");
+export const CHAT_HELP = sse([
+  ...words("I trade for you from your vault, inside your limits.\nPick one to start, or tell me a rule."),
+  ["tool", { name: "block", payload: { kind: "suggestions", items: ["Find my habits", "Make a card", "Deposit", "Show my vault"] } }],
   ["done", { stopReason: "end_turn" }],
 ]);
+export const CHAT_SETUP = say(
+  "show_funds",
+  "Reading your vault",
+  [{ kind: "vault_setup", reason: "deposit", amountHbar: 1, perTradeHbar: null, dailyCapHbar: null }],
+  "You have no vault yet, so this sets it up first and then deposits 1 HBAR.",
+);
+export const CHAT_HABITS = (account = ACC) =>
+  say(
+    "show_habits",
+    "Reading the trades",
+    [{ kind: "habits", account, network: "testnet", own: account === ACC, tradeCount: 20, habits: habits(account).habits.map((h) => ({ ...h, buys: [], replay: h.replay ? { ...h.replay, fires: [] } : null })) }],
+    account === ACC ? "I found one habit in your trades." : `I found one habit in ${account}'s trades. Arming it makes a card for your vault.`,
+  );
+export const CHAT_VAULT = say("show_vault", "Reading your vault", [{ kind: "vault" }], "Here is your vault.");
+export const CHAT_CHARTER = say("show_charter", "Reading your Charter", [{ kind: "charter" }], "Here are your limits. Tap a pencil to change one.");
+export const CHAT_APPROVALS = say("show_approvals", "Reading what waits for you", [{ kind: "approvals" }], "One trade waits for your signature.");
+export const CHAT_WITHDRAW = say("show_funds", "Reading your vault", [{ kind: "funds", direction: "withdraw", amountHbar: null }], "Type how much below and your wallet signs it.");
