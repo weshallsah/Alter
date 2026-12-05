@@ -13,7 +13,7 @@ export const PLACES: PlaceDef[] = [
   { href: "/wallet", label: "Wallet", part: "wallet", alt: "Wallet" },
   { href: "/habits", label: "Habits", part: "book", alt: "Rule book with a padlock" },
   { href: "/approvals", label: "Approvals", part: "envelope", alt: "Sealed envelope with a clock" },
-  { href: "/log", label: "Log", part: "tablet", alt: "Stone tablet with tally marks" },
+  { href: "/activity", label: "Activity", part: "seismograph", alt: "Seismograph drawing a trace" },
   { href: "/charter", label: "Charter", part: "pool", alt: "Swap pool basin" },
 ];
 

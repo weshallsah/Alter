@@ -1,17 +1,6 @@
-import type { Metadata } from "next";
-import { Place, PlaceState } from "@/components/place";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "Log · Alter" };
-
+// The Log lives on as a panel in Activity.
 export default function LogPage() {
-  return (
-    <Place title="Log" lede="Every decision the agent makes, written to the Hedera Consensus Service.">
-      <PlaceState
-        art="tablet"
-        artWidth={260}
-        title="No decisions yet."
-        hint="Allowed, asked and refused calls appear here, newest first, each with a link to its message."
-      />
-    </Place>
-  );
+  redirect("/activity");
 }
