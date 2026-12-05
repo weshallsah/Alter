@@ -1,31 +1,31 @@
 "use client";
 
-import { ArrowRight, Coin, Plus, ShieldCheck } from "@phosphor-icons/react";
+import { ArrowRight, ShieldCheck } from "@phosphor-icons/react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { useLive, useNow } from "@/components/activity/use-live";
-import { shownVerdict, type ActivityResponse } from "@/components/activity/types";
+import type { ActivityResponse } from "@/components/activity/types";
 import { Avatar } from "@/components/avatar";
 import { ConnectTray } from "@/components/connect-tray";
-import { useCardToggle } from "@/components/habits/your-cards";
-import { Switch } from "@/components/switch";
+import { RollingNumber } from "@/components/rolling-number";
 import { Loading, Skeleton } from "@/components/ui/skeleton";
 import { useAdvanced } from "@/lib/advanced";
 import { timeAgo, usePoll } from "@/lib/client";
 import { cx } from "@/lib/cx";
 import { useTokenPrices, type TokenPrice } from "@/lib/prices";
 import type { CardRow, DecisionRow, VaultView } from "@/lib/types";
-import { formatUsd, usdOf } from "@/lib/money";
+import { usdOf } from "@/lib/money";
 import { useUsdRate } from "@/lib/usd";
 import { hbarBig, hbarText } from "@/lib/vault-calls";
 import { useVaultState } from "@/lib/vault-state";
 import { useWallet } from "@/lib/wallet";
 import { AreaChart, MiniBars, StackedBars, Stripes } from "./charts";
 import { Chip, Money, Tile, TileHead } from "./tile";
+import { DecisionTradeRow, RowSkeleton, TokenMark } from "./rows";
 import { DepositTray, RestoreAgentTray, RevokeTray, WithdrawTray } from "./vault-trays";
+import { CardsTile } from "./your-cards";
 
 const SAMPLE_ACCOUNT = "0.0.11722872";
-const LOGOS: Record<string, string> = { SAUCE: "/tokens/sauce.png", WBTC: "/tokens/wbtc.png", HBAR: "/tokens/hbar.png" };
 const HOUR = 3_600_000;
 
 export function Dashboard() {
@@ -106,26 +106,6 @@ function Body({ view, pending }: { view: VaultView; pending: number }) {
 
 const priceOf = (p: TokenPrice | undefined): number | null | undefined => (p === undefined ? undefined : p.priceHbar);
 
-function TokenMark({ symbol, size = 40, agent }: { symbol: string; size?: number; agent?: boolean }) {
-  const src = LOGOS[symbol.toUpperCase()];
-  return (
-    <span className="relative flex-none" style={{ width: size, height: size }}>
-      {src ? (
-        <img src={src} alt="" width={size} height={size} className="size-full rounded-full object-cover" />
-      ) : (
-        <span className="flex size-full items-center justify-center rounded-full bg-[#0a0a0a] text-white">
-          <Coin size={Math.round(size * 0.5)} />
-        </span>
-      )}
-      {agent ? (
-        <span className="absolute -right-1 -bottom-1 rounded-full ring-2 ring-tile">
-          <Avatar agent size={16} />
-        </span>
-      ) : null}
-    </span>
-  );
-}
-
 /* ---------- Vault value ---------- */
 
 function ValueTile({
@@ -149,19 +129,14 @@ function ValueTile({
   const loading = held.some((h) => h.price === undefined);
   const unpriced = held.filter((h) => h.price === null);
   const series = valueSeries(view, held, activity);
-  const first = series?.values[0];
-  const last = series?.values[series.values.length - 1];
-  const change = series && first && last !== undefined && first > 0 ? ((last - first) / first) * 100 : null;
   const scale = rate ?? 1;
+  // Spec C4: no profit or loss anywhere, so the chip counts what the vault holds instead.
+  const tokens = 1 + held.length;
 
   return (
     <Tile index={index} label="Vault value" className={className}>
       <TileHead title="Vault value">
-        {change !== null && Math.abs(change) >= 0.01 ? (
-          <Chip label={`${change > 0 ? "Up" : "Down"} ${Math.abs(change).toFixed(1)}% in 24 hours at today's holdings`}>
-            {change > 0 ? "+" : "−"} {Math.abs(change).toFixed(1)}%
-          </Chip>
-        ) : null}
+        <Chip>{tokens === 1 ? "1 token" : `${tokens} tokens`}</Chip>
       </TileHead>
       <Money
         className="mt-5"
@@ -380,7 +355,9 @@ function VaultCardTile({
         </div>
         <div className="flex items-end justify-between">
           <div>
-            <p className="money text-[40px] leading-[44px]">{(known && usdOf(totalHbar, rate)) || "$–"}</p>
+            <p className="money text-[40px] leading-[44px]">
+              <RollingNumber value={(known && usdOf(totalHbar, rate)) || "$–"} />
+            </p>
             <p className="text-[13px] leading-[18px] tabular-nums opacity-70">
               {known ? `${hbarBig(totalHbar)} HBAR${unpriced.length ? `, without ${unpriced.join(", ")}` : ""}` : `${unpriced.join(", ")} price unavailable`}
             </p>
@@ -416,14 +393,6 @@ function VaultCard({ children, className }: { children: ReactNode; className?: s
 
 /* ---------- Recent trades ---------- */
 
-function tradeTitle(d: DecisionRow): string {
-  const sym = d.intent.tokenOutSymbol ?? d.intent.tokenOut;
-  if (d.event === "approved") return `Bought ${sym}`;
-  if (d.event === "rejected") return "You declined";
-  const v = shownVerdict(d).verdict;
-  return v === "allow" ? `Bought ${sym}` : v === "ask" ? "Asked you" : v === "pending" ? "Confirming" : "Refused";
-}
-
 function TradesTile({ index, decisions, error, rate, className }: { index: number; decisions: DecisionRow[] | null; error: string | null; rate: number | null; className?: string }) {
   const rows = decisions?.slice(0, 6) ?? null;
   return (
@@ -447,55 +416,14 @@ function TradesTile({ index, decisions, error, rate, className }: { index: numbe
         <p className="mt-6 text-[15px] leading-[1.4] text-sub">No trades yet. When a card fires, what Alter did shows up here.</p>
       ) : (
         <ul className="mt-6 flex flex-col gap-5">
-          {rows.map((d) => {
-            const done = d.event === "approved" || (d.event === "evaluated" && shownVerdict(d).verdict === "allow");
-            const href = d.txUrl ?? d.hcsMessageUrl ?? d.hcsUrl;
-            const inner = (
-              <>
-                <TokenMark symbol={d.intent.tokenOutSymbol ?? ""} agent />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[16px] leading-5 font-medium text-ink">{tradeTitle(d)}</p>
-                  <p className="text-[13px] leading-[18px] text-sub">{when(d.createdAt)}</p>
-                </div>
-                <div className="text-right">
-                  <p className={cx("text-[16px] leading-5 font-medium tabular-nums", done ? "text-ink" : "text-sub")}>
-                    {rate === null ? "$–" : `${done ? "-" : ""}${formatUsd(d.intent.amountIn * rate)}`}
-                  </p>
-                  <p className="text-[13px] leading-[18px] text-sub tabular-nums">{hbarText(d.intent.amountIn)} HBAR</p>
-                </div>
-              </>
-            );
-            return (
-              <li key={d.id}>
-                {href ? (
-                  <a href={href} target="_blank" rel="noreferrer" className="-m-1 flex items-center gap-3 rounded-[16px] p-1 transition-colors hover:bg-tile-hi">
-                    {inner}
-                  </a>
-                ) : (
-                  <div className="flex items-center gap-3">{inner}</div>
-                )}
-              </li>
-            );
-          })}
+          {rows.map((d) => (
+            <li key={d.id}>
+              <DecisionTradeRow d={d} rate={rate} />
+            </li>
+          ))}
         </ul>
       )}
     </Tile>
-  );
-}
-
-const when = (iso: string) =>
-  new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).replace(",", " ·");
-
-function RowSkeleton() {
-  return (
-    <div className="flex items-center gap-3">
-      <Skeleton width={40} height={40} radius="50%" />
-      <div className="flex flex-1 flex-col gap-1.5">
-        <Skeleton width="50%" height={12} radius={4} />
-        <Skeleton width="30%" height={10} radius={4} />
-      </div>
-      <Skeleton width={56} height={12} radius={4} />
-    </div>
   );
 }
 
@@ -554,51 +482,6 @@ function hourlyDecisions(activity: ActivityResponse) {
 }
 
 /* ---------- Your cards ---------- */
-
-function CardsTile({ index, cards, error, refresh, className }: { index: number; cards: CardRow[] | null; error: string | null; refresh: () => void; className?: string }) {
-  const toggle = useCardToggle(refresh);
-  const shown = cards?.filter((c) => c.status === "armed" || c.status === "paused") ?? null;
-  return (
-    <Tile index={index} label="Your cards" className={className}>
-      <TileHead title="Your cards">
-        <Link href="/habits" aria-label="Add a card from a habit" className="flex size-12 items-center justify-center rounded-full bg-primary text-on-primary transition-colors hover:bg-primary-hi">
-          <Plus size={20} weight="bold" />
-        </Link>
-      </TileHead>
-      {shown === null ? (
-        error ? (
-          <p className="mt-4 text-[15px] text-sub">{error}</p>
-        ) : (
-          <Loading label="Loading cards" className="mt-4 flex flex-col gap-4">
-            <RowSkeleton />
-            <RowSkeleton />
-          </Loading>
-        )
-      ) : shown.length === 0 ? (
-        <p className="mt-4 text-[15px] leading-[1.4] text-sub">No cards armed. Find a habit and arm it to start.</p>
-      ) : (
-        <ul className="mt-4 flex flex-col gap-4">
-          {shown.map((c) => {
-            const on = toggle.isOn(c);
-            return (
-              <li key={c.id} className="flex items-center gap-3">
-                <TokenMark symbol={c.tokenSymbol} />
-                <div className="min-w-0 flex-1">
-                  <p className="line-clamp-2 text-[15px] leading-5 text-ink">{c.sentence}</p>
-                  <p className="text-[13px] leading-[18px] text-sub">{on ? "On" : "Paused"}</p>
-                </div>
-                <Switch checked={on} onChange={(next) => void toggle.set(c, next)} disabled={toggle.isBusy(c)} label={`${c.sentence} ${on ? "is on" : "is paused"}`} />
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      <p aria-live="polite" className="min-h-[18px] pt-2 text-[13px] leading-[18px] text-refuse">
-        {toggle.error ?? ""}
-      </p>
-    </Tile>
-  );
-}
 
 /* ---------- Keys ---------- */
 

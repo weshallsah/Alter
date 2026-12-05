@@ -76,6 +76,8 @@ export function WithdrawTray({ view }: { view: VaultView }) {
   const amount = useRef("");
   // State as well as the ref: the done text must re-render the tray with the amount.
   const [shown, setShown] = useState("");
+  // Taking out everything leaves the agent nothing to trade with: confirm it like a danger.
+  const [all, setAll] = useState(false);
   const empty = view.balanceHbar <= 0;
 
   return (
@@ -128,12 +130,18 @@ export function WithdrawTray({ view }: { view: VaultView }) {
             }
             amount.current = p.hbar;
             setShown(p.hbar);
+            setAll(p.value >= view.balanceHbar);
             return null;
           },
         }}
         formError={error}
-        reviewTitle="Review withdrawal"
-        reviewNote="The amount is in tinybar: 1 HBAR is 100,000,000."
+        danger={all}
+        reviewTitle={all ? "Withdraw everything" : "Review withdrawal"}
+        reviewNote={
+          all
+            ? "This empties your vault, so Alter can't trade until you deposit again. The amount is in tinybar: 1 HBAR is 100,000,000."
+            : "The amount is in tinybar: 1 HBAR is 100,000,000."
+        }
         plan={async () => [withdrawCall(view.vaultId, amount.current)]}
         commit={async () => {
           await afterSign();
