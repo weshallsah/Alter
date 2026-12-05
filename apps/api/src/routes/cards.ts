@@ -6,7 +6,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import { cardMetrics, emptyMetrics, evidenceFromHabit } from "../card-metrics.js";
 import { chainOf } from "../chain.js";
-import { cardFromExtraction, type KnownToken } from "../compile.js";
+import { cardFromExtraction, plainIssues, type KnownToken } from "../compile.js";
 import { HttpError, requireAccount, requireDb, type AppDeps } from "../deps.js";
 import { limited } from "../rate-limit.js";
 import { charterAllowToken, latestCharter, requireVault, setTokenAllowedCall } from "../vaults.js";
@@ -142,7 +142,10 @@ export const cardRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
    */
   app.post("/cards", async (req, reply) => {
     const accountId = requireAccount(deps, req);
-    const { confirmed: _confirmed, ...input } = CreateBodySchema.parse(req.body);
+    const body = CreateBodySchema.safeParse(req.body);
+    // The card floors and ceilings are refused in plain words, so the owner knows what to change.
+    if (!body.success) throw new HttpError(400, plainIssues(body.error).join(" "));
+    const { confirmed: _confirmed, ...input } = body.data;
     const db = requireDb(deps);
     const vault = await requireVault(db, accountId);
     const tokenId = input.action.tokenOut;

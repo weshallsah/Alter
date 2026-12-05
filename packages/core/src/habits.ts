@@ -1,7 +1,7 @@
 import { canonicalJson } from "./canonical.js";
 import { formatAmount } from "./evaluate.js";
 import { priceChangePct } from "./match.js";
-import { BASE_TOKEN, CardInputSchema, HabitSchema, type CardInput, type Habit, type PricePoint, type Trade } from "./schemas.js";
+import { BASE_TOKEN, CARD_MIN_SIZE_HBAR, CARD_MIN_WAIT_MIN, CardInputSchema, HabitSchema, type CardInput, type Habit, type PricePoint, type Trade } from "./schemas.js";
 
 const MS_PER_MIN = 60_000;
 const MIN_PER_DAY = 1440;
@@ -270,7 +270,8 @@ export const DEFAULT_HABIT_MAX_EXPOSURE_PCT = 50;
 /**
  * A draft card for a habit; the owner can edit every number before arming.
  * The trigger is 0.8 x the median dip, so a typical trade of the owner clears
- * it; the wait is half the median gap, in whole minutes, at least 1; the card
+ * it; the wait is half the median gap, in whole minutes, at least CARD_MIN_WAIT_MIN;
+ * the size is at least CARD_MIN_SIZE_HBAR; the card
  * stops at DEFAULT_HABIT_MAX_EXPOSURE_PCT of the wallet.
  */
 export function habitToCard(habit: Habit): CardInput {
@@ -279,10 +280,10 @@ export function habitToCard(habit: Habit): CardInput {
     conditions: {
       priceChangePct: Math.min(round(0.8 * habit.medianDipPct, 2), -0.01),
       windowMin: habit.windowMin,
-      minMinutesSinceLastTrade: Math.max(1, Math.floor(habit.medianGapMin / 2)),
+      minMinutesSinceLastTrade: Math.max(CARD_MIN_WAIT_MIN, Math.floor(habit.medianGapMin / 2)),
       maxExposurePct: DEFAULT_HABIT_MAX_EXPOSURE_PCT,
     },
-    action: { tokenOut: habit.token, sizeAmount: habit.medianSize },
+    action: { tokenOut: habit.token, sizeAmount: Math.max(CARD_MIN_SIZE_HBAR, habit.medianSize) },
   });
 }
 

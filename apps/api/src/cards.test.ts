@@ -137,6 +137,43 @@ describe("chat-taught cards", () => {
     expect(status).toEqual({ [bobCard.id]: "armed", [first.card.id]: "paused", [second.id]: "armed" });
   });
 
+  it.each([
+    ["a wait under 5 minutes", { conditions: { ...chatCard.conditions, minMinutesSinceLastTrade: 0 } }, "A card must wait at least 5 minutes between trades."],
+    ["a size under 0.5 HBAR", { action: { tokenOut: TOKEN, sizeAmount: 0.1 } }, "A card must spend at least 0.5 HBAR each time it buys."],
+    ["an exposure over 50%", { conditions: { ...chatCard.conditions, maxExposurePct: 100 } }, "A card must stop buying by the time the token is 50% of the wallet."],
+  ])("refuses %s in plain words and saves nothing", async (_name, patch, error) => {
+    await giveVault(h, alice);
+    const res = await post("alice", "/cards", { ...chatCard, ...patch, confirmed: true });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe(error);
+    expect(await h.db.db.select().from(schema.cards)).toEqual([]);
+  });
+
+  it("refuses a habit armed with a size under the floor", async () => {
+    const vault = await giveVault(h, alice);
+    h.chain.allow(vault.address, TOKEN);
+    const hash = (await get("alice", `/habits?account=${alice.accountId}`)).json().habits[0].evidenceHash;
+    const tiny = await post("alice", "/habits/arm", { token: TOKEN, evidenceHash: hash, edit: { sizeAmount: 0.01 } });
+    expect(tiny.statusCode).toBe(400);
+    expect(tiny.json().error).toMatch(/at least 0.5 HBAR/);
+    const quick = await post("alice", "/habits/arm", { token: TOKEN, evidenceHash: hash, edit: { minMinutesSinceLastTrade: 1 } });
+    expect(quick.json().error).toMatch(/at least 5 minutes/);
+    expect(await h.db.db.select().from(schema.cards)).toEqual([]);
+  });
+
+  it("compile turns a rule below the floors into questions in plain words", async () => {
+    await charter(alice, [TOKEN]);
+    extraction.cooldownMinutes = 1;
+    extraction.quotes.cooldown = "1 minute";
+    try {
+      const res = (await post("alice", "/cards/compile", { text: "When SAUCE falls 2% within 10 minutes, buy 1 HBAR, wait 1 minute" })).json();
+      expect(res).toEqual({ status: "questions", questions: ["A card must wait at least 5 minutes between trades."] });
+    } finally {
+      extraction.cooldownMinutes = null;
+      extraction.quotes.cooldown = null;
+    }
+  });
+
   it("refuses a token the owner's Charter bans", async () => {
     await giveVault(h, alice);
     await charter(alice, [], [TOKEN]);

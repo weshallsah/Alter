@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { idToAddress, type Address } from "@alter/chain";
 import {
   AccountIdSchema,
+  CardActionSchema,
   CardConditionsSchema,
   NetworkSchema,
   safeTokenSymbol,
@@ -27,6 +28,7 @@ import { evidenceAtArm } from "../card-metrics.js";
 import { chainOf } from "../chain.js";
 import { HttpError, requireAccount, requireDb, type AppDeps, type HistoryResult } from "../deps.js";
 import { BoundedCache } from "../lru.js";
+import { plainIssues } from "../compile.js";
 import { callerKey, limited, limitOf } from "../rate-limit.js";
 import { charterAllowToken, latestCharter, requireVault, setTokenAllowedCall } from "../vaults.js";
 import { armCard } from "./cards.js";
@@ -43,7 +45,7 @@ const QuerySchema = z.object({
 const EditSchema = CardConditionsSchema.partial().extend({
   /** A habit card buys after a drop, so the trigger stays negative. */
   priceChangePct: z.number().finite().negative().optional(),
-  sizeAmount: z.number().positive().finite().optional(),
+  sizeAmount: CardActionSchema.shape.sizeAmount.optional(),
 });
 const ArmBodySchema = z.object({
   token: z.string(),
@@ -281,7 +283,9 @@ export const habitRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
    */
   app.post("/habits/arm", async (req, reply) => {
     const account = requireAccount(deps, req);
-    const { token, edit, evidenceHash } = ArmBodySchema.parse(req.body);
+    const body = ArmBodySchema.safeParse(req.body);
+    if (!body.success) throw new HttpError(400, plainIssues(body.error).join(" "));
+    const { token, edit, evidenceHash } = body.data;
     const db = requireDb(deps);
     const vault = await requireVault(db, account);
     const found = await ownerHabit(account, token);

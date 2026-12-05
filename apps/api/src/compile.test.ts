@@ -66,7 +66,7 @@ describe("cardFromExtraction", () => {
     expect(r.status).toBe("ok");
     if (r.status !== "ok") return;
     expect(r.card.conditions.minMinutesSinceLastTrade).toBe(10);
-    expect(r.card.conditions.maxExposurePct).toBe(100);
+    expect(r.card.conditions.maxExposurePct).toBe(50);
     expect(r.assumptions).toHaveLength(2);
   });
 
@@ -105,8 +105,20 @@ describe("never guesses a required field", () => {
 
   it("treats an unbacked optional limit as not stated, and says so", () => {
     const r = cardFromExtraction(TEXT, { ...full, maxExposurePercent: 20, quotes: { ...full.quotes, exposure: "keep it under 20%" } }, known);
-    expect(r.status === "ok" && r.card.conditions.maxExposurePct).toBe(100);
+    expect(r.status === "ok" && r.card.conditions.maxExposurePct).toBe(50);
     expect(r.status === "ok" && r.assumptions.join(" ")).toMatch(/exposure/);
+  });
+
+  const RULE = "When SAUCE falls 2% within 10 minutes, ";
+  const bare = { ...full, cooldownMinutes: null, maxExposurePercent: null, quotes: { ...full.quotes, size: "buy 1 HBAR", cooldown: null, exposure: null } };
+  it.each<[string, string, Partial<Extraction>, Partial<Extraction["quotes"]>, RegExp]>([
+    ["a wait under 5 minutes", "buy 1 HBAR of it. Wait 2 minutes between trades.", { cooldownMinutes: 2 }, { cooldown: "Wait 2 minutes" }, /^A card must wait at least 5 minutes/],
+    ["a size under 0.5 HBAR", "buy 0.2 HBAR of it.", { sizeHbar: 0.2 }, { size: "buy 0.2 HBAR" }, /^A card must spend at least 0.5 HBAR/],
+    ["an exposure over 50%", "buy 1 HBAR of it. Stop at 80% of the wallet.", { maxExposurePercent: 80 }, { exposure: "Stop at 80% of the wallet" }, /^A card must stop buying .* 50% of the wallet\.$/],
+  ])("refuses %s in plain words", (_name, tail, patch, quotes, question) => {
+    const r = cardFromExtraction(RULE + tail, { ...bare, ...patch, quotes: { ...bare.quotes, ...quotes } }, known);
+    expect(r.status).toBe("questions");
+    if (r.status === "questions") expect(r.questions).toEqual([expect.stringMatching(question)]);
   });
 });
 
