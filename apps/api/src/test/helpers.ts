@@ -191,6 +191,7 @@ export async function harness(accounts: TestAccount[], extra: Partial<AppDeps> =
     sleep: async () => {},
     tokenSymbol: async () => "SAUCE",
     history: async () => dipHistory(8),
+    proxySecret: "",
     ...extra,
     rateLimits: { ...RELAXED, ...extra.rateLimits },
   });

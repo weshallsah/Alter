@@ -14,6 +14,7 @@ import { healthRoutes } from "./routes/health.js";
 import { statusRoutes } from "./routes/status.js";
 import { vaultRoutes } from "./routes/vault.js";
 import { walletRoutes } from "./routes/wallet.js";
+import { registerProxyGuard } from "./proxy.js";
 import { registerRateLimit } from "./rate-limit.js";
 import { registerSession } from "./session.js";
 
@@ -35,6 +36,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     return reply.status(500).send({ error: "Something went wrong on the server. See the API log." });
   });
 
+  // Before the session lookup: a caller without the proxy secret never reaches the database.
+  registerProxyGuard(app, deps);
   registerSession(app, deps);
   registerRateLimit(app);
 

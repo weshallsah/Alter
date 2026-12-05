@@ -4,10 +4,20 @@ import { apiBaseUrl } from "@/lib/api";
 // API directly, so the API can stay bound to localhost / the compose network.
 export const dynamic = "force-dynamic";
 
+/** The browser's IP: the first hop of x-forwarded-for, which Vercel overwrites so a client cannot forge it. */
+function clientIpOf(req: Request): string | null {
+  const first = (req.headers.get("x-forwarded-for") ?? "").split(",")[0]!.trim();
+  return first || req.headers.get("x-real-ip")?.trim() || null;
+}
+
 async function handle(req: Request, ctx: { params: Promise<{ path: string[] }> }) {
   const { path } = await ctx.params;
   const url = `${apiBaseUrl()}/${path.map(encodeURIComponent).join("/")}${new URL(req.url).search}`;
+  // The api answers only requests carrying PROXY_SECRET, and rate-limits on the client IP sent with it.
   const headers: Record<string, string> = {};
+  if (process.env.PROXY_SECRET) headers["x-alter-proxy"] = process.env.PROXY_SECRET;
+  const ip = clientIpOf(req);
+  if (ip) headers["x-alter-client-ip"] = ip;
   const cookie = req.headers.get("cookie");
   if (cookie) headers.cookie = cookie;
   const init: RequestInit = { method: req.method, cache: "no-store", headers, signal: AbortSignal.timeout(path[0] === "vault" ? 180_000 : 60_000) };

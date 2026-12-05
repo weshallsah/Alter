@@ -23,8 +23,11 @@ export const DEFAULT_LIMITS: Record<LimitName, Limit> = {
 
 export const limitOf = (deps: AppDeps, name: LimitName): Limit => deps.rateLimits?.[name] ?? DEFAULT_LIMITS[name];
 
+/** The caller's IP, as forwarded by the web proxy when its secret matched (see proxy.ts). */
+export const ipKey = (req: FastifyRequest) => `ip:${req.clientIp || req.ip}`;
+
 /** The signed-in account, else the caller's IP. */
-export const callerKey = (req: FastifyRequest) => (req.account ? `account:${req.account}` : `ip:${req.ip}`);
+export const callerKey = (req: FastifyRequest) => (req.account ? `account:${req.account}` : ipKey(req));
 
 export function registerRateLimit(app: FastifyInstance): void {
   app.register(rateLimit, {
