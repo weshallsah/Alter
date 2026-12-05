@@ -10,6 +10,7 @@ import { api } from "@/lib/client";
 import { cx } from "@/lib/cx";
 import type { Call, Vault, VaultView } from "@/lib/types";
 import { hashscanTx, useWallet } from "@/lib/wallet";
+import { txIdOf } from "@/lib/wallet/errors";
 import { armCopy, depositCall, parseAmount, parseLimits, type ArmRequest, type ArmResult } from "./model";
 
 type Kind = "signin" | "new" | "existing";
@@ -124,6 +125,8 @@ export function ArmTray({
     try {
       await fn(() => id === run.current);
     } catch (err) {
+      const failed = txIdOf(err);
+      if (failed) toast({ title: (err as Error).message, tone: "error", view: { href: hashscanTx(failed) } });
       if (id === run.current) setError(err instanceof Error ? err.message : "That did not work.");
     } finally {
       if (id === run.current) setBusy(null);

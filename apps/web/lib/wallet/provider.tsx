@@ -5,7 +5,7 @@ import { api } from "../client";
 import type { Call, Me } from "../types";
 import type { Preferred, WalletBackend } from "./backend";
 import { NOT_CONFIGURED, walletConfigured, wcProjectId } from "./config";
-import { plainWalletError } from "./errors";
+import { plainWalletError, txIdOf } from "./errors";
 import { requestSignIn, signInSequence, type SignInRequest } from "./sign-in";
 
 export type WalletStatus = "idle" | "connecting" | "signing" | "ready" | "error";
@@ -85,7 +85,9 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     const words = plainWalletError(err);
     setStatus("error");
     setError(words);
-    throw new Error(words);
+    // Keeps the failed transaction's ID so the error toast can link it on HashScan.
+    const txId = txIdOf(err);
+    throw Object.assign(new Error(words), txId ? { txId } : {});
   }, []);
 
   const refresh = useCallback(async () => {

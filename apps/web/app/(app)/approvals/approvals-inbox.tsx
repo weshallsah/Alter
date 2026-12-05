@@ -14,6 +14,7 @@ import type { ApprovalRow } from "@/lib/types";
 import { hbarText, txUrl } from "@/lib/vault-calls";
 import { useVaultState } from "@/lib/vault-state";
 import { useWallet } from "@/lib/wallet";
+import { txIdOf } from "@/lib/wallet/errors";
 
 /** A schedule made without an explicit expiry lapses 30 minutes after creation (packages/chain schedule.ts). */
 const SCHEDULE_LIFE_MS = 30 * 60_000;
@@ -85,8 +86,9 @@ function ApprovalItem({ approval: a, now, limit }: { approval: ApprovalRow; now:
       txId = await wallet.signSchedule(a.scheduleId);
     } catch (err) {
       const words = (err as Error).message;
+      const failed = txIdOf(err);
       setError(words);
-      toast({ title: words, tone: "error" });
+      toast({ title: words, tone: "error", view: failed ? { href: txUrl(failed) } : undefined });
       throw err;
     }
     try {
