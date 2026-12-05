@@ -36,3 +36,16 @@ One take, about 3 minutes, all live on Hedera testnet. Every beat proves one cla
 | Market mover | 0.0.11744703 |
 | HCS topic | 0.0.11744683 |
 | Sample history | 0.0.11722872 |
+
+## Run log
+
+### 2026-12-05, recorded take (dev signer as 0.0.11745312, videos in `apps/web/out/demo/`)
+- 1 Connect: signed message "Sign in to Alter / account / nonce", no gas.
+- 4 Arm: vault 0.0.11745584 deployed by the agent (`0.0.7314364-1796474566-591491853`, 2.13 HBAR); allow SAUCE `0.0.11745312@1796474578.645310340` (1.45 HBAR); deposit 2 HBAR `0.0.11745312@1796474831.653343013`. The arm tray goes straight from allow to fund; the take's deposit was signed from Wallet.
+- 7 Chat: "Why didn't the SAUCE card buy the last dip?" answered from real data (no decisions yet); "Pause the SAUCE card" and "Turn the SAUCE card back on" are card changes in Alter only: no wallet signature.
+- 5 Agent acts: dip `0.0.11733146@1796475459.432775782` (-0.50%) → allowed, swap `0.0.11744667@1796475472.658759674`, HCS #8.
+- 8 Take it back (run before 6, see below): revoke `0.0.11745312@1796475548.799442731` → dip `0.0.11733146@1796475569.124704186` → the Charter allowed it, the vault reverted it (NotAgent), HCS #9, shown as refused, "Blocked by your vault"; key handed back `0.0.11745312@1796475596.832123689`.
+- 6 It asks: per-trade limit 0.5 `0.0.11745312@1796475807.321693870` → dip `0.0.11733146@1796475835.152805537` → asked, schedule 0.0.11745863, HCS #13 → hold to sign `0.0.11745312@1796475855.401196022` → executed, "You signed", HCS #14.
+- Order note: the card stops at 50% SAUCE in the vault. After beat 6 the vault is all SAUCE, so a dip after revoke would not fire the card at all. Do 8 before 6, or deposit enough HBAR to keep SAUCE under half.
+- A -0.5% dip on the SAUCE V1 pool (76k HBAR) needs about 10.7k SAUCE; the buy back costs about 190 HBAR. Wait more than a minute after a buy back before the next dip.
+- After the take: owner 1.36 HBAR; vault 0 HBAR + 111.5 SAUCE, per-trade limit 0.5, agent key restored, card armed but over its 50% exposure stop until HBAR is deposited.
