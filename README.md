@@ -6,19 +6,19 @@ Every trading agent asks you to write rules. Alter reads your real SaucerSwap hi
 
 > **Testnet only.** This is a hackathon project. It is not financial advice, it holds no real funds, and nothing in it signs on mainnet. Mainnet is read-only: you can look at any account's history there, nothing more.
 
-Alter is **self-hosted and single-user**: one owner runs the whole stack on their own machine. The owner's and the agent's keys live only in that owner's environment (`.env`), never on a shared server.
+Alter is **per-user**: anyone with a Hedera testnet wallet (HashPack, through WalletConnect) signs in by signing a one-time message, and gets their own vault. Every owner action (Charter limits, allowing a token, pause, deposit, withdraw, the agent key, approving an ask) is signed in the user's own wallet. The backend never holds a user's key; the only key on the server is the agent's.
 
 ## How it works
 
 | Step | What happens | Where |
 |---|---|---|
 | **Learn** | Alter reads an account's SaucerSwap swaps (SaucerSwap V1 is a Uniswap V2 fork on Hedera) and the pool's price history from the Hedera mirror node (free, no key). Code, not a model, pulls out habits: which token you buy after a drop, how deep the drop usually is, your usual size, how often, and how far above your buy you usually sell. | `packages/chain/src/history.ts`, `prices.ts`, `packages/core/src/habits.ts` |
-| **Propose** | Each habit becomes a draft card with its evidence trades linked to HashScan: "In 16 trades over 28 minutes you bought SAUCE after it fell about 0.5% within 1 minute, usually with 1 HBAR, about every 1.5 minutes.". You arm it, edit its numbers, or reject it. | `apps/api/src/routes/habits.ts`, the Habits panel |
+| **Propose** | Each habit becomes a draft card with its evidence trades linked to HashScan: "In 16 trades over 28 minutes you bought SAUCE after it fell about 0.5% within 1 minute, usually with 1 HBAR, about every 1.5 minutes.". You arm it, edit its numbers, or reject it. | `apps/api/src/routes/habits.ts`, the Habits place |
 | **Prove** | Before you arm, the card is replayed over the same period with the same matching code the live agent uses. You see when it would have fired, side by side with your real trades: matched, extra, missed. Counts only, no profit or loss figures. | `packages/core/src/replay.ts` |
 | **Act** | The agent watches the pool every 5 seconds. When an armed card matches, it swaps through its smart wallet, which enforces your limits on-chain. | `apps/worker`, `contracts/AlterVault.sol` |
-| **Ask** | A trade above your per-trade limit becomes a Hedera scheduled transaction that runs only when you sign it, in the dashboard or in any Hedera wallet. | `packages/chain/src/schedule.ts` |
+| **Ask** | A trade above your per-trade limit becomes a Hedera scheduled transaction that runs only when you sign it in your own wallet, from Approvals or any Hedera wallet. | `packages/chain/src/schedule.ts` |
 
-A second way to make a card: describe the rule in plain text in the Teach panel. A model fills in the card's fields and asks a question when a required one is missing; you read the card and every assumption, and only your confirmation arms it (see below).
+A second way to make a card: describe the rule in plain text (`POST /cards/compile`; its "teach a card" screen in Habits is being rebuilt for the new app). A model fills in the card's fields and asks a question when a required one is missing; you read the card and every assumption, and only your confirmation arms it (see below).
 
 Every decision, including every refusal, is written to a Hedera Consensus Service (HCS) topic together with the hash of the evidence the card was built from.
 
@@ -45,7 +45,7 @@ Habits, the replay and every trading decision are plain code: `matchCard()` and 
 
 ## The agent's smart wallet
 
-`AlterVault` is the agent's smart wallet: a contract owned by the user that holds the funds the agent trades with. The agent holds a scoped key: its account may call one function, `swap()`, which buys an allowlisted token with HBAR inside the per-trade limit and the daily cap, and only while the wallet is not paused. The owner can change every limit, withdraw at any time, and revoke the agent's key (`setAgent(0)`) or hand it to another account, all from the dashboard's "Agent smart wallet" panel, which reads every value from the chain.
+`AlterVault` is the agent's smart wallet: a contract owned by the user that holds the funds the agent trades with. Each user gets their own: when they ask for one, the api deploys it with the agent's key, naming the user's address as owner and their first limits, so the user signs nothing to get a vault. The agent holds a scoped key: its account may call one function, `swap()`, which buys an allowlisted token with HBAR inside the per-trade limit and the daily cap, and only while the wallet is not paused. The owner can change every limit, withdraw at any time, and revoke the agent's key (`setAgent(0)`) or hand it to another account. Each of those is a call the api prepares and the owner signs in their own wallet; the api then reads the chain again. The Wallet place reads every value from the chain (`GET /wallet`), including the allowlist, rebuilt from the vault's `TokenAllowedSet` events.
 
 The vault limits how much the agent can spend, and so how much it can lose. It does not judge whether a trade is a good one: a trade inside the limits goes through.
 
@@ -63,7 +63,7 @@ The Charter is the owner's limits: allowed tokens, banned tokens, a per-trade li
 
 | What | ID | Link |
 |---|---|---|
-| Agent smart wallet (`AlterVault`) | 0.0.11740560 | https://hashscan.io/testnet/contract/0.0.11740560 |
+| The demo owner's vault (`AlterVault`, deployed before per-user vaults and kept as that owner's vault) | 0.0.11740560 | https://hashscan.io/testnet/contract/0.0.11740560 |
 | Earlier deployment of the same contract (named `AlterWallet` then; the gate-run links below used it) | 0.0.11734061 | https://hashscan.io/testnet/contract/0.0.11734061 |
 | Decision log (HCS topic) | 0.0.11734142 | https://hashscan.io/testnet/topic/0.0.11734142 |
 | Agent account | 0.0.11733148 | https://hashscan.io/testnet/account/0.0.11733148 |
@@ -90,10 +90,11 @@ Earlier examples from the first build:
 ## Architecture
 
 ```
-            ┌────────────┐   HTTP    ┌────────────┐  owner-signed calls (demo key)
+            ┌────────────┐   HTTP    ┌────────────┐  vault deploy (agent key)
   Owner ──▶ │  apps/web  │ ────────▶ │  apps/api  │ ─────────────────────────────┐
             │  Next.js   │           │  Fastify   │ ──▶ mirror node (history)     │
-            └────────────┘           └─────┬──────┘                               │
+            └─────┬──────┘           └─────┬──────┘                               │
+                  └── owner actions, signed in the owner's wallet ───────────────▶│
                                            ▼                                      ▼
                                      ┌──────────┐                          ┌─────────────┐
                                      │ Postgres │                          │ AlterVault │──▶ SaucerSwap V1
@@ -110,19 +111,21 @@ Earlier examples from the first build:
 | `packages/core` | Pure code, no I/O: zod schemas, habit extraction (`extractHabits`), habit to card, the replay (`replayCard`), `matchCard(card, market, agent)`, `evaluate(intent, charter, state)`, the sentence renderers. |
 | `packages/chain` | Hedera helpers: the swap-history reader and pool price series (testnet and mainnet, read-only), mirror-node reads, pool price and quotes, wallet calls with decoded reverts, scheduled transactions. |
 | `packages/db` | Drizzle schema and migrations. `decisions` is append-only (database triggers reject UPDATE, DELETE and TRUNCATE). |
-| `apps/api` | REST API: habits (read, arm, reject), Charter, cards, decisions, approvals, wallet controls. The only process that reads `OWNER_KEY`. |
-| `apps/worker` | The agent loop and the HCS writer. The only process that reads `AGENT_KEY`. |
-| `apps/web` | The dashboard: Wallet (with the Charter), Habits, Activity. |
+| `apps/api` | REST API: wallet sign-in and sessions, vault deploy, habits (read, arm, reject), chat-taught cards, Charter, cards with their metrics and evidence, decisions, approvals, the vault view. Every query is scoped to the signed-in account. For owner actions it returns the calls to sign and checks the chain afterwards; it holds no user key. It reads `AGENT_KEY` only to deploy vaults. |
+| `apps/worker` | The agent loop and the HCS writer, one pass per vault with armed cards. Trades with `AGENT_KEY`. |
+| `apps/web` | The app: Habits, Approvals, Log, Wallet, Charter. Signs owner actions in the user's wallet through WalletConnect. |
 | `contracts` | `AlterVault.sol`, its Hardhat (Solidity) tests. |
 | `scripts` | `seed-history`, `gate`, `gate-run`, `market-mover`, `deploy-wallet`, `create-topic`, `fund`, `check-env`, `wallet-smoke`, `schedule-check`, `create-account`, `demo-seed`. |
 
 ### What the agent does every 5 seconds
 
 1. Reads the SaucerSwap V1 pool reserves for each armed card's token (from the pair contract, through the Hedera mirror node) and stores a price point in Postgres.
-2. For each armed card, `matchCard()` checks the price move over the card's window, the wait since the card last fired, and the wallet's exposure to the token.
+2. Groups the armed cards by owner and, for each vault, reads that vault and the owner's latest Charter. For each armed card, `matchCard()` checks the price move over the card's window, the wait since the card last fired, and the wallet's exposure to the token.
 3. For a match it builds an intent from a live router quote and calls `evaluate()`.
 4. **allow** → calls `swap()` on the wallet contract. **ask** → creates a scheduled `ownerSwap()` for the owner to sign. **refuse** → nothing.
 5. Writes the decision to the HCS topic, then to the database.
+
+A card refused again for the same reason (a banned token, a used-up daily cap, a revoked agent key) waits longer each time: its own cooldown doubled per refusal in a row, at most 30 minutes. The wait is per card, so one user's stuck card does not slow anyone else's.
 
 ## Which checks are on-chain and which are agent-side
 
@@ -147,21 +150,19 @@ All limits are amounts of **HBAR**, the base token the wallet holds. There is no
 
 **The preferred path: a Hedera scheduled transaction.** When a card wants more than the per-trade limit, the agent creates a `ScheduleCreate` wrapping a call to `ownerSwap()` with the owner as payer. The network runs it only once the owner signs the schedule; the agent cannot. If the owner rejects, the agent deletes the schedule. Verified on testnet with `scripts/schedule-check.ts` and in the full run above.
 
-Two honest limits:
+The owner signs the schedule (`ScheduleSign`) in their own wallet; the api records that it was signed and the worker reads the result from the mirror node. If the agent could not create the schedule, the ask is closed as rejected and nothing is traded: there is no backend fallback, because the backend has no owner key.
 
-- **Demo-only shortcut:** in this build the owner's signature is made by the API with `OWNER_KEY` from `.env` when the owner clicks Approve. The same key signs the other owner actions (save Charter, pause, deposit, withdraw). In a real product the owner would sign in their own wallet and the backend would never hold that key. The dashboard says so on the Wallet panel.
-- **Fallback, in the code but not the normal path:** if the agent could not create the schedule, Approve makes the API send `ownerSwap()` directly with `OWNER_KEY`. The decision feed says which path ran.
-
-The API has no login. It binds to localhost and is meant for a local demo.
+The api signs users in with their wallet: it issues a nonce, the wallet signs it, the api checks the signature against the account's public key on the mirror node and sets an httpOnly session cookie.
 
 ## The HCS log
 
 The topic's submit key is the agent's key and it has no admin key, so only the agent can add entries and nobody can edit or delete them. Entries are JSON under 1 KB:
 
 ```json
-{"v":1,"type":"decision","agent":"0.0.11733148","intentHash":"…","cardId":"…","verdict":"refuse","failedCheck":"token_banned","charterHash":"…","txId":null,"evidenceHash":"…","ts":"2026-12-04T20:25:23.000Z"}
+{"v":1,"type":"decision","agent":"0.0.11733148","owner":"0.0.11722872","vault":"0x…","intentHash":"…","cardId":"…","verdict":"refuse","failedCheck":"token_banned","charterHash":"…","txId":null,"evidenceHash":"…","ts":"2026-12-04T20:25:23.000Z"}
 ```
 
+- One topic and one agent serve every user; charter and decision entries carry the vault's `owner` and `vault`.
 - `type: "charter"` — the hash of each Charter version, written before any decision made under it.
 - `type: "decision"` — every allow, ask and refuse; a second entry with `event: "approved"` or `"rejected"` when the owner answers an ask.
 - `evidenceHash` on a decision is the sha256 of the habit and its evidence trade IDs: it ties what the agent did to the trades it learned from.
@@ -171,13 +172,13 @@ The log is **tamper-evident, nothing more**. It shows what the agent recorded, i
 
 ## Reading any account
 
-The Habits panel has a "try any account ID" box. Give it any Hedera account on testnet or mainnet and it reads that account's SaucerSwap V1 history and shows the habits it finds, view only. Arming is offered only for the owner's own testnet account.
+The Habits place has a "try any account ID" box. Give it any Hedera account on testnet or mainnet and it reads that account's SaucerSwap V1 history and shows the habits it finds, view only. Arming is offered only for the signed-in user's own testnet account.
 
 Limits of the reader, stated plainly:
 
 - Only direct calls to a SaucerSwap **V1** router count. V2 swaps and swaps made through another contract (including Alter's own wallet) are not read.
 - At most the 200 most recent swaps in the last 365 days, and prices for the 6 most traded tokens.
-- A busy mainnet pool's price series is cut to its most recent 3000 points, so older trades can lack price context. The panel says so when it happens.
+- A busy mainnet pool's price series is cut to its most recent 3000 points, so older trades can lack price context. The Habits place says so when it happens.
 
 ## Run it
 
@@ -188,7 +189,7 @@ cp .env.example .env        # optional; fill in to connect to Hedera testnet
 docker compose up --build
 ```
 
-This starts Postgres, applies the migrations, then starts the API, the worker and the web app. Without a `.env` everything still starts; the worker reports that it is idle and the dashboard says what is missing. Compose gives the owner key only to the API and the agent key only to the worker.
+This starts Postgres, applies the migrations, then starts the API, the worker and the web app. Without a `.env` everything still starts; the worker reports that it is idle and the app says what is missing. Compose gives no user key to any service: the agent key goes to the worker (trades) and the api (vault deploys).
 
 - Dashboard: http://localhost:3000
 - API health: http://localhost:3001/health
@@ -209,12 +210,13 @@ pnpm dev:web                # http://localhost:3000
 
 ### Setting up Hedera testnet from scratch
 
-1. Create a testnet account at https://portal.hedera.com (ECDSA key) and put it in `.env` as `OWNER_ACCOUNT_ID` / `OWNER_KEY`.
+1. Create a testnet account at https://portal.hedera.com (ECDSA key) and put it in `.env` as `OWNER_ACCOUNT_ID` / `OWNER_KEY`. The scripts use it as the funder; the api and worker never read it.
 2. `pnpm --filter @alter/scripts create-account AGENT 30` and `... create-account MARKET_MOVER 10` create the other two accounts and save them to `.env`.
 3. `pnpm --filter @alter/scripts check-env` checks everything without printing a key.
 4. `sh contracts/docker.sh compile` compiles the contract, then `pnpm --filter @alter/scripts deploy-wallet` deploys it, allows SAUCE (which also associates the wallet with the token, as Hedera requires) and deposits 30 HBAR.
 5. `pnpm --filter @alter/scripts create-topic` creates the HCS topic.
 6. For the demo price move: `pnpm --filter @alter/scripts fund MARKET_MOVER 600`.
+7. Set `SESSION_SECRET` (32+ random characters) for the api and `NEXT_PUBLIC_WC_PROJECT_ID` (from dashboard.reown.com) for the web app's wallet connection. Users then make their own vault from the app.
 
 ### Tests
 
@@ -236,18 +238,18 @@ Hardhat runs in a Linux container (`contracts/docker.sh`) because Hardhat's nati
 | `pnpm --filter @alter/scripts demo-seed` | Writes a demo Charter and one armed card straight to the database (older demo; the card has no habit). |
 | `pnpm --filter @alter/scripts wallet-smoke` | One real agent swap through the wallet, then an over-limit call that must revert. |
 | `pnpm --filter @alter/scripts schedule-check` | Proves a scheduled `ownerSwap()` runs only after the owner signs. |
-| `pnpm --filter @alter/scripts fund AGENT 20` | Sends test HBAR from the owner to another account in `.env`. |
+| `pnpm --filter @alter/scripts fund AGENT 20` | Sends test HBAR from the funder (`OWNER_*`) to another account in `.env`. |
 | `pnpm db:generate` | Generates a migration after editing `packages/db/src/schema.ts`. |
 
 ## Disclosures
 
 - **Testnet only.** Test HBAR and testnet SAUCE have no value.
 - **The price move in the demo is induced.** The testnet HBAR/SAUCE pool barely moves on its own, so `scripts/market-mover.ts` makes a real swap from a second account we control (0.0.11733146) to move the price by a chosen percent. It is a separate account, not part of the agent, and the agent is not told when it runs: it only sees the pool price change. The agent's reaction is real; the market event is staged.
-- **Seeded demo data.** A new wallet has no history, so `scripts/seed-history.ts` gave the owner account one: about 20 real testnet buys of SAUCE, 16 of them a few seconds after a drop of about 0.5% that the market-mover account made on purpose, 4 with no drop before them. They are real swaps on real testnet liquidity, and they are staged. Each carries the memo `alter:seeded-demo-data`; the dashboard marks them and any habit built on them "Seeded demo data". The full list with links is in [docs/seed_run.md](docs/seed_run.md).
+- **Seeded demo data.** A new wallet has no history, so `scripts/seed-history.ts` gave the owner account one: about 20 real testnet buys of SAUCE, 16 of them a few seconds after a drop of about 0.5% that the market-mover account made on purpose, 4 with no drop before them. They are real swaps on real testnet liquidity, and they are staged. Each carries the memo `alter:seeded-demo-data`; the app marks them and any habit built on them "Seeded demo data". The full list with links is in [docs/seed_run.md](docs/seed_run.md).
 - **Small numbers.** Dips in the demo are about 0.5% and trades about 1 HBAR, because moving the pool further costs more test HBAR than the accounts hold.
-- **Demo-only owner key** in the backend, as described above.
+- **No user key in the backend.** Users sign owner actions in their own wallet. The agent's key is on the server: it trades within each vault's limits and pays for vault deploys (about 2.1 test HBAR each).
 - **Free text is compiled to a card the owner confirms, and never reaches the executor.** A card comes from trade history or from the owner's own text; text is turned into card fields, shown with its assumptions, and armed only when the owner confirms. The worker executes cards, never text. No social feeds and no token metadata reach a prompt; a token's symbol is shown only if it is a short plain name.
-- **Self-hosted and single-user.** Keys live only in the owner's own environment.
+- **Per-user, wallet-signed.** Each user signs in with their wallet and sees only their own vault, cards, Charter, decisions and approvals.
 - **The vault limits loss, not judgment.** It caps what the agent can spend per trade and per day; it does not decide whether a trade is wise.
 - **What "learns" means here.** Alter measures what the owner did (medians over their own trades) and proposes a rule the owner must approve. It is not a trained model, and it makes no claim about profit: there are no profit or loss figures anywhere.
 - **Approving later can fail.** A scheduled trade fixes its smallest acceptable output at the price the agent saw. If the price has moved back up by the time the owner signs, the swap can revert; nothing is traded in that case.
@@ -255,7 +257,7 @@ Hardhat runs in a Linux container (`contracts/docker.sh`) because Hardhat's nati
 
 ## Roadmap
 
-- **Browser wallet signing:** owner actions (Charter, pause, approvals, agent key) signed in the owner's own wallet, so the backend holds no owner key.
+- **Browser wallet signing** (done): owner actions (Charter, pause, approvals, agent key) are signed in the owner's own wallet, so the backend holds no owner key.
 - **Client-side encryption** of the owner's data and keys.
 
 ## Configuration
