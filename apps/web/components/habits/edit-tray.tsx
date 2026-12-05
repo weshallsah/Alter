@@ -107,7 +107,7 @@ function NumberField({
   step?: string;
 }) {
   return (
-    <label className="flex h-[64px] items-center gap-3 rounded-[16px] bg-field px-4 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent">
+    <label className="flex h-[64px] items-center gap-3 rounded-[16px] bg-field px-4 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink">
       <span className="w-[112px] flex-none text-[13px] leading-[1.3] text-sub">{label}</span>
       <input
         name={name}

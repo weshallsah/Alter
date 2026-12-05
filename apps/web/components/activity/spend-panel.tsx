@@ -29,7 +29,7 @@ export function SpendPanel({
   const spoken = RANGES.find((r) => r.id === range)!.spoken;
   const cap = data?.cap ?? null;
   const share = cap && cap > 0 ? Math.min(1, (data?.today ?? 0) / cap) : 0;
-  const fill = share >= 1 ? "var(--viz-refuse)" : share >= 0.8 ? "var(--viz-ask)" : "var(--accent)";
+  const fill = share >= 1 ? "var(--viz-refuse)" : share >= 0.8 ? "var(--viz-ask)" : "var(--viz-allow)";
   const series = data?.series.map((s) => s.hbar) ?? [];
   const spentInRange = series.reduce((a, b) => a + b, 0);
   const resets = data ? ago(Date.parse(data.resetsAt) - now) : null;

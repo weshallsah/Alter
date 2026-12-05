@@ -2,7 +2,7 @@
 
 import { cx } from "@/lib/cx";
 
-/** An on/off switch; the knob slides, the track fills with the accent. */
+/** An on/off switch; the knob slides, the track fills with the primary colour. */
 export function Switch({
   checked,
   onChange,
@@ -27,7 +27,7 @@ export function Switch({
       onClick={() => onChange(!checked)}
       className={cx(
         "relative inline-flex h-[24px] w-[40px] flex-none items-center rounded-full p-[3px] transition-colors duration-200 ease-out disabled:opacity-50",
-        checked ? "bg-accent" : "bg-chip-hi",
+        checked ? "bg-primary" : "bg-chip-hi",
         className,
       )}
     >
@@ -35,7 +35,7 @@ export function Switch({
         aria-hidden="true"
         className={cx(
           "size-[18px] rounded-full shadow-[0_1px_2px_rgba(20,20,20,0.18)] transition-transform duration-200 ease-[cubic-bezier(0.25,1,0.5,1)] motion-reduce:transition-none",
-          checked ? "translate-x-[16px] bg-on-accent" : "translate-x-0 bg-tray dark:bg-ink",
+          checked ? "translate-x-[16px] bg-on-primary" : "translate-x-0 bg-tray dark:bg-ink",
         )}
       />
     </button>

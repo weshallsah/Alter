@@ -178,7 +178,7 @@ function ArmTray({ result, armed, onArmed }: { result: CompiledCard; armed?: { c
 
   return (
     <>
-      <TrayTrigger tray={tray} className="btn btn-sm flex-none text-on-accent" disabled={Boolean(armed)} aria-label={armed ? "Card armed" : "Arm card"}>
+      <TrayTrigger tray={tray} surfaceClassName="bg-primary group-hover:bg-primary-hi" className="btn btn-sm flex-none text-on-primary" disabled={Boolean(armed)} aria-label={armed ? "Card armed" : "Arm card"}>
         <TextMorph>{armed ? "Armed" : "Arm card"}</TextMorph>
       </TrayTrigger>
       <Tray tray={tray} steps={steps} step={step} onBack={() => (step === STEP.armed ? tray.close() : setStep(STEP.confirm))} error={error} />

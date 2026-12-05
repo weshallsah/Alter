@@ -131,7 +131,7 @@ export function HoldButton({ label, busyLabel, doneLabel, onComplete, disabled, 
       onBlur={stop}
       onContextMenu={(e) => e.preventDefault()}
       className={cx(
-        "relative isolate inline-flex h-11 min-w-[168px] flex-none touch-none items-center justify-center overflow-hidden rounded-full px-6 text-[15px] tracking-[-0.01em] text-accent shadow-[inset_0_0_0_1.5px_var(--accent)] transition-[transform,opacity] duration-150 ease-out select-none active:scale-[0.97] motion-reduce:active:scale-100",
+        "relative isolate inline-flex h-11 min-w-[168px] flex-none touch-none items-center justify-center overflow-hidden rounded-full px-6 text-[15px] tracking-[-0.01em] text-ink shadow-[inset_0_0_0_1.5px_var(--ink)] transition-[transform,opacity] duration-150 ease-out select-none active:scale-[0.97] motion-reduce:active:scale-100",
         disabled ? "cursor-default opacity-50" : phase === "idle" ? "cursor-pointer" : "cursor-default",
         className,
       )}
@@ -139,7 +139,7 @@ export function HoldButton({ label, busyLabel, doneLabel, onComplete, disabled, 
       <span aria-hidden="true" className="relative">
         <TextMorph>{text}</TextMorph>
       </span>
-      <motion.span aria-hidden="true" className="absolute inset-0 flex items-center justify-center bg-accent text-on-accent" style={fillStyle}>
+      <motion.span aria-hidden="true" className="absolute inset-0 flex items-center justify-center bg-primary text-on-primary" style={fillStyle}>
         <TextMorph>{text}</TextMorph>
       </motion.span>
     </button>

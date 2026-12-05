@@ -320,7 +320,7 @@ function SlippageEditor({ draft }: { draft: Draft }) {
 
 function StatementEditor({ draft }: { draft: Draft }) {
   return (
-    <label className="block rounded-[16px] bg-field px-4 pt-3 pb-3 has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-accent">
+    <label className="block rounded-[16px] bg-field px-4 pt-3 pb-3 has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-ink">
       <span className="block text-[13px] leading-4 text-sub">What the agent may do, in your words. Code never reads it.</span>
       <textarea
         value={draft.text}
@@ -402,7 +402,7 @@ function TokenEditor({
           aria-label="Token ID to add"
           spellCheck={false}
           autoComplete="off"
-          className="h-11 min-w-0 flex-1 rounded-[12px] bg-field px-3.5 font-mono text-[14px] text-ink outline-none placeholder:text-grey focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          className="h-11 min-w-0 flex-1 rounded-[12px] bg-field px-3.5 font-mono text-[14px] text-ink outline-none placeholder:text-grey focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
         />
         <button type="button" className="btn h-11 bg-chip text-[15px] text-ink hover:bg-chip-hi" onClick={add}>
           Add

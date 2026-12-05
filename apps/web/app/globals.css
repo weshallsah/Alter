@@ -3,72 +3,110 @@
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 :root {
-  --bg: #fbfaf6;
-  --ink: #141414;
-  --text2: #303030;
-  --sub: #6d6d6d;
-  --grey: #8b8b8b;
-  --hair: #dedbd2;
-  --accent: #c4532a;
-  --accent-hi: #d05d33;
-  --on-accent: #ffffff;
+  --bg: #ffffff;
+  --tile: #f5f5f5;
+  --tile-hi: #ebebeb;
+  --ink: #0a0a0a;
+  --sub: #6b6b6b;
+  --line: #e7e7e7;
+  --primary: #0a0a0a;
+  --primary-hi: #2a2a2a;
+  --on-primary: #ffffff;
+  --cyan: #22c9f2;
+  --cyan-soft: #cdeffb;
+  --pink: #f6b8ea;
+  --pink-tile: #f9ccef;
+  --purple: #b58cff;
+  --lime: #e5ff3a;
+  --refuse: #ff6b6b;
+  --allow: var(--cyan);
+  --ask: var(--pink);
+  /* Text and marks on a pastel tile stay dark in both themes. */
+  --on-pastel: #0a0a0a;
+  --menu: #ffffff;
+  --menu-lift: 0 0 0 1px rgba(10, 10, 10, 0.06), 0 12px 32px rgba(10, 10, 10, 0.1);
+
+  /* Legacy names, kept so places not yet restyled still render. New code uses the names above. */
+  --text2: #2a2a2a;
+  --grey: #8a8a8a;
+  --hair: var(--line);
   --tray: #ffffff;
-  --chip: rgba(20, 20, 20, 0.06);
-  --chip-hi: rgba(20, 20, 20, 0.11);
-  --field: rgba(20, 20, 20, 0.045);
-  --scrim: rgba(20, 20, 20, 0.16);
-  --lift: 0 1px 2px rgba(20, 20, 20, 0.05), 0 18px 48px rgba(20, 20, 20, 0.1);
-  --allow: #2f7a4b;
-  --asked: #a2660f;
-  --refuse: #b3392a;
-  --rail-faded: 0.2;
+  --chip: rgba(10, 10, 10, 0.05);
+  --chip-hi: rgba(10, 10, 10, 0.09);
+  --field: rgba(10, 10, 10, 0.04);
+  --scrim: rgba(10, 10, 10, 0.24);
+  --lift: 0 1px 2px rgba(10, 10, 10, 0.05), 0 18px 48px rgba(10, 10, 10, 0.1);
+  --asked: var(--ask);
+  --accent: var(--primary);
+  --accent-hi: var(--primary-hi);
+  --on-accent: var(--on-primary);
   color-scheme: light;
 }
 
 [data-theme="dark"] {
-  --bg: #24412e;
-  --ink: #f1ead9;
-  --text2: #e2dac8;
-  --sub: #b5b19c;
-  --grey: #8f9580;
-  --hair: #355640;
-  --accent: #f4efe4;
-  --accent-hi: #ffffff;
-  --on-accent: #24412e;
-  --tray: #2b4c36;
-  --chip: rgba(241, 234, 217, 0.1);
-  --chip-hi: rgba(241, 234, 217, 0.17);
-  --field: rgba(241, 234, 217, 0.07);
-  --scrim: rgba(6, 16, 9, 0.42);
-  --lift: 0 1px 2px rgba(6, 16, 9, 0.2), 0 18px 48px rgba(6, 16, 9, 0.32);
-  --allow: #a9d4a4;
-  --asked: #e8c98a;
-  --refuse: #f0a593;
-  --rail-faded: 0.24;
+  --bg: #0e0e10;
+  --tile: #18181b;
+  --tile-hi: #232327;
+  --ink: #f5f5f5;
+  --sub: #a1a1aa;
+  --line: #27272a;
+  --primary: #f5f5f5;
+  --primary-hi: #ffffff;
+  --on-primary: #0a0a0a;
+  --cyan-soft: rgba(34, 201, 242, 0.32);
+  --menu: #1c1c1f;
+  --menu-lift: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 12px 32px rgba(0, 0, 0, 0.45);
+
+  --text2: #e4e4e7;
+  --grey: #71717a;
+  --tray: #18181b;
+  --chip: rgba(245, 245, 245, 0.08);
+  --chip-hi: rgba(245, 245, 245, 0.14);
+  --field: rgba(245, 245, 245, 0.06);
+  --scrim: rgba(0, 0, 0, 0.55);
+  --lift: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 18px 48px rgba(0, 0, 0, 0.5);
   color-scheme: dark;
 }
 
 @theme inline {
   --color-bg: var(--bg);
+  --color-tile: var(--tile);
+  --color-tile-hi: var(--tile-hi);
   --color-ink: var(--ink);
-  --color-text2: var(--text2);
   --color-sub: var(--sub);
+  --color-line: var(--line);
+  --color-primary: var(--primary);
+  --color-primary-hi: var(--primary-hi);
+  --color-on-primary: var(--on-primary);
+  --color-cyan: var(--cyan);
+  --color-cyan-soft: var(--cyan-soft);
+  --color-pink: var(--pink);
+  --color-pink-tile: var(--pink-tile);
+  --color-purple: var(--purple);
+  --color-lime: var(--lime);
+  --color-refuse: var(--refuse);
+  --color-allow: var(--allow);
+  --color-ask: var(--ask);
+  --color-on-pastel: var(--on-pastel);
+  --color-menu: var(--menu);
+  --color-text2: var(--text2);
   --color-grey: var(--grey);
   --color-hair: var(--hair);
-  --color-accent: var(--accent);
-  --color-accent-hi: var(--accent-hi);
-  --color-on-accent: var(--on-accent);
   --color-tray: var(--tray);
   --color-chip: var(--chip);
   --color-chip-hi: var(--chip-hi);
   --color-field: var(--field);
   --color-scrim: var(--scrim);
-  --color-allow: var(--allow);
   --color-asked: var(--asked);
-  --color-refuse: var(--refuse);
-  --font-sans: var(--font-inter-tight), system-ui, sans-serif;
+  --color-accent: var(--accent);
+  --color-accent-hi: var(--accent-hi);
+  --color-on-accent: var(--on-accent);
+  --font-sans: var(--font-inter), system-ui, sans-serif;
+  --font-serif: var(--font-playfair), Georgia, serif;
   --font-mono: var(--font-plex-mono), ui-monospace, monospace;
   --shadow-lift: var(--lift);
+  --shadow-menu: var(--menu-lift);
+  --radius-tile: 28px;
 }
 
 @layer base {
@@ -88,7 +126,7 @@
     -webkit-tap-highlight-color: transparent;
   }
   :where(a, button, [tabindex]):focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--ink);
     outline-offset: 3px;
   }
 }
@@ -105,6 +143,104 @@
 }
 
 @layer components {
+  .tile {
+    position: relative;
+    border-radius: var(--radius-tile);
+    background: var(--tile);
+    padding: 24px;
+  }
+  @media (min-width: 768px) {
+    .tile {
+      padding: 28px;
+    }
+  }
+  .tile-title {
+    font-size: 22px;
+    line-height: 28px;
+    font-weight: 500;
+    letter-spacing: -0.02em;
+  }
+  .serif-title {
+    font-family: var(--font-serif);
+    font-size: 30px;
+    line-height: 36px;
+    font-weight: 400;
+    letter-spacing: -0.01em;
+  }
+  .money {
+    font-family: var(--font-serif);
+    font-weight: 400;
+    font-variant-numeric: tabular-nums lining-nums;
+    letter-spacing: -0.02em;
+  }
+  /* "+ 12%" and "77% used": an outlined pill at a tile's top right. */
+  .chip-outline {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 999px;
+    box-shadow: inset 0 0 0 1px currentColor;
+    font-size: 15px;
+    line-height: 1;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 56px;
+    padding: 0 28px;
+    border-radius: 999px;
+    font-size: 16px;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 0.2s ease, color 0.2s ease, transform 0.15s ease, opacity 0.2s ease;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  .pill:active {
+    transform: scale(0.98);
+  }
+  .pill[disabled] {
+    cursor: default;
+    opacity: 0.5;
+  }
+  .pill-primary {
+    background: var(--primary);
+    color: var(--on-primary);
+  }
+  .pill-secondary {
+    background: var(--tile-hi);
+    color: var(--ink);
+  }
+  /* Black in both themes, for pills on a pastel tile. */
+  .pill-ink {
+    background: #0a0a0a;
+    color: #ffffff;
+  }
+  .round-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: var(--tile);
+    color: var(--ink);
+    cursor: pointer;
+    transition: background-color 0.2s ease, transform 0.15s ease;
+  }
+  .round-btn:active {
+    transform: scale(0.96);
+  }
   .btn {
     display: inline-flex;
     align-items: center;
@@ -125,8 +261,8 @@
     transform: scale(0.97);
   }
   .btn-fill {
-    background: var(--accent);
-    color: var(--on-accent);
+    background: var(--primary);
+    color: var(--on-primary);
   }
   .btn-sm {
     height: 30px;
@@ -145,7 +281,8 @@
     display: inline-flex;
     align-items: center;
     gap: 3px;
-    color: var(--accent);
+    color: var(--ink);
+    font-weight: 500;
     letter-spacing: -0.01em;
   }
   .icon-btn {
@@ -167,15 +304,6 @@
   .icon-btn svg {
     width: 15px;
     height: 15px;
-  }
-  /* Content scrolling under the fixed header fades out instead of being cut. */
-  .header-fade::after {
-    content: "";
-    position: absolute;
-    inset: 100% 0 auto;
-    height: 20px;
-    background: linear-gradient(var(--bg), color-mix(in srgb, var(--bg) 0%, transparent));
-    pointer-events: none;
   }
   /* Two stacked drawings, light and dark; the theme only changes their opacity. */
   .art {
@@ -204,11 +332,24 @@
     border-radius: 8px;
     animation: skeleton-breathe 1.6s ease-in-out infinite;
   }
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .btn-fill:not([disabled]):hover {
-    background: var(--accent-hi);
+  .btn-fill:not([disabled]):hover,
+  .pill-primary:not([disabled]):hover {
+    background: var(--primary-hi);
+  }
+  .pill-secondary:not([disabled]):hover {
+    background: color-mix(in srgb, var(--tile-hi) 90%, var(--ink));
+  }
+  .pill-ink:not([disabled]):hover {
+    background: #2a2a2a;
   }
   .more:hover {
     text-decoration: underline;
@@ -216,6 +357,9 @@
   }
   .icon-btn:hover {
     background: var(--chip-hi);
+  }
+  .round-btn:hover {
+    background: var(--tile-hi);
   }
 }
 
@@ -230,6 +374,8 @@
     animation: none;
   }
   .btn:active,
+  .pill:active,
+  .round-btn:active,
   .icon-btn:active {
     transform: none;
   }

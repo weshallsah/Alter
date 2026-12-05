@@ -46,7 +46,7 @@ export function AccountBar({
   return (
     <form onSubmit={submit} aria-label="Account to learn from">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <label className="flex h-[52px] min-w-0 items-center gap-3 rounded-[16px] bg-field px-4 sm:flex-1 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent">
+        <label className="flex h-[52px] min-w-0 items-center gap-3 rounded-[16px] bg-field px-4 sm:flex-1 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink">
           <span className="flex-none text-[13px] text-sub">Account</span>
           <input
             value={account}

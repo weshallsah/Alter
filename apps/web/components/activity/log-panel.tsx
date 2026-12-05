@@ -71,7 +71,7 @@ export function LogPanel({
               <select
                 value={card}
                 onChange={(e) => setCard(e.target.value)}
-                className="h-[28px] w-full cursor-pointer appearance-none truncate rounded-full bg-chip pr-8 pl-3 text-[13px] text-sub outline-none hover:bg-chip-hi focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                className="h-[28px] w-full cursor-pointer appearance-none truncate rounded-full bg-chip pr-8 pl-3 text-[13px] text-sub outline-none hover:bg-chip-hi focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
               >
                 <option value="all">All cards</option>
                 {cardOptions.map(([id, sentence]) => (

@@ -27,7 +27,7 @@ export function HeartbeatLine({ lastTickAt, every, now }: { lastTickAt: string |
   const a = ago(age);
   return (
     <p className="flex items-center gap-2 text-[13px] leading-[18px] text-sub" role="status" aria-live="off">
-      <span aria-hidden="true" className={cx("size-2 flex-none rounded-full", quiet ? "bg-[var(--viz-ask)]" : "live-dot bg-accent")} />
+      <span aria-hidden="true" className={cx("size-2 flex-none rounded-full", quiet ? "bg-[var(--viz-ask)]" : "live-dot bg-allow")} />
       <span className="tabular-nums">
         {quiet ? "Not checking in · last check " : "Checked "}
         {a.value} {a.unit} ago
