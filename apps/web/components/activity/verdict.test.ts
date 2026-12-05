@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { shownVerdict } from "./types";
+import { shownExplanation, shownVerdict } from "./types";
 
 const row = (verdict: "allow" | "ask" | "refuse", txStatus: string | null, failedCheck: string | null = null, event = "evaluated") => ({ event, verdict, txStatus, failedCheck });
 
@@ -17,5 +17,19 @@ describe("shownVerdict", () => {
   });
   it("leaves owner answers alone", () => {
     expect(shownVerdict(row("allow", null, null, "approved")).verdict).toBe("allow");
+  });
+});
+
+describe("shownExplanation", () => {
+  const base = { event: "evaluated", verdict: "allow" as const, failedCheck: null };
+  it("leads with the vault's reason when the vault refused the trade", () => {
+    const explanation = "Allowed. SAUCE is on the allowed list. Your vault refused it: Alter's agent no longer holds its key.";
+    expect(shownExplanation({ ...base, txStatus: "CONTRACT_REVERT_EXECUTED", explanation })).toBe(
+      "Your vault refused it: Alter's agent no longer holds its key. Your Charter would have allowed it.",
+    );
+    expect(shownExplanation({ ...base, txStatus: null, explanation: "Allowed. Old wording." })).toBe("Your vault refused the trade on-chain. Your Charter would have allowed it.");
+  });
+  it("keeps every other explanation as written", () => {
+    expect(shownExplanation({ ...base, txStatus: "SUCCESS", explanation: "Allowed. Fine." })).toBe("Allowed. Fine.");
   });
 });

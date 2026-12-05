@@ -9,7 +9,7 @@ import type { DecisionRow, Verdict } from "@/lib/types";
 import { verdictColor } from "./decisions-panel";
 import { Panel, PanelEmpty } from "./panel";
 import { agoText, hbar } from "./scale";
-import { RULES, shownVerdict, VERDICTS, type ActivityCard } from "./types";
+import { RULES, shownExplanation, shownVerdict, VERDICTS, type ActivityCard } from "./types";
 
 type VerdictFilter = Verdict | "all";
 
@@ -142,7 +142,7 @@ function LogRow({ d, now }: { d: DecisionRow; now: number }) {
           {agoText(now - Date.parse(d.createdAt))}
         </time>
       </div>
-      <p className="mt-1 line-clamp-2 pl-4 text-[13px] leading-[18px] text-sub">{d.explanation}</p>
+      <p className="mt-1 line-clamp-2 pl-4 text-[13px] leading-[18px] text-sub">{shownExplanation(d)}</p>
       <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 pl-4 font-mono text-[11.5px]">
         {d.hcsUrl && d.hcsSequence !== null ? (
           <a href={d.hcsUrl} target="_blank" rel="noreferrer" className="more">
@@ -153,7 +153,7 @@ function LogRow({ d, now }: { d: DecisionRow; now: number }) {
         )}
         {d.txUrl ? (
           <a href={d.txUrl} target="_blank" rel="noreferrer" className="more">
-            Trade ›
+            {shown.rule === "onchain_rejected" ? "Rejected trade" : "Trade"} ›
           </a>
         ) : null}
       </div>

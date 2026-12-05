@@ -114,3 +114,11 @@ export function shownVerdict(d: { event: string; verdict: Verdict; failedCheck: 
   if (d.event === "evaluated" && d.verdict === "allow" && d.txStatus !== "SUCCESS") return { verdict: "refuse", rule: "onchain_rejected" };
   return { verdict: d.verdict, rule: d.verdict === "refuse" ? d.failedCheck : null };
 }
+
+/** The line under a log row: for a trade the vault refused, why the vault refused it, not the Charter's "allowed". */
+export function shownExplanation(d: { event: string; verdict: Verdict; failedCheck: string | null; txStatus: string | null; explanation: string }): string {
+  if (shownVerdict(d).rule !== "onchain_rejected") return d.explanation;
+  const at = d.explanation.indexOf("Your vault refused it");
+  const vault = at >= 0 ? d.explanation.slice(at).trim() : "Your vault refused the trade on-chain.";
+  return `${vault} Your Charter would have allowed it.`;
+}
