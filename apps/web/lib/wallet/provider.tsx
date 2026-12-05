@@ -5,7 +5,7 @@ import { api } from "../client";
 import type { Call, Me } from "../types";
 import type { Preferred, WalletBackend } from "./backend";
 import { NOT_CONFIGURED, walletConfigured, wcProjectId } from "./config";
-import { plainWalletError } from "./errors";
+import { plainWalletError, txIdOf } from "./errors";
 import { requestSignIn, signInSequence, type SignInRequest } from "./sign-in";
 
 export type WalletStatus = "idle" | "connecting" | "signing" | "ready" | "error";
@@ -24,10 +24,15 @@ export interface Wallet {
   /** Fetches the nonce and the exact message, so the tray can show it before signing. */
   prepareSignIn: () => Promise<SignInRequest>;
   signIn: (prepared?: SignInRequest) => Promise<Me>;
-  signCall: (call: Call) => Promise<string>;
+  /** `vault`: the contract the call must target; defaults to the signed-in vault (pass it for a vault just deployed). */
+  signCall: (call: Call, opts?: { vault?: string }) => Promise<string>;
   signSchedule: (scheduleId: string) => Promise<string>;
+  /** Gives up on a wallet that never answered: the pending signature rejects and the status resets. */
+  cancelSigning: () => void;
   refresh: () => Promise<Me | null>;
 }
+
+export const CANCELLED = "You cancelled. If your wallet still shows the request, decline it there.";
 
 const WalletContext = createContext<Wallet | null>(null);
 
@@ -63,6 +68,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [checked, setChecked] = useState(false);
   const meRef = useRef<Me | null>(null);
+  const cancels = useRef(new Set<(err: Error) => void>());
   const backendRef = useRef<Promise<WalletBackend> | null>(null);
 
   const backend = useCallback(() => {
@@ -80,11 +86,30 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     if (next) setAccount(next.accountId);
   }, [setAccount]);
 
+  /** Races a wallet request against Cancel; the wallet may still answer later, but nothing waits for it. */
+  const cancellable = useCallback(<T,>(work: Promise<T>): Promise<T> => {
+    let reject!: (err: Error) => void;
+    const cancelled = new Promise<never>((_, r) => (reject = r));
+    cancels.current.add(reject);
+    return Promise.race([work, cancelled]).finally(() => cancels.current.delete(reject));
+  }, []);
+
+  const cancelSigning = useCallback(() => {
+    const pending = [...cancels.current];
+    cancels.current.clear();
+    pending.forEach((reject) => reject(Object.assign(new Error(CANCELLED), { cancelled: true })));
+    setError(null);
+    setStatus(meRef.current ? "ready" : "idle");
+  }, []);
+
   const fail = useCallback((err: unknown): never => {
+    if ((err as { cancelled?: boolean } | null)?.cancelled) throw err;
     const words = plainWalletError(err);
     setStatus("error");
     setError(words);
-    throw new Error(words);
+    // Keeps the failed transaction's ID so the error toast can link it on HashScan.
+    const txId = txIdOf(err);
+    throw Object.assign(new Error(words), txId ? { txId } : {});
   }, []);
 
   const refresh = useCallback(async () => {
@@ -148,14 +173,16 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       setError(null);
       try {
         const b = await backend();
-        const next = await signInSequence(
-          {
-            post: (path, body) => api(path, "POST", body),
-            get: (path) => api(path),
-            signMessage: (id, message) => b.signMessage(id, message),
-          },
-          id,
-          prepared,
+        const next = await cancellable(
+          signInSequence(
+            {
+              post: (path, body) => api(path, "POST", body),
+              get: (path) => api(path),
+              signMessage: (id, message) => b.signMessage(id, message),
+            },
+            id,
+            prepared,
+          ),
         );
         applyMe(next);
         setStatus("ready");
@@ -164,7 +191,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
         return fail(err);
       }
     },
-    [applyMe, backend, fail],
+    [applyMe, backend, cancellable, fail],
   );
 
   const disconnect = useCallback(async () => {
@@ -183,24 +210,31 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       setStatus("signing");
       setError(null);
       try {
-        const b = await backend();
-        const connected = (await b.restore()) ?? (await b.connect("any"));
-        setAccount(connected);
-        if (connected !== signedIn.accountId) {
-          throw new Error(`Your wallet is on ${connected}, but you signed in as ${signedIn.accountId}. Switch accounts in your wallet.`);
-        }
-        const txId = await b.execute(connected, await build());
+        // Built (and checked) before the wallet is asked anything.
+        const tx = await build();
+        const txId = await cancellable(
+          (async () => {
+            const b = await backend();
+            const connected = (await b.restore()) ?? (await b.connect("any"));
+            setAccount(connected);
+            if (connected !== signedIn.accountId) {
+              throw new Error(`Your wallet is on ${connected}, but you signed in as ${signedIn.accountId}. Switch accounts in your wallet.`);
+            }
+            return b.execute(connected, tx);
+          })(),
+        );
         setStatus("ready");
         return txId;
       } catch (err) {
         return fail(err);
       }
     },
-    [backend, fail, setAccount],
+    [backend, cancellable, fail, setAccount],
   );
 
   const signCall = useCallback(
-    (call: Call) => execute(async () => (await import("./transactions")).contractExecuteTx(call)),
+    (call: Call, opts?: { vault?: string }) =>
+      execute(async () => (await import("./transactions")).contractExecuteTx(call, opts?.vault ?? meRef.current?.vault?.contractId)),
     [execute],
   );
   const signSchedule = useCallback(
@@ -222,9 +256,10 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       signIn,
       signCall,
       signSchedule,
+      cancelSigning,
       refresh,
     }),
-    [account, me, status, error, checked, connect, disconnect, prepareSignIn, signIn, signCall, signSchedule, refresh],
+    [account, me, status, error, checked, connect, disconnect, prepareSignIn, signIn, signCall, signSchedule, cancelSigning, refresh],
   );
 
   return <WalletContext.Provider value={value}>{children}</WalletContext.Provider>;

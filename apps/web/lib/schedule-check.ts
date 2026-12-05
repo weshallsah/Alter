@@ -1,0 +1,134 @@
+import { walletAbi } from "@alter/chain/abi";
+import { proto } from "@hiero-ledger/proto";
+import { bytesToHex, decodeFunctionData, toFunctionSelector } from "viem";
+
+export const MIRROR = "https://testnet.mirrornode.hedera.com";
+const OWNER_SWAP = toFunctionSelector("ownerSwap(address,uint256,uint256)");
+
+/** What the scheduled transaction body actually holds. */
+export interface DecodedSchedule {
+  kind: string;
+  /** "0.0.N" when the call names the contract by number, else null. */
+  contractNum: string | null;
+  /** Lower-case 0x address when the call names the contract by EVM address, else null. */
+  contractEvm: string | null;
+  gas: number;
+  payableTinybar: bigint;
+  selector: string | null;
+  fn: string | null;
+  tokenOut: string | null;
+  amountIn: bigint | null;
+  minAmountOut: bigint | null;
+}
+
+export interface ScheduleExpect {
+  vault: { contractId: string; address: string };
+  /** Token ID ("0.0.N") or EVM address the ask shows. */
+  tokenOut: string;
+  amountInTinybar: bigint;
+  minAmountOut: bigint | null;
+}
+
+const toNum = (v: unknown) => (v == null ? 0 : typeof v === "number" ? v : Number(String(v)));
+const toBig = (v: unknown) => (v == null ? 0n : BigInt(String(v)));
+
+/** "0.0.15058" -> "0x0000000000000000000000000000000000003ad2". */
+export function longZero(id: string): string | null {
+  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(id);
+  if (!m) return null;
+  return `0x${BigInt(m[1]!).toString(16).padStart(8, "0")}${BigInt(m[2]!).toString(16).padStart(16, "0")}${BigInt(m[3]!).toString(16).padStart(16, "0")}`;
+}
+
+const asAddress = (idOrAddress: string) => (/^0x[0-9a-fA-F]{40}$/.test(idOrAddress) ? idOrAddress.toLowerCase() : longZero(idOrAddress));
+
+export const toTinybar = (hbar: number) => BigInt(Math.round(hbar * 1e8));
+
+/** Decodes the mirror node's `transaction_body` (base64 SchedulableTransactionBody). Reads the proto directly: the SDK drops a contract's EVM address. */
+export function decodeSchedule(base64: string): DecodedSchedule {
+  const body = proto.SchedulableTransactionBody.decode(Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)));
+  const kind = body.data ?? "unknown";
+  const empty: DecodedSchedule = { kind, contractNum: null, contractEvm: null, gas: 0, payableTinybar: 0n, selector: null, fn: null, tokenOut: null, amountIn: null, minAmountOut: null };
+  const call = body.contractCall;
+  if (kind !== "contractCall" || !call) return empty;
+  const id = call.contractID as proto.ContractID | null | undefined;
+  const byEvm = id?.contract === "evmAddress" && id.evmAddress && id.evmAddress.length === 20;
+  const out: DecodedSchedule = {
+    ...empty,
+    contractNum: id && !byEvm ? `${toNum(id.shardNum)}.${toNum(id.realmNum)}.${toNum(id.contractNum)}` : null,
+    contractEvm: byEvm ? bytesToHex(id!.evmAddress!).toLowerCase() : null,
+    gas: toNum(call.gas),
+    payableTinybar: toBig(call.amount),
+  };
+  const data = call.functionParameters ? bytesToHex(call.functionParameters) : "0x";
+  if (data.length < 10) return out;
+  out.selector = data.slice(0, 10);
+  try {
+    const d = decodeFunctionData({ abi: walletAbi, data });
+    out.fn = d.functionName;
+    if (d.functionName === "ownerSwap") {
+      const [token, amount, min] = d.args as readonly [string, bigint, bigint];
+      out.tokenOut = token.toLowerCase();
+      out.amountIn = amount;
+      out.minAmountOut = min;
+    }
+  } catch {
+    // Not an AlterVault function: fn stays null and the check refuses it.
+  }
+  return out;
+}
+
+/** Each way the schedule differs from what Alter shows; empty means it matches. */
+export function checkSchedule(d: DecodedSchedule, e: ScheduleExpect): string[] {
+  const problems: string[] = [];
+  if (d.kind !== "contractCall") return [`It is a ${d.kind} transaction, not a call to your vault.`];
+  const vaultEvm = e.vault.address.toLowerCase();
+  const onVault =
+    (d.contractNum !== null && d.contractNum === e.vault.contractId) ||
+    (d.contractEvm !== null && (d.contractEvm === vaultEvm || d.contractEvm === longZero(e.vault.contractId)));
+  if (!onVault) problems.push("It calls a contract that is not your vault.");
+  if (d.selector !== OWNER_SWAP || d.fn !== "ownerSwap") problems.push("It is not an ownerSwap call.");
+  if (d.payableTinybar !== 0n) problems.push("It sends HBAR with the call.");
+  if (d.fn === "ownerSwap") {
+    if (d.tokenOut !== asAddress(e.tokenOut)) problems.push("It buys a different token.");
+    if (d.amountIn !== e.amountInTinybar) problems.push("It spends a different amount.");
+    if (e.minAmountOut === null || d.minAmountOut !== e.minAmountOut) problems.push("It accepts a different minimum.");
+  }
+  return problems;
+}
+
+export interface MirrorSchedule {
+  transaction_body: string;
+  deleted?: boolean;
+  executed_timestamp?: string | null;
+}
+
+/** Reads the schedule from the testnet mirror node. */
+export async function fetchSchedule(scheduleId: string, get: typeof fetch = fetch): Promise<MirrorSchedule> {
+  if (!/^\d+\.\d+\.\d+$/.test(scheduleId)) throw new Error("That schedule ID is not valid.");
+  const res = await get(`${MIRROR}/api/v1/schedules/${scheduleId}`, { cache: "no-store" });
+  if (!res.ok) throw new Error(`Could not read the schedule from Hedera (HTTP ${res.status}).`);
+  const body = (await res.json()) as MirrorSchedule;
+  if (typeof body?.transaction_body !== "string") throw new Error("Hedera returned the schedule without its transaction.");
+  return body;
+}
+
+/** Token decimals from the mirror node, or null when they can't be read. */
+export async function fetchDecimals(tokenId: string, get: typeof fetch = fetch): Promise<number | null> {
+  if (!/^\d+\.\d+\.\d+$/.test(tokenId)) return null;
+  try {
+    const res = await get(`${MIRROR}/api/v1/tokens/${tokenId}`, { cache: "force-cache" });
+    if (!res.ok) return null;
+    const d = Number(((await res.json()) as { decimals?: string | number }).decimals);
+    return Number.isInteger(d) && d >= 0 && d <= 36 ? d : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 123450000n with 8 decimals -> "1.2345". */
+export function unitsText(units: bigint, decimals: number): string {
+  if (decimals === 0) return units.toString();
+  const s = units.toString().padStart(decimals + 1, "0");
+  const frac = s.slice(-decimals).replace(/0+$/, "");
+  return frac ? `${s.slice(0, -decimals)}.${frac}` : s.slice(0, -decimals);
+}

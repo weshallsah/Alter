@@ -1,0 +1,81 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ToastProvider } from "@/components/toast";
+import { useTray } from "@/components/tray";
+import type { Call } from "@/lib/types";
+import type { Wallet } from "@/lib/wallet";
+import { fakeWallet } from "@/test/fake-wallet";
+import { SignTray } from "./sign-tray";
+
+const w = vi.hoisted(() => ({ current: null as unknown as Wallet }));
+vi.mock("@/lib/wallet", async (orig) => ({ ...(await orig<object>()), useWallet: () => w.current }));
+
+const calls: Call[] = [
+  { contractId: "0.0.7001", fn: "setPaused", args: [true], gas: 100_000, label: "Pause your vault" },
+  { contractId: "0.0.7001", fn: "setLimits", args: ["100000000", "300000000"], gas: 150_000, label: "Set your limits" },
+];
+
+function Harness({ commit }: { commit: (ids: string[]) => Promise<void> }) {
+  const tray = useTray();
+  return (
+    <>
+      <button type="button" onClick={tray.show}>
+        Open
+      </button>
+      <SignTray tray={tray} reviewTitle="Review" plan={async () => calls} commit={commit} done={{ title: "Saved", text: "Saved.", toast: "Saved" }} />
+    </>
+  );
+}
+
+const button = (name: string | RegExp) => screen.findByRole("button", { name });
+
+beforeEach(() => {
+  w.current = fakeWallet();
+});
+afterEach(cleanup);
+
+describe("SignTray", () => {
+  it("never signs again when only the commit failed", async () => {
+    let n = 0;
+    w.current.signCall = vi.fn(async () => `0.0.42@170000000${++n}.000000000`);
+    const commit = vi.fn().mockRejectedValueOnce(new Error("Alter is down.")).mockResolvedValueOnce(undefined);
+    render(
+      <ToastProvider>
+        <Harness commit={commit} />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByText("Open"));
+    fireEvent.click(await button("Sign 2 calls"));
+    expect((await screen.findAllByText("Your signatures are done, but Alter could not save them: Alter is down.")).length).toBeGreaterThan(0);
+    fireEvent.click(await button("Try again"));
+    await screen.findByText("Saved.");
+    expect(w.current.signCall).toHaveBeenCalledTimes(2);
+    expect(commit).toHaveBeenCalledTimes(2);
+    expect(commit.mock.calls[1]![0]).toEqual(["0.0.42@1700000001.000000000", "0.0.42@1700000002.000000000"]);
+  });
+
+  it("signs only the calls left after a wallet failure", async () => {
+    const signCall = vi
+      .fn()
+      .mockResolvedValueOnce("0.0.42@1.1")
+      .mockRejectedValueOnce(Object.assign(new Error("The vault refused the call."), { txId: "0.0.42@2.2" }))
+      .mockResolvedValueOnce("0.0.42@3.3");
+    w.current.signCall = signCall;
+    const commit = vi.fn(async () => {});
+    render(
+      <ToastProvider>
+        <Harness commit={commit} />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByText("Open"));
+    fireEvent.click(await button("Sign 2 calls"));
+    const view = await screen.findByRole("link", { name: "View" });
+    expect(view.getAttribute("href")).toBe("https://hashscan.io/testnet/transaction/0.0.42-2-2");
+    fireEvent.click(await button("Sign the rest"));
+    await screen.findByText("Saved.");
+    expect(signCall).toHaveBeenCalledTimes(3);
+    expect(signCall.mock.calls[2]![0]).toBe(calls[1]);
+    expect(commit).toHaveBeenCalledWith(["0.0.42@1.1", "0.0.42@3.3"]);
+  });
+});

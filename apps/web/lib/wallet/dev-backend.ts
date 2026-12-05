@@ -1,6 +1,7 @@
 import type { Transaction } from "@hiero-ledger/sdk";
 import type { WalletBackend } from "./backend";
 import { signerAccountId } from "./config";
+import { failedTx, fetchRevertData, isRevert } from "./revert";
 import { freezeForPayer, toBase64 } from "./transactions";
 
 const CONNECTED = "alter.devSigner.connected";
@@ -47,11 +48,18 @@ export async function createDevBackend(): Promise<WalletBackend> {
     },
     async execute(accountId: string, tx: Transaction) {
       freezeForPayer(tx, accountId);
-      const { transactionId } = await call<{ transactionId: string }>("hedera_signAndExecuteTransaction", {
-        signerAccountId: signerAccountId(accountId),
-        transactionList: toBase64(tx.toBytes()),
-      });
-      return transactionId;
+      try {
+        const { transactionId } = await call<{ transactionId: string }>("hedera_signAndExecuteTransaction", {
+          signerAccountId: signerAccountId(accountId),
+          transactionList: toBase64(tx.toBytes()),
+        });
+        return transactionId;
+      } catch (err) {
+        // Only a failed receipt means the transaction reached Hedera and has a page to link.
+        if (!(err instanceof Error) || !err.message.includes("failed on Hedera")) throw err;
+        const txId = tx.transactionId!.toString();
+        throw failedTx(err, txId, isRevert(err) ? await fetchRevertData(txId) : null);
+      }
     },
   };
 }

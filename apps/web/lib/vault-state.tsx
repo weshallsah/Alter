@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "./client";
+import { createPollGate } from "./poll-gate";
 import type { ApprovalRow, VaultView } from "./types";
 import { useWallet } from "./wallet";
 
@@ -39,32 +40,36 @@ export function VaultStateProvider({ children }: { children: ReactNode }) {
   const [pending, setPending] = useState<ApprovalRow[] | null>(null);
   const dropped = useRef(new Set<string>());
   const key = useRef(vaultId);
+  const gate = useRef(createPollGate()).current;
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (tick = false) => {
     const forVault = key.current;
     if (!forVault) return;
+    const ticket = gate.start(tick);
+    if (ticket === null) return;
     const [w, a] = await Promise.allSettled([
       api<{ wallet: VaultView }>("/wallet"),
       api<{ approvals: ApprovalRow[] }>("/approvals?status=pending"),
     ]);
-    if (key.current !== forVault) return;
+    if (!gate.finish(ticket) || key.current !== forVault) return;
     if (w.status === "fulfilled") {
       setView(w.value.wallet);
       setViewError(null);
     } else setViewError((w.reason as Error).message);
     if (a.status === "fulfilled") setPending(a.value.approvals.filter((x) => !dropped.current.has(x.id)));
-  }, []);
+  }, [gate]);
 
   useEffect(() => {
     key.current = vaultId;
+    gate.reset();
     setView(null);
     setViewError(null);
     setPending(null);
     if (!vaultId) return;
     void load();
-    const t = setInterval(() => void load(), POLL_MS);
+    const t = setInterval(() => void load(true), POLL_MS);
     return () => clearInterval(t);
-  }, [vaultId, load]);
+  }, [vaultId, load, gate]);
 
   const dropPending = useCallback((id: string) => {
     dropped.current.add(id);
@@ -79,7 +84,7 @@ export function VaultStateProvider({ children }: { children: ReactNode }) {
       view,
       viewError,
       pending,
-      refresh: load,
+      refresh: () => load(),
       dropPending,
     }),
     [wallet.checked, wallet.me, vaultId, view, viewError, pending, load, dropPending],

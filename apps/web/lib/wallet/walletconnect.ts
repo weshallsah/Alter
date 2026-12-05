@@ -7,6 +7,7 @@ import {
 import { AccountId, LedgerId, type Transaction } from "@hiero-ledger/sdk";
 import type { Preferred, WalletBackend } from "./backend";
 import { signerAccountId } from "./config";
+import { failedTx, fetchRevertData, isRevert } from "./revert";
 import { freezeForPayer } from "./transactions";
 
 export async function createWalletConnectBackend(projectId: string): Promise<WalletBackend> {
@@ -72,8 +73,13 @@ export async function createWalletConnectBackend(projectId: string): Promise<Wal
       const signer = connector.getSigner(AccountId.fromString(accountId));
       freezeForPayer(tx, accountId);
       const response = await tx.executeWithSigner(signer);
-      await response.getReceiptWithSigner(signer);
-      return response.transactionId.toString();
+      const txId = response.transactionId.toString();
+      try {
+        await response.getReceiptWithSigner(signer);
+      } catch (err) {
+        throw failedTx(err, txId, isRevert(err) ? await fetchRevertData(txId) : null);
+      }
+      return txId;
     },
   };
 }

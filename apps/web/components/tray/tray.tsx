@@ -41,6 +41,15 @@ interface TrayProps {
 
 const surfaceId = (id: string) => `tray-surface-${id}`;
 
+/** The content waits for ~60% of the surface's travel, so it never hangs outside the growing surface. */
+export const CONTENT_DELAY_S = 0.18;
+
+/** The resting background of a trigger's surface ("bg-accent group-hover:bg-accent-hi" -> "bg-accent"); null when it has none. */
+export function bloomClass(surfaceClassName: string | null | undefined): string | null {
+  const bg = surfaceClassName?.split(/\s+/).find((c) => c.startsWith("bg-") && !c.includes(":"));
+  return bg && bg !== "bg-transparent" && bg !== "bg-tray" ? bg : null;
+}
+
 /**
  * The button a tray grows out of. Its background is the tray's surface: on open it travels
  * from the button to the tray, and back on close.
@@ -58,6 +67,10 @@ export function TrayTrigger({
   radius?: number;
   surfaceClassName?: string;
 } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "type">) {
+  const surfaceRef = tray.surfaceRef;
+  useLayoutEffect(() => {
+    surfaceRef.current = surfaceClassName;
+  }, [surfaceRef, surfaceClassName]);
   return (
     <button
       {...rest}
@@ -92,8 +105,25 @@ export function TrayTrigger({
   );
 }
 
+/** After this long without an answer the wallet is likely stuck, so the tray lets go. */
+export const WALLET_PATIENCE_MS = 90_000;
+const STALLED = "Your wallet hasn't answered. Check it, or cancel.";
+
+function useStalled(active: boolean, ms: number): boolean {
+  const [stalled, setStalled] = useState(false);
+  useEffect(() => {
+    setStalled(false);
+    if (!active) return;
+    const t = setTimeout(() => setStalled(true), ms);
+    return () => clearTimeout(t);
+  }, [active, ms]);
+  return active && stalled;
+}
+
 export function Tray({ tray, steps, step, onBack, error, locked }: TrayProps) {
-  const signing = useWallet().status === "signing";
+  const wallet = useWallet();
+  const signing = wallet.status === "signing";
+  const stalled = useStalled(signing && tray.open, WALLET_PATIENCE_MS);
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
 
@@ -106,7 +136,16 @@ export function Tray({ tray, steps, step, onBack, error, locked }: TrayProps) {
 
   if (!mounted) return null;
   return createPortal(
-    <AnimatePresence>{tray.open ? <TrayPanel key="tray" tray={tray} steps={steps} step={step} onBack={onBack} error={error} locked={locked || signing} /> : null}</AnimatePresence>,
+    <AnimatePresence>{tray.open ? <TrayPanel
+          key="tray"
+          tray={tray}
+          steps={steps}
+          step={step}
+          onBack={onBack}
+          error={error}
+          locked={locked || (signing && !stalled)}
+          stalled={stalled ? wallet.cancelSigning : undefined}
+        /> : null}</AnimatePresence>,
     document.body,
   );
 }
@@ -119,8 +158,10 @@ const stepVariants: Variants = {
 
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
-function TrayPanel({ tray, steps, step, onBack, error, locked }: TrayProps) {
+function TrayPanel({ tray, steps, step, onBack, error, locked, stalled }: TrayProps & { stalled?: () => void }) {
   const titleId = useId();
+  // Read once on open: the trigger's colour at the moment it was pressed.
+  const [bloom] = useState(() => bloomClass(tray.surfaceRef.current));
   const dialogRef = useRef<HTMLDivElement>(null);
   const current = steps[Math.min(step, steps.length - 1)];
   const back = step > 0;
@@ -203,18 +244,21 @@ function TrayPanel({ tray, steps, step, onBack, error, locked }: TrayProps) {
             className="absolute inset-0 overflow-hidden bg-tray shadow-lift"
             style={{ borderRadius: 26 }}
           >
-            <motion.span
-              className="absolute inset-0 bg-accent"
-              initial={{ opacity: 1 }}
-              animate={{ opacity: 0, transition: { duration: 0.28, ease: "easeOut" } }}
-              exit={{ opacity: 1, transition: { duration: 0.3, ease: "easeIn" } }}
-            />
+            {bloom ? (
+              <motion.span
+                data-testid="tray-bloom"
+                className={cx("absolute inset-0", bloom)}
+                initial={{ opacity: 1 }}
+                animate={{ opacity: 0, transition: { duration: 0.28, ease: "easeOut" } }}
+                exit={{ opacity: 1, transition: { duration: 0.24, ease: "easeOut" } }}
+              />
+            ) : null}
           </motion.div>
 
           <motion.div
             className="relative"
             initial={{ opacity: 0, scale: 0.96 }}
-            animate={{ opacity: 1, scale: 1, transition: { ...traySpring, delay: 0.09 } }}
+            animate={{ opacity: 1, scale: 1, transition: { ...traySpring, delay: CONTENT_DELAY_S } }}
             exit={{ opacity: 0, scale: 0.98, transition: exitFast }}
           >
             <div className="flex items-center justify-between gap-4 px-6 pt-5">
@@ -244,7 +288,8 @@ function TrayPanel({ tray, steps, step, onBack, error, locked }: TrayProps) {
             </div>
 
             <motion.div className="relative overflow-hidden" initial={false} animate={{ height: bodyHeight || "auto" }}>
-              <div ref={bodyRef} className="relative px-6 pt-5">
+              {/* pb-1 leaves room for a focused field's outline below the clip. */}
+              <div ref={bodyRef} className="relative px-6 pt-5 pb-1">
                 <AnimatePresence mode="popLayout" initial={false} custom={dir}>
                   <motion.div key={current.key} custom={dir} variants={stepVariants} initial="enter" animate="center" exit="exit">
                     {current.content}
@@ -254,9 +299,16 @@ function TrayPanel({ tray, steps, step, onBack, error, locked }: TrayProps) {
             </motion.div>
 
             <div className="px-6 pb-6">
-              <p aria-live="polite" className="flex min-h-[38px] items-center text-[13px] leading-[1.35] text-refuse">
-                {error ?? ""}
-              </p>
+              <div className="flex min-h-[38px] items-center justify-between gap-3">
+                <p aria-live="polite" className={cx("text-[13px] leading-[1.35]", stalled ? "text-sub" : "text-refuse")}>
+                  {stalled ? STALLED : (error ?? "")}
+                </p>
+                {stalled ? (
+                  <button type="button" className="more flex-none rounded text-[13px]" onClick={stalled}>
+                    Cancel
+                  </button>
+                ) : null}
+              </div>
               {current.primary ? (
                 <button
                   type="button"

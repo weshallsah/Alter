@@ -161,6 +161,8 @@ export interface ApprovalRow {
   status: "pending" | "approved" | "rejected";
   scheduleId: string | null;
   scheduleUrl: string | null;
+  /** The ownerSwap's minimum output in the token's smallest units, as the worker scheduled it. */
+  minAmountOut?: string;
   /** The owner's ScheduleSign transaction, once signed. */
   txId?: string | null;
   txStatus?: string | null;
