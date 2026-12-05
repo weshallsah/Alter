@@ -28,7 +28,7 @@ export const verdict = pgEnum("verdict", ["allow", "ask", "refuse"]);
 export const approvalStatus = pgEnum("approval_status", ["pending", "approved", "rejected"]);
 export const proposalStatus = pgEnum("proposal_status", ["pending", "accepted", "declined"]);
 
-/** One AlterVault per owner, deployed by the api with the agent key. */
+/** One AlterVault per owner, deployed by the api (DEPLOYER_KEY, else the agent key). */
 export const vaults = pgTable("vaults", {
   id: uuid("id").primaryKey().defaultRandom(),
   ownerAccountId: text("owner_account_id").notNull().unique(),

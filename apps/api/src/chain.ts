@@ -7,6 +7,7 @@ import {
   getVaultAllowlist,
   isTokenAllowed,
   mirrorGet,
+  missingDeployEnv,
   readWallet,
   type AccountIdentity,
   type Address,
@@ -36,12 +37,10 @@ export interface ChainOps {
   topicMessageCount(topicId: string): Promise<number>;
 }
 
-const DEPLOY_ENV = ["AGENT_ACCOUNT_ID", "AGENT_KEY", "SAUCERSWAP_ROUTER", "WHBAR_TOKEN_ID", "HEDERA_RPC_URL"];
-
 export const liveChain: ChainOps = {
   accountIdentity: getAccountIdentity,
   async deployVault(input) {
-    const missing = DEPLOY_ENV.filter((name) => !process.env[name]);
+    const missing = missingDeployEnv();
     if (missing.length) throw new HttpError(503, `Vault deploys need ${missing.join(", ")} on the server.`);
     return deployVaultWithAgent(input);
   },
