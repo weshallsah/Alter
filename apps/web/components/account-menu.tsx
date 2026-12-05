@@ -8,30 +8,49 @@ import { ProfileHeader } from "@/components/ui/profile-menu";
 import { setAdvanced, useAdvanced } from "@/lib/advanced";
 import { setDark, useDark } from "@/lib/theme";
 import { formatUsd } from "@/lib/money";
+import { useTokenPrices } from "@/lib/prices";
 import { useUsdRate } from "@/lib/usd";
 import { hbarBig } from "@/lib/vault-calls";
 import { hashscanAccount, useWallet } from "@/lib/wallet";
 
-const MIRROR = "https://testnet.mirrornode.hedera.com/api/v1/accounts/";
+const MIRROR = "https://testnet.mirrornode.hedera.com/api/v1/";
 
-/** The account's own HBAR balance on testnet, read from the mirror while the menu is open. */
-function useAccountHbar(accountId: string | null, active: boolean): number | null | undefined {
-  const [hbar, setHbar] = useState<number | null | undefined>(undefined);
+type Holdings = { hbar: number; tokens: { tokenId: string; symbol: string; amount: number }[] };
+
+/** The account's HBAR and tokens on testnet, read from the mirror while the menu is open. */
+function useAccountHoldings(accountId: string | null, active: boolean): Holdings | null | undefined {
+  const [held, setHeld] = useState<Holdings | null | undefined>(undefined);
   useEffect(() => {
     if (!accountId || !active) return;
     let alive = true;
-    fetch(`${MIRROR}${encodeURIComponent(accountId)}`, { cache: "no-store", signal: AbortSignal.timeout(10_000) })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then(
-        (b: { balance?: { balance?: number } }) => alive && setHbar(typeof b.balance?.balance === "number" ? b.balance.balance / 1e8 : null),
-        () => alive && setHbar(null),
+    const get = (path: string) =>
+      fetch(`${MIRROR}${path}`, { cache: "no-store", signal: AbortSignal.timeout(10_000) }).then((r) =>
+        r.ok ? r.json() : Promise.reject(new Error(String(r.status))),
       );
+    (async () => {
+      const acct = (await get(`accounts/${encodeURIComponent(accountId)}`)) as { balance?: { balance?: number; tokens?: { token_id: string; balance: number }[] } };
+      if (typeof acct.balance?.balance !== "number") throw new Error("no balance");
+      const raw = (acct.balance.tokens ?? []).filter((t) => t.balance > 0);
+      const tokens = await Promise.all(
+        raw.map(async (t) => {
+          const info = (await get(`tokens/${t.token_id}`).catch(() => null)) as { symbol?: string; decimals?: string } | null;
+          const decimals = Number(info?.decimals ?? 0);
+          return { tokenId: t.token_id, symbol: info?.symbol ?? t.token_id, amount: t.balance / 10 ** decimals };
+        }),
+      );
+      return { hbar: acct.balance.balance / 1e8, tokens };
+    })().then(
+      (h) => alive && setHeld(h),
+      () => alive && setHeld(null),
+    );
     return () => {
       alive = false;
     };
   }, [accountId, active]);
-  return hbar;
+  return held;
 }
+
+const amount = (n: number) => n.toLocaleString("en-GB", { maximumFractionDigits: n >= 100 ? 2 : 4 });
 
 /** Signed in: the avatar in the top bar, and a small menu anchored to it. */
 export function AccountMenu() {
@@ -40,8 +59,12 @@ export function AccountMenu() {
   const dark = useDark();
   const [open, setOpen] = useState(false);
   const me = wallet.me;
-  const hbar = useAccountHbar(me?.accountId ?? null, open);
+  const held = useAccountHoldings(me?.accountId ?? null, open);
   const usdPerHbar = useUsdRate();
+  const prices = useTokenPrices(held ? held.tokens.map((t) => t.tokenId) : []);
+  // Tokens count at their testnet pool price; one that can't be priced is left out and said so, never guessed
+  const unpriced = held ? held.tokens.filter((t) => prices[t.tokenId]?.priceHbar == null) : [];
+  const totalHbar = held ? held.hbar + held.tokens.reduce((n, t) => n + t.amount * (prices[t.tokenId]?.priceHbar ?? 0), 0) : 0;
   if (!me) return null;
 
   const items: DropdownMenuItem[] = [
@@ -67,14 +90,19 @@ export function AccountMenu() {
           detail="Hedera testnet"
         >
           <p className="text-[13px] leading-[18px] text-sub">In your account</p>
-          {hbar === undefined ? (
+          {held === undefined ? (
             <p className="mt-0.5 h-[46px] text-[15px] text-sub">Reading…</p>
-          ) : hbar === null ? (
+          ) : held === null ? (
             <p className="mt-0.5 h-[46px] text-[15px] text-sub">Balance unavailable</p>
           ) : (
             <>
-              <p className="money mt-0.5 text-[24px] leading-[28px] text-ink">{usdPerHbar === null ? "–" : formatUsd(hbar * usdPerHbar)}</p>
-              <p className="text-[13px] leading-[18px] text-sub tabular-nums">{hbarBig(hbar)} HBAR</p>
+              <p className="money mt-0.5 text-[24px] leading-[28px] text-ink">{usdPerHbar === null ? "–" : formatUsd(totalHbar * usdPerHbar)}</p>
+              <p className="text-[13px] leading-[18px] text-sub tabular-nums">
+                {[`${hbarBig(held.hbar)} HBAR`, ...held.tokens.map((t) => `${amount(t.amount)} ${t.symbol}`)].join(" · ")}
+              </p>
+              {unpriced.length > 0 && (
+                <p className="text-[12px] leading-[16px] text-sub">{unpriced.map((t) => t.symbol).join(", ")} not priced yet</p>
+              )}
             </>
           )}
         </ProfileHeader>
