@@ -52,6 +52,8 @@ export const CardEvalOutcomeSchema = z.enum([
   "no_trigger",
   "waiting_approval",
   "trade_gap",
+  /** Another card of the owner on the same token already made an intent this tick. */
+  "token_busy",
   "gas_capped",
   "backing_off",
   "revoked",

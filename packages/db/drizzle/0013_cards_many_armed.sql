@@ -1,0 +1,2 @@
+DROP INDEX "cards_owner_armed_token";--> statement-breakpoint
+CREATE INDEX "cards_owner_armed_token" ON "cards" USING btree ("owner_account_id",("action"->>'tokenOut')) WHERE "cards"."status" = 'armed';

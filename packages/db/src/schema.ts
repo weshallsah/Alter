@@ -93,8 +93,8 @@ export const cards = pgTable("cards", {
   createdAt: createdAt(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
-  // One armed card per token per owner.
-  uniqueIndex("cards_owner_armed_token")
+  // Several armed cards may share a token; the api caps how many are armed and the worker lets one buy per move.
+  index("cards_owner_armed_token")
     .on(t.ownerAccountId, sql`(${t.action}->>'tokenOut')`)
     .where(sql`${t.status} = 'armed'`),
 ]);

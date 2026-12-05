@@ -25,7 +25,7 @@ vaults            id pk, owner_account_id text unique not null, owner_evm text n
 sessions          id pk (random 32 bytes, hex), account_id text not null, expires_at timestamptz
 auth_nonces       nonce pk, account_id text, expires_at timestamptz, used_at timestamptz null
 charters          + owner_account_id text not null; unique (owner_account_id, version) replaces unique(version)
-cards             + owner_account_id text not null; "one armed card per token" scoped per owner
+cards             + owner_account_id text not null; up to 10 armed per owner, several may share a token (0013: one buy per token per move, see worker)
 approvals         + owner_account_id text not null (denormalised for listing)
 intents, decisions  scope through card (unchanged columns)
 ```

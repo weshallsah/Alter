@@ -359,11 +359,14 @@ async function runCard(
   state: AgentState,
   budget: GasBudget,
   now: Date,
-): Promise<void> {
+): Promise<boolean> {
   const { db } = deps;
   const tokenId = card.action.tokenOut;
   const scope = { owner: ctx.ownerId, vault: ctx.vault, cardId: card.id };
-  const skip = (outcome: CardEvalOutcome) => ev(deps, { kind: "card_eval", status: "skip", ...scope, detail: { tokenId, outcome } });
+  const skip = (outcome: CardEvalOutcome) => {
+    ev(deps, { kind: "card_eval", status: "skip", ...scope, detail: { tokenId, outcome } });
+    return false;
+  };
 
   // A card with an ask still waiting for the owner stays quiet.
   const waiting = await db
@@ -374,12 +377,14 @@ async function runCard(
     .limit(1);
   if (waiting.length > 0) return skip("waiting_approval");
 
-  // At least MIN_GAP_AFTER_TRADE_MIN after a trade that went through or may have, whatever the card's own cooldown.
+  // At least MIN_GAP_AFTER_TRADE_MIN after a trade of this token by any of the owner's cards that went through
+  // or may have, whatever the card's own cooldown: several cards on one token never stack buys on one move.
   const [lastTrade] = await db
     .select({ at: decisions.createdAt })
     .from(decisions)
     .innerJoin(intents, eq(decisions.intentId, intents.id))
-    .where(and(eq(intents.cardId, card.id), inArray(decisions.txStatus, [...TRADED_STATUSES])))
+    .innerJoin(cards, eq(intents.cardId, cards.id))
+    .where(and(eq(cards.ownerAccountId, ctx.ownerId), eq(intents.tokenOut, tokenId), inArray(decisions.txStatus, [...TRADED_STATUSES])))
     .orderBy(desc(decisions.id))
     .limit(1);
   if (inTradeGap(lastTrade?.at, now)) return skip("trade_gap");
@@ -435,7 +440,7 @@ async function runCard(
     ...scope,
     detail: { tokenId, outcome: matched ? "trigger" : "no_trigger", ...conditionDetail(coreCard, market, cardState) },
   });
-  if (!matched) return;
+  if (!matched) return false;
 
   // The card matched: build the intent from a live quote, then let the pure policy engine decide.
   const spot = spotOut(card.action.sizeAmount, pool.priceHbar, pool.token.decimals);
@@ -526,6 +531,7 @@ async function runCard(
       });
     }
   });
+  return true;
 }
 
 /** A reconcile step of one owner's ask or trade. */
@@ -1118,6 +1124,14 @@ async function readVault(deps: AgentDeps, ctx: VaultCtx): Promise<WalletState> {
   }
 }
 
+/** An owner's cards in the order they are tried: per token, the deepest trigger first, then the oldest card. */
+export function byTrigger<C extends { action: { tokenOut: string }; conditions: { priceChangePct: number } }>(list: C[]): C[] {
+  return list
+    .map((card, i) => ({ card, i }))
+    .sort((a, b) => Math.abs(b.card.conditions.priceChangePct) - Math.abs(a.card.conditions.priceChangePct) || a.i - b.i)
+    .map((x) => x.card);
+}
+
 /** Every owner with an armed card is run against its own vault and Charter. */
 async function runTick(deps: AgentDeps): Promise<TickSummary> {
   const { db } = deps;
@@ -1184,14 +1198,22 @@ async function runTick(deps: AgentDeps): Promise<TickSummary> {
       const charter = charterFromRow(charterRow);
       // One state per vault per tick, so two of its cards firing together share its daily cap.
       const state: AgentState = { paused: wallet.paused, spentTodayAmount: fromTinybar(wallet.spentToday) };
-      for (const card of ownerCards) {
-        const pool = pools.get(card.action.tokenOut);
+      // Several cards may watch one token. At most one of them makes an intent per tick, so one price move
+      // never buys twice; the card with the deepest trigger is tried first.
+      const acted = new Set<string>();
+      for (const card of byTrigger(ownerCards)) {
+        const tokenId = card.action.tokenOut;
+        const pool = pools.get(tokenId);
         if (!pool) {
-          ev(deps, { kind: "card_eval", status: "skip", owner: ownerId, vault: ctx.vault, cardId: card.id, detail: { tokenId: card.action.tokenOut, outcome: "no_price" } });
+          ev(deps, { kind: "card_eval", status: "skip", owner: ownerId, vault: ctx.vault, cardId: card.id, detail: { tokenId, outcome: "no_price" } });
+          continue;
+        }
+        if (acted.has(tokenId)) {
+          ev(deps, { kind: "card_eval", status: "skip", owner: ownerId, vault: ctx.vault, cardId: card.id, detail: { tokenId, outcome: "token_busy" } });
           continue;
         }
         try {
-          await runCard(deps, ctx, card, charter, pool, wallet, state, budget, now);
+          if (await runCard(deps, ctx, card, charter, pool, wallet, state, budget, now)) acted.add(tokenId);
         } catch (err) {
           if (err instanceof LockLost) throw err;
           lastError = err instanceof Error ? err.message : String(err);

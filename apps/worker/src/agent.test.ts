@@ -126,13 +126,13 @@ describe("worker tick with per-user vaults", () => {
     });
   }
 
-  async function addCard(owner: string, status: "armed" | "pending_allow" | "paused" = "armed", tokenOut = SAUCE) {
+  async function addCard(owner: string, status: "armed" | "pending_allow" | "paused" = "armed", tokenOut = SAUCE, priceChangePct = 0.5) {
     const [row] = await db.db
       .insert(schema.cards)
       .values({
         ownerAccountId: owner,
         sourceText: `card of ${owner}`,
-        conditions: { priceChangePct: 0.5, windowMin: 5, minMinutesSinceLastTrade: 2, maxExposurePct: 60 },
+        conditions: { priceChangePct, windowMin: 5, minMinutesSinceLastTrade: 2, maxExposurePct: 60 },
         action: { tokenOut, sizeAmount: 1 },
         status,
       })
@@ -193,6 +193,39 @@ describe("worker tick with per-user vaults", () => {
       ]),
     );
     expect(decisionMsgs).toHaveLength(2);
+  });
+
+  it("lets one of an owner's cards on a token buy per move: the deepest trigger, then a gap for all of them", async () => {
+    await addVault(A);
+    await addVault(B);
+    await addCharter(A.owner, 2);
+    await addCharter(B.owner, 2);
+    // Both of A's SAUCE cards match the +1% move; the older one has the shallower trigger.
+    const shallow = await addCard(A.owner, "armed", SAUCE, 0.5);
+    const deep = await addCard(A.owner, "armed", SAUCE, 0.8);
+    const other = await addCard(B.owner, "armed", SAUCE, 0.5);
+    await seedRise();
+    const { ops, calls } = fakeChain(new Map([[A.vault, wallet(A.vault)], [B.vault, wallet(B.vault)]]));
+
+    await tick(deps(ops));
+
+    const byCard = await decisionsByCard();
+    expect(byCard.get(deep.id)).toMatchObject({ verdict: "allow" });
+    expect(byCard.has(shallow.id)).toBe(false);
+    // Another owner's card on the same token is not held back.
+    expect(byCard.get(other.id)).toMatchObject({ verdict: "allow" });
+    expect(calls.swaps.map((s) => s.wallet).sort()).toEqual([A.vault, B.vault].sort());
+    const outcomes = async (cardId: string) =>
+      (await db.db.select().from(schema.agentEvents).where(eq(schema.agentEvents.cardId, cardId)).orderBy(schema.agentEvents.id))
+        .filter((e) => e.kind === "card_eval")
+        .map((e) => (e.detail as { outcome: string }).outcome);
+    expect(await outcomes(shallow.id)).toEqual(["token_busy"]);
+
+    // Next tick, still inside the move: the shallow card never traded, but SAUCE just did, so it waits too.
+    await tick(deps(ops));
+    expect(calls.swaps).toHaveLength(2);
+    expect((await outcomes(shallow.id)).at(-1)).toBe("trade_gap");
+    expect((await outcomes(deep.id)).at(-1)).toBe("trade_gap");
   });
 
   it("closes an ask at once when its schedule cannot be created", async () => {

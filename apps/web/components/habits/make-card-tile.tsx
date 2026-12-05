@@ -72,7 +72,7 @@ export function MakeCardTile({ account, cards, onArmed }: { account: string; car
         {parsed.ok ? parsed.sentence : "Fix the numbers above to see your card."}
       </p>
       <p className="mt-2 text-[13px] leading-[1.4] text-sub">
-        One card per token stays armed. Arming a new {parsed.ok ? parsed.tokenSymbol : symbol} card pauses the old one.
+        It runs beside your other cards, also other {parsed.ok ? parsed.tokenSymbol : symbol} cards. When several match one price move, only the one with the deepest trigger buys.
       </p>
       <div className="mt-6 sm:max-w-[320px]">
         <ArmTray

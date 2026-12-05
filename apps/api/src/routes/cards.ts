@@ -1,7 +1,7 @@
 import { idToAddress, type Address } from "@alter/chain";
 import { CardInputSchema, ConfirmInputSchema, canonicalTokenId, renderCard, safeTokenSymbol, sameTokenId, type Call } from "@alter/core";
 import { schema, type Db } from "@alter/db";
-import { and, desc, eq, ne, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, ne, sql } from "drizzle-orm";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import { cardMetrics, emptyMetrics, evidenceFromHabit } from "../card-metrics.js";
@@ -34,19 +34,59 @@ export const tokenOutIs = (tokenId: string) =>
 export const charterBans = (charter: { bannedTokens: string[] } | null, tokenId: string) =>
   (charter?.bannedTokens ?? []).some((t) => sameTokenId(t, tokenId));
 
-/** Arm one card: any other armed card of the same owner and token is paused first (one armed card per token). */
-export async function armCard(tx: Tx, card: CardRow): Promise<CardRow> {
-  await tx
-    .update(cards)
-    .set({ status: "paused", updatedAt: new Date() })
-    .where(
-      and(
-        eq(cards.ownerAccountId, card.ownerAccountId),
-        eq(cards.status, "armed"),
-        ne(cards.id, card.id),
-        tokenOutIs(card.action.tokenOut),
-      ),
-    );
+/** Most cards one owner may have armed at once. Each is read every tick, and their buys share one daily cap. */
+export const MAX_ARMED_CARDS = 10;
+
+type Rule = Pick<CardRow, "conditions" | "action">;
+
+/** Same token and the same numbers: a second such card could only double a buy. */
+export const sameRule = (a: Rule, b: Rule) =>
+  sameTokenId(a.action.tokenOut, b.action.tokenOut) &&
+  a.action.sizeAmount === b.action.sizeAmount &&
+  a.conditions.priceChangePct === b.conditions.priceChangePct &&
+  a.conditions.windowMin === b.conditions.windowMin &&
+  a.conditions.minMinutesSinceLastTrade === b.conditions.minMinutesSinceLastTrade &&
+  a.conditions.maxExposurePct === b.conditions.maxExposurePct;
+
+/**
+ * Whether `rule` may join the owner's armed cards: not an exact copy of one, and under MAX_ARMED_CARDS.
+ * Takes the owner's lock first, so two arms at once cannot both pass. Cards on one token may run side by
+ * side; the worker lets only one of them buy per price move.
+ */
+export async function assertCanArm(tx: Tx, ownerAccountId: string, rule: Rule, exceptId?: string): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`cards:${ownerAccountId}`}))`);
+  const armed = await tx
+    .select({ id: cards.id, conditions: cards.conditions, action: cards.action })
+    .from(cards)
+    .where(and(eq(cards.ownerAccountId, ownerAccountId), eq(cards.status, "armed"), exceptId ? ne(cards.id, exceptId) : undefined));
+  if (armed.some((c) => sameRule(c, rule))) {
+    throw new HttpError(409, "A card with exactly these numbers is already on. Change a number to add another one.");
+  }
+  if (armed.length >= MAX_ARMED_CARDS) {
+    throw new HttpError(409, `You can have ${MAX_ARMED_CARDS} cards on at once. Pause one first.`);
+  }
+}
+
+/**
+ * Arm one card next to the owner's other armed cards. With `replaceHabit`, an earlier armed card drafted
+ * from a habit on the same token is paused first: re-arming a habit swaps its card instead of adding one.
+ */
+export async function armCard(tx: Tx, card: CardRow, opts: { replaceHabit?: boolean } = {}): Promise<CardRow> {
+  if (opts.replaceHabit) {
+    await tx
+      .update(cards)
+      .set({ status: "paused", updatedAt: new Date() })
+      .where(
+        and(
+          eq(cards.ownerAccountId, card.ownerAccountId),
+          eq(cards.status, "armed"),
+          ne(cards.id, card.id),
+          isNotNull(cards.habit),
+          tokenOutIs(card.action.tokenOut),
+        ),
+      );
+  }
+  await assertCanArm(tx, card.ownerAccountId, card, card.id);
   const [updated] = await tx.update(cards).set({ status: "armed", updatedAt: new Date() }).where(eq(cards.id, card.id)).returning();
   return updated!;
 }
@@ -150,8 +190,8 @@ export const cardRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
   });
 
   /**
-   * Chat-taught cards, step 2: save the card the owner confirmed. Like arming a habit, it
-   * pauses any other armed card of this owner for the same token. When the vault does not
+   * Chat-taught cards, step 2: save the card the owner confirmed. It runs beside the owner's
+   * other armed cards, also ones on the same token (see armCard). When the vault does not
    * allow the token yet, the card waits as pending_allow and `calls` holds the
    * setTokenAllowed the browser must sign (then POST /cards/:id/confirm).
    */
@@ -173,6 +213,8 @@ export const cardRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     const allowed = await chain.isTokenAllowed(vault.address as Address, idToAddress(tokenId));
     const calls: Call[] = allowed ? [] : [setTokenAllowedCall(vault, { tokenId, symbol: safeTokenSymbol(token.symbol, tokenId) }, true)];
     const row = await db.transaction(async (tx) => {
+      // Refused before anything is saved, so the owner is never asked to sign for a card that cannot arm.
+      await assertCanArm(tx, accountId, input);
       const [created] = await tx
         .insert(cards)
         .values({
@@ -200,7 +242,7 @@ export const cardRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
       const current = await ownCard(tx, accountId, id);
       if (current.status === "rejected") throw new HttpError(409, "This habit was rejected. Arm it again from Habits.");
       if (current.status === "pending_allow") throw new HttpError(409, "This card waits for its token to be allowed in your vault. Confirm that first.");
-      if (status === "armed") return armCard(tx, current);
+      if (status === "armed") return armCard(tx, current, { replaceHabit: current.habit !== null });
       const [updated] = await tx.update(cards).set({ status, updatedAt: new Date() }).where(eq(cards.id, id)).returning();
       return updated!;
     });
@@ -225,7 +267,7 @@ export const cardRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     const row = await db.transaction(async (tx) => {
       const current = await ownCard(tx, accountId, id);
       if (current.status !== "pending_allow") return current;
-      const armed = await armCard(tx, current);
+      const armed = await armCard(tx, current, { replaceHabit: current.habit !== null });
       await charterAllowToken(tx, accountId, card.action.tokenOut);
       return armed;
     });

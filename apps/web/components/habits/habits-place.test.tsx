@@ -76,7 +76,7 @@ describe("HabitsPlace", () => {
     fireEvent.click(add);
     const sentence = await screen.findByTestId("made-sentence");
     expect(sentence.textContent).toBe("When SAUCE falls 0.5% or more within 1 minute, buy SAUCE with 2 HBAR, at most once every 5 minutes and only while SAUCE is under 50% of the wallet.");
-    expect(screen.getByText("One card per token stays armed. Arming a new SAUCE card pauses the old one.")).toBeTruthy();
+    expect(screen.getByText("It runs beside your other cards, also other SAUCE cards. When several match one price move, only the one with the deepest trigger buys.")).toBeTruthy();
 
     const wait = screen.getByTestId("make-card").querySelector<HTMLInputElement>('input[name="wait"]')!;
     fireEvent.change(wait, { target: { value: "2" } });

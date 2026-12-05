@@ -77,7 +77,8 @@ const message = (seq: number, topicId: string | null | undefined): Part => ({ id
 
 const OUTCOME: Record<Exclude<CardEvalOutcome, "trigger" | "no_trigger">, (sym: string) => string> = {
   waiting_approval: (s) => `${s} card waits for your answer on an earlier ask`,
-  trade_gap: (s) => `${s} card just traded, so it waits a moment`,
+  trade_gap: (s) => `${s} just traded, so its cards wait a moment`,
+  token_busy: (s) => `Another ${s} card acted on this move, so this one waits`,
   gas_capped: () => "Over today's fee allowance, so this card stays quiet",
   backing_off: (s) => `${s} card was refused again and again, so it is backing off`,
   revoked: () => "You revoked the agent's key, so this card stays quiet",
@@ -92,6 +93,7 @@ export const OUTCOME_LABEL: Record<CardEvalOutcome, string> = {
   no_trigger: "No trigger",
   waiting_approval: "Waits for you",
   trade_gap: "Just traded",
+  token_busy: "Other card acted",
   gas_capped: "Fee cap",
   backing_off: "Backing off",
   revoked: "Key revoked",

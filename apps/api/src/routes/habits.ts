@@ -32,7 +32,7 @@ import { BoundedCache } from "../lru.js";
 import { plainIssues } from "../compile.js";
 import { callerKey, limited, limitOf } from "../rate-limit.js";
 import { charterAllowToken, latestCharter, requireVault, setTokenAllowedCall } from "../vaults.js";
-import { armCard, charterBans, tokenOutIs } from "./cards.js";
+import { armCard, assertCanArm, charterBans, tokenOutIs } from "./cards.js";
 
 const { cards } = schema;
 
@@ -263,15 +263,16 @@ export const habitRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     return requireDb(deps).transaction(async (tx) => {
       const [row] = await tx.insert(cards).values(values).returning();
       if (status === "rejected") {
-        // Rejecting a habit stops any armed card for its token.
+        // Rejecting a habit stops the armed cards drafted from it; cards the owner wrote for the token keep running.
         await tx
           .update(cards)
           .set({ status: "paused", updatedAt: new Date() })
-          .where(and(eq(cards.ownerAccountId, account), eq(cards.status, "armed"), tokenOutIs(found.habit.token)));
+          .where(and(eq(cards.ownerAccountId, account), eq(cards.status, "armed"), isNotNull(cards.habit), tokenOutIs(found.habit.token)));
       }
+      if (status === "pending_allow") await assertCanArm(tx, account, card, row!.id);
       if (status !== "armed") return row!;
-      // One card per habit token: an earlier armed one is paused, never left running beside the new one.
-      const armed = await armCard(tx, row!);
+      // Re-arming a habit swaps its card: the earlier armed card of this habit is paused, other cards keep running.
+      const armed = await armCard(tx, row!, { replaceHabit: true });
       await charterAllowToken(tx, account, found.habit.token);
       return armed;
     });

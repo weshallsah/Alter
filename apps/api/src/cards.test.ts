@@ -122,7 +122,7 @@ describe("chat-taught cards", () => {
     expect(confirmed.json().card.status).toBe("armed");
   });
 
-  it("arms at once when the vault allows the token, pausing that owner's other armed card only", async () => {
+  it("arms at once beside the owner's other cards on the same token, and refuses an exact copy", async () => {
     const va = await giveVault(h, alice);
     const vb = await giveVault(h, bob);
     h.chain.allow(va.address, TOKEN);
@@ -131,10 +131,39 @@ describe("chat-taught cards", () => {
     const first = (await post("alice", "/cards", { ...chatCard, confirmed: true })).json();
     expect(first.card.status).toBe("armed");
     expect(first.calls).toEqual([]);
-    const second = (await post("alice", "/cards", { ...chatCard, confirmed: true })).json().card;
+    const deeper = { ...chatCard, conditions: { ...chatCard.conditions, priceChangePct: -5 } };
+    const second = (await post("alice", "/cards", { ...deeper, confirmed: true })).json().card;
+    const copy = await post("alice", "/cards", { ...chatCard, confirmed: true });
+    expect(copy.statusCode).toBe(409);
+    expect(copy.json().error).toMatch(/exactly these numbers is already on/);
     const rows = await h.db.db.select().from(schema.cards);
     const status = Object.fromEntries(rows.map((r) => [r.id, r.status]));
-    expect(status).toEqual({ [bobCard.id]: "armed", [first.card.id]: "paused", [second.id]: "armed" });
+    expect(status).toEqual({ [bobCard.id]: "armed", [first.card.id]: "armed", [second.id]: "armed" });
+  });
+
+  it("caps an owner's armed cards, and re-arming a paused copy is refused while the original runs", async () => {
+    const va = await giveVault(h, alice);
+    h.chain.allow(va.address, TOKEN);
+    const at = (pct: number) => ({ ...chatCard, conditions: { ...chatCard.conditions, priceChangePct: -pct }, confirmed: true });
+    const made = [];
+    for (let i = 1; i <= 10; i++) made.push((await post("alice", "/cards", at(i))).json().card);
+    expect(made.every((c) => c.status === "armed")).toBe(true);
+    const over = await post("alice", "/cards", at(11));
+    expect(over.statusCode).toBe(409);
+    expect(over.json().error).toMatch(/10 cards on at once/);
+
+    const patch = (id: string, status: string) => h.app.inject({ method: "PATCH", url: `/cards/${id}/status`, headers: { cookie: cookies.alice! }, payload: { status } });
+    expect((await patch(made[0].id, "paused")).statusCode).toBe(200);
+    expect((await post("alice", "/cards", at(11))).json().card.status).toBe("armed");
+    const back = await patch(made[0].id, "armed");
+    expect(back.statusCode).toBe(409);
+    expect(back.json().error).toMatch(/10 cards on at once/);
+    expect((await patch(made[1].id, "paused")).statusCode).toBe(200);
+    const copy = (await post("alice", "/cards", at(2))).json().card;
+    expect(copy.status).toBe("armed");
+    const twin = await patch(made[1].id, "armed");
+    expect(twin.statusCode).toBe(409);
+    expect(twin.json().error).toMatch(/already on/);
   });
 
   it.each([
@@ -174,7 +203,7 @@ describe("chat-taught cards", () => {
     }
   });
 
-  it("refuses a token ID with leading zeros, which would slip past the ban and one-card-per-token rule", async () => {
+  it("refuses a token ID with leading zeros, which would slip past the ban and the duplicate-card check", async () => {
     await giveVault(h, alice);
     await charter(alice, [], [TOKEN]);
     const padded = TOKEN.replace("0.0.", "0.0.0");
@@ -194,10 +223,11 @@ describe("chat-taught cards", () => {
       .insert(schema.cards)
       .values({ ownerAccountId: alice.accountId, ...chatCard, action: { tokenOut: padded, sizeAmount: 1 }, status: "armed" })
       .returning();
-    const fresh = (await post("alice", "/cards", { ...chatCard, confirmed: true })).json().card;
-    expect(fresh.status).toBe("armed");
+    // The same card saved with a padded ID is still the same card.
+    const copy = await post("alice", "/cards", { ...chatCard, confirmed: true });
+    expect(copy.statusCode).toBe(409);
     const [row] = await h.db.db.select().from(schema.cards).where(eq(schema.cards.id, old!.id));
-    expect(row!.status).toBe("paused");
+    expect(row!.status).toBe("armed");
 
     await charter(bob, [], [padded]);
     await giveVault(h, bob);
@@ -263,6 +293,20 @@ describe("card metrics and evidence", () => {
     await trade(2, "CONTRACT_REVERT_EXECUTED");
     const mine = (await get("alice", "/cards")).json().cards;
     expect(mine[0].metrics).toMatchObject({ fires: 2, allowed: 1, refused: 1, asked: 0 });
+  });
+
+  it("re-arming a habit swaps its own card; a card the owner wrote for the token keeps running, also after a reject", async () => {
+    const vault = await giveVault(h, alice);
+    h.chain.allow(vault.address, TOKEN);
+    const own = (await post("alice", "/cards", { ...chatCard, confirmed: true })).json().card;
+    const hash = (await get("alice", `/habits?account=${alice.accountId}`)).json().habits[0].evidenceHash;
+    const first = (await post("alice", "/habits/arm", { token: TOKEN, evidenceHash: hash })).json().card;
+    const second = (await post("alice", "/habits/arm", { token: TOKEN, evidenceHash: hash, edit: { sizeAmount: 1.5 } })).json().card;
+    const statuses = async () => Object.fromEntries((await h.db.db.select().from(schema.cards)).map((r) => [r.id, r.status]));
+    expect(await statuses()).toMatchObject({ [own.id]: "armed", [first.id]: "paused", [second.id]: "armed" });
+
+    expect((await post("alice", "/habits/reject", { token: TOKEN })).statusCode).toBe(201);
+    expect(await statuses()).toMatchObject({ [own.id]: "armed", [first.id]: "paused", [second.id]: "paused" });
   });
 
   it("stores the evidence a habit card was armed on, visible to its owner only", async () => {
