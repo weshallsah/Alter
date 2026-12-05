@@ -167,6 +167,7 @@ describe("ApprovalsInbox schedule check", () => {
     document.documentElement.dataset.advanced = "on";
     mount();
     expect(screen.getByRole("link", { name: "0.0.9999" }).getAttribute("href")).toBe(approval.scheduleUrl);
-    await screen.findByText("Buy SAUCE with 5 HBAR from your vault");
+    // Advanced opens the exact call too, so the decoded label shows in the summary and in the call.
+    expect((await screen.findAllByText("Buy SAUCE with 5 HBAR from your vault")).length).toBeGreaterThan(0);
   });
 });
