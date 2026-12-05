@@ -25,7 +25,6 @@ export const walletAbi = parseAbi([
   "event Swapped(address indexed caller, address indexed tokenOut, uint256 amountIn, uint256 amountOut, bool byOwner)",
   "event TokenAllowedSet(address indexed token, bool allowed)",
   "event AgentChanged(address indexed agent)",
-  "event LimitsSet(uint256 perTradeLimit, uint256 dailyCap)",
   "error NotOwner()",
   "error NotAgent()",
   "error WalletPaused()",

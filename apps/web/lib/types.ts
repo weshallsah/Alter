@@ -26,7 +26,7 @@ export interface Charter {
   hcsSequence: number | null;
 }
 
-/** GET /wallet: the agent's smart wallet (AlterVault), read from the contract and the mirror node. */
+/** GET /wallet: the signed-in user's vault (AlterVault), read from the contract and the mirror node. */
 export interface Party {
   address: string;
   accountId: string | null;
@@ -50,33 +50,11 @@ export interface VaultView {
   paused: boolean;
 }
 
-/** A token the vault allows, with its details from the mirror node. */
-export interface LiveToken {
-  tokenId: string;
-  symbol: string;
-  name: string;
-  decimals: number;
-}
-
-/** GET /config: this deployment, from config and the chain. */
-export interface AppConfig {
-  network: string;
-  hashscanUrl: string;
-  mirrorUrl: string;
-  vault: { id: string | null; address: string | null };
-  demo: boolean;
-  habit: { windowsMin: number[]; minDipPct: number; minTrades: number; maxExposurePct: number };
-  warnings: string[];
-  tokens: LiveToken[];
-  tokensError: string | null;
-}
-
+/** GET /status (apps/api/src/routes/status.ts). */
 export interface Status {
   network: string;
-  demo: boolean;
   enforcement: string;
   approvalPath: string;
-  ownerKeyInBackend: boolean;
   llmConfigured: boolean;
   chainError: string | null;
   wallet: {
@@ -88,22 +66,13 @@ export interface Status {
     perTradeLimit: number;
     dailyCap: number;
     spentToday: number;
+    /** False after the owner revokes Alter's agent. */
+    agentActive: boolean;
     tokens: WalletToken[];
   } | null;
   agent: Account | null;
-  owner: Account | null;
   topic: { topicId: string; url: string } | null;
-  worker: {
-    lastTickAt: string;
-    secondsAgo: number;
-    configured?: boolean;
-    missing?: string[];
-    armedCards?: number;
-    /** Whether the vault's agent key is still the worker's: when revoked or handed to another account, no card is evaluated. */
-    agentKey?: { state: "ours" | "revoked" | "other" | "unknown"; message?: string };
-    lastError?: string | null;
-    prices?: Record<string, { symbol: string; priceHbar: number }>;
-  } | null;
+  worker: { lastTickAt: string; secondsAgo: number; configured?: boolean } | null;
   charter: Charter | null;
 }
 
@@ -125,7 +94,7 @@ export type CompileResult =
   | { status: "ok"; card: CardDraft; sentence: string; tokenSymbol: string; assumptions: string[] }
   | { status: "questions"; questions: string[] };
 
-export type CardStatus = "draft" | "armed" | "paused" | "rejected";
+export type CardStatus = "draft" | "armed" | "paused" | "rejected" | "pending_allow";
 
 export interface CardRow extends CardDraft {
   id: string;
@@ -138,8 +107,7 @@ export interface CardRow extends CardDraft {
   /** For a history-learned card: the trades it rests on and its backtest. Null for chat-taught cards. */
   evidence: CardEvidence | null;
   /** "recorded": stored when the card was armed. "habit": rebuilt from the stored habit (no backtest). */
-  /** "seeded-hidden": learned from seeded demo trades, which are shown only in demo mode. */
-  evidenceSource: "recorded" | "habit" | "seeded-hidden" | null;
+  evidenceSource: "recorded" | "habit" | null;
 }
 
 /** Operational counts from the decisions table. Never a price, profit or loss. */
@@ -186,6 +154,14 @@ export interface ApprovalRow {
   status: "pending" | "approved" | "rejected";
   scheduleId: string | null;
   scheduleUrl: string | null;
+  /** The ownerSwap's minimum output in the token's smallest units, as the worker scheduled it. */
+  minAmountOut?: string;
+  /** The owner's ScheduleSign transaction, once signed. */
+  txId?: string | null;
+  txStatus?: string | null;
+  /** Set once the worker has written the answer to HCS and to the decisions. */
+  loggedAt?: string | null;
+  decidedAt?: string | null;
   createdAt: string;
   intent: { amountIn: number; tokenOut: string; tokenOutSymbol: string | null; reason: string };
   card: { id: string; sentence: string };
@@ -267,7 +243,7 @@ export interface FoundHabit {
 export interface HabitsResponse {
   account: string;
   network: Network;
-  /** Arming is offered only for the owner's own account, on the configured network. */
+  /** Arming is offered only for the owner's own testnet account. */
   isOwner: boolean;
   source: "live" | "sample";
   label: string | null;
@@ -275,76 +251,50 @@ export interface HabitsResponse {
   period: { from: string; to: string };
   tradeCount: number;
   seededTradeCount: number;
-  /** Demo mode: seeded and sample data are included (and labelled). Off: they are left out. */
-  demo: boolean;
-  /** Seeded demo trades left out because demo mode is off. */
-  hiddenSeededCount: number;
-  /** Supporting buys a habit needs (HABIT_MIN_TRADES). */
-  minTrades: number;
   habits: FoundHabit[];
 }
 
-/** GET /wallet/history: one vault call read from the chain, linked to the decision and card that sent it. */
-export interface ChainHistoryItem {
-  timestamp: string;
-  at: string;
-  txId: string | null;
-  txUrl: string | null;
-  fn: string;
+// ---------- Per-user vaults (mirrors packages/core/src/app.ts) ----------
+
+export interface Vault {
+  contractId: string;
+  address: `0x${string}`;
+  ownerAccountId: string;
+  ownerEvm: `0x${string}`;
+  deployTx: string;
+  url: string;
+}
+
+export type CallFn = "setLimits" | "setTokenAllowed" | "setPaused" | "deposit" | "withdraw" | "setAgent";
+
+/** One owner-signed contract call the api asks the browser wallet to sign. */
+export interface Call {
+  contractId: string;
+  fn: CallFn;
+  args: (string | boolean)[];
+  gas: number;
+  /** HBAR sent with a payable call, as a decimal string. */
+  payableHbar?: string;
+  /** Plain words shown in the review tray before signing. */
   label: string;
-  by: "agent" | "owner" | "other";
-  from: string;
-  ok: boolean;
-  error: string | null;
-  scheduled: boolean;
-  swap: { tokenOut: string; symbol: string; hbarIn: number; amountOut: number } | null;
-  decision: { id: number; event: "evaluated" | "approved" | "rejected"; cardId: string; cardSentence: string } | null;
 }
 
-/** GET /metrics: the wallet's overall metrics. Counts and amounts only; no profit or return. */
-export interface OverallMetrics {
-  trades: { total: number; byAgent: number; ownerSigned: number };
-  hbarSpent: number;
-  tokens: {
-    tokenId: string;
-    symbol: string;
-    trades: number;
-    hbarSpent: number;
-    acquired: number;
-    averageBuyPriceHbar: number | null;
-    currentPoolPriceHbar: number | null;
-    holding: number;
-    valueAtCurrentPoolPriceHbar: number | null;
-  }[];
-  capByDay: { day: string; agentSpentHbar: number; capHbar: number | null }[];
-  asks: { asked: number; approved: number; rejected: number; pending: number };
-  refusals: { reason: string; count: number }[];
-  firstTradeAt: string | null;
-  since: string | null;
+export interface Me {
+  accountId: string;
+  evmAddress: `0x${string}`;
+  vault: Vault | null;
 }
 
-/** A rule change the agent suggests for a card (GET /proposals). Only a proposal until the owner confirms it. */
-export interface Proposal {
-  id: string;
-  cardId: string;
-  cardStatus: string;
-  change: { field: "action.sizeAmount"; from: number; to: number };
-  reason: string;
-  currentSentence: string;
-  proposedSentence: string;
-  createdAt: string;
+/** POST /wallet/agent and /wallet/agent/revoke: the setAgent call to sign, then POST /wallet/agent/confirm. */
+export interface AgentPlan {
+  calls: Call[];
+  /** Absent for a revoke. */
+  agent?: { address: string; accountId: string | null };
+  warning?: string | null;
 }
 
-/**
- * POST /chat. "agent" and "app" answers cite the records or help topics they come from;
- * "market" is a general explanation with no citation; "policy" points to the buttons that act;
- * "card" hands the owner's words to compile and confirm; "none" is "no record".
- */
-export interface ChatAnswer {
-  answer: string;
-  kind?: "agent" | "app" | "market" | "policy" | "card" | "none";
-  /** `href`: where on the page the record or button is. */
-  citations: { ref: string; label: string; href?: string }[];
-  /** The owner's words, when they asked for a card: built and confirmed in the chat or in Teach, never armed here. */
-  cardRequest: string | null;
+/** POST /cards (a confirmed chat-taught card): `calls` holds setTokenAllowed when the vault does not allow the token yet. */
+export interface CreatedCard {
+  card: Omit<CardRow, "metrics" | "evidence" | "evidenceSource">;
+  calls: Call[];
 }

@@ -1,13 +1,16 @@
 import { apiBaseUrl } from "@/lib/api";
+import { proxyHeaders } from "@/lib/proxy-headers";
 
-// Browser -> this Next.js server -> the API. The browser never talks to the
-// API directly, so the API can stay bound to localhost / the compose network.
+// Browser -> this Next.js server -> the API. The browser never talks to the API
+// directly; the API refuses requests that don't carry the proxy secret.
 export const dynamic = "force-dynamic";
 
 async function handle(req: Request, ctx: { params: Promise<{ path: string[] }> }) {
   const { path } = await ctx.params;
   const url = `${apiBaseUrl()}/${path.map(encodeURIComponent).join("/")}${new URL(req.url).search}`;
-  const init: RequestInit = { method: req.method, cache: "no-store", signal: AbortSignal.timeout(60_000) };
+  const headers = proxyHeaders(req);
+  const init: RequestInit = { method: req.method, cache: "no-store", headers, signal: AbortSignal.timeout(path[0] === "vault" ? 180_000 : 60_000) };
+  // A vault deploy waits up to 120 s for its receipt plus mirror retries.
 
   if (req.method !== "GET") {
     // Changes must come from this dashboard as JSON. A form on another site
@@ -18,13 +21,19 @@ async function handle(req: Request, ctx: { params: Promise<{ path: string[] }> }
       return Response.json({ error: "Requests that change something must come from the dashboard." }, { status: 403 });
     }
     init.body = await req.text();
-    init.headers = { "content-type": "application/json" };
+    headers["content-type"] = "application/json";
   }
 
   try {
     const res = await fetch(url, init);
-    return new Response(await res.text(), { status: res.status, headers: { "content-type": "application/json" } });
-  } catch {
+    const out = new Headers({ "content-type": "application/json" });
+    // The session cookie is set and cleared by the API; pass it through untouched.
+    for (const c of res.headers.getSetCookie()) out.append("set-cookie", c);
+    return new Response(await res.text(), { status: res.status, headers: out });
+  } catch (err) {
+    if ((err as Error).name === "TimeoutError") {
+      return Response.json({ error: "This is taking longer than usual. It may still finish; check again in a minute." }, { status: 504 });
+    }
     return Response.json({ error: "The API is not reachable. Is it running?" }, { status: 502 });
   }
 }

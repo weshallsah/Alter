@@ -7,8 +7,17 @@ import { z } from "zod";
 
 export const BASE_TOKEN = "HBAR";
 
-/** A Hedera token ID ("0.0.x"). */
-export const TokenIdSchema = z.string().regex(/^0\.0\.\d+$/, "expected a Hedera token ID like 0.0.1183558");
+/** A Hedera token ID ("0.0.x"), written the one canonical way: no leading zeros. */
+export const TokenIdSchema = z.string().regex(/^0\.0\.(0|[1-9]\d*)$/, "expected a Hedera token ID like 0.0.1183558, without leading zeros");
+
+/** "0.0.01183558" -> "0.0.1183558"; anything that is not a 0.0.x ID comes back unchanged. Compare stored IDs through this. */
+export function canonicalTokenId(id: string): string {
+  const m = /^0\.0\.(\d+)$/.exec(id.trim());
+  return m ? `0.0.${m[1]!.replace(/^0+(?=\d)/, "")}` : id;
+}
+
+/** Whether two token IDs name the same token, however each is written. */
+export const sameTokenId = (a: string, b: string) => canonicalTokenId(a) === canonicalTokenId(b);
 
 const AmountSchema = z.number().positive().finite();
 const BpsSchema = z.number().int().min(0).max(10_000);
@@ -39,8 +48,16 @@ export type CharterInput = z.infer<typeof CharterInputSchema>;
 // ---------- Card ----------
 
 /** "rejected": the owner turned the habit down; it is kept so it is not offered again. */
-export const CardStatusSchema = z.enum(["draft", "armed", "paused", "rejected"]);
+export const CardStatusSchema = z.enum(["draft", "armed", "paused", "rejected", "pending_allow"]);
 export type CardStatus = z.infer<typeof CardStatusSchema>;
+
+// Every fire costs the shared agent gas, so a card cannot fire tiny trades back to back.
+/** Least wait between a card's trades, in minutes. */
+export const CARD_MIN_WAIT_MIN = 5;
+/** Least HBAR a card may spend per trade. */
+export const CARD_MIN_SIZE_HBAR = 0.5;
+/** Highest share of the wallet a card may buy its token up to, in percent. */
+export const CARD_MAX_EXPOSURE_PCT = 50;
 
 export const CardConditionsSchema = z.object({
   /** Signed percent move that triggers the card. Negative means a drop. */
@@ -48,9 +65,15 @@ export const CardConditionsSchema = z.object({
   /** The move is measured over this many minutes. */
   windowMin: z.number().int().positive().max(1440),
   /** The card stays quiet for this long after it last fired. */
-  minMinutesSinceLastTrade: z.number().int().min(0),
+  minMinutesSinceLastTrade: z
+    .number()
+    .int()
+    .min(CARD_MIN_WAIT_MIN, `A card must wait at least ${CARD_MIN_WAIT_MIN} minutes between trades.`),
   /** The card only fires while the token is below this share of the wallet's value. */
-  maxExposurePct: z.number().min(0).max(100),
+  maxExposurePct: z
+    .number()
+    .min(0)
+    .max(CARD_MAX_EXPOSURE_PCT, `A card must stop buying by the time the token is ${CARD_MAX_EXPOSURE_PCT}% of the wallet.`),
 });
 export type CardConditions = z.infer<typeof CardConditionsSchema>;
 
@@ -58,7 +81,7 @@ export type CardConditions = z.infer<typeof CardConditionsSchema>;
 export const CardActionSchema = z.object({
   tokenOut: TokenIdSchema,
   /** HBAR to spend each time the card fires. */
-  sizeAmount: AmountSchema,
+  sizeAmount: AmountSchema.min(CARD_MIN_SIZE_HBAR, `A card must spend at least ${CARD_MIN_SIZE_HBAR} HBAR each time it buys.`),
 });
 export type CardAction = z.infer<typeof CardActionSchema>;
 
@@ -139,6 +162,8 @@ export type Decision = z.infer<typeof DecisionSchema>;
 /** The owner's answer to a decision whose verdict was "ask". */
 export const ApprovalInputSchema = z.object({
   approved: z.boolean(),
+  /** ScheduleSign transaction the browser already executed, for approvals. */
+  txId: z.string().min(1).max(100).optional(),
   note: z.string().max(500).optional(),
 });
 export type ApprovalInput = z.infer<typeof ApprovalInputSchema>;
@@ -186,6 +211,9 @@ export const HcsDecisionMessageSchema = z.object({
   type: z.literal("decision"),
   /** The agent's Hedera account ID. */
   agent: z.string(),
+  /** The vault owner's account ID and the vault's EVM address. Absent on entries from before per-user vaults. */
+  owner: z.string().optional(),
+  vault: z.string().optional(),
   intentHash: z.string(),
   cardId: z.string(),
   verdict: VerdictSchema,
@@ -194,8 +222,8 @@ export const HcsDecisionMessageSchema = z.object({
   txId: z.string().nullable(),
   /** sha256 of the evidence (the habit and its trades) the card was built from. Absent on cards without a habit. */
   evidenceHash: z.string().optional(),
-  /** Set on follow-up entries: the owner's answer to an "ask". */
-  event: z.enum(["approved", "rejected"]).optional(),
+  /** Set on follow-up entries: the owner's answer to an "ask", or "settled" for the late result of a trade whose receipt was lost. */
+  event: z.enum(["approved", "rejected", "settled"]).optional(),
   ts: IsoDateTimeSchema,
 });
 export type HcsDecisionMessage = z.infer<typeof HcsDecisionMessageSchema>;
@@ -205,6 +233,8 @@ export const HcsCharterMessageSchema = z.object({
   v: z.literal(1),
   type: z.literal("charter"),
   agent: z.string(),
+  owner: z.string().optional(),
+  vault: z.string().optional(),
   charterHash: z.string(),
   version: z.number().int(),
   ts: IsoDateTimeSchema,

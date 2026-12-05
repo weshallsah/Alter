@@ -1,116 +1,382 @@
 @import "tailwindcss";
 
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
-/* shadcn/ui theme tokens (neutral base). */
 :root {
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.5 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  /* Verdict colours: dark enough for white text on top (WCAG AA). */
-  --allow: oklch(0.5 0.13 150);
-  --ask: oklch(0.52 0.12 65);
-  --refuse: oklch(0.5 0.19 27);
+  --bg: #ffffff;
+  --tile: #f5f5f5;
+  --tile-hi: #ebebeb;
+  --ink: #0a0a0a;
+  --sub: #6b6b6b;
+  --line: #e7e7e7;
+  --primary: #0a0a0a;
+  --primary-hi: #2a2a2a;
+  --on-primary: #ffffff;
+  --cyan: #22c9f2;
+  --cyan-soft: #cdeffb;
+  --pink: #f6b8ea;
+  --pink-tile: #f9ccef;
+  --purple: #b58cff;
+  --lime: #e5ff3a;
+  --refuse: #ff6b6b;
+  --allow: var(--cyan);
+  --ask: var(--pink);
+  /* Text and marks on a pastel tile stay dark in both themes. */
+  --on-pastel: #0a0a0a;
+  --menu: #ffffff;
+  --menu-lift: 0 0 0 1px rgba(10, 10, 10, 0.06), 0 12px 32px rgba(10, 10, 10, 0.1);
+
+  /* Legacy names, kept so places not yet restyled still render. New code uses the names above. */
+  --text2: #2a2a2a;
+  --grey: #8a8a8a;
+  --hair: var(--line);
+  --tray: #ffffff;
+  --chip: rgba(10, 10, 10, 0.05);
+  --chip-hi: rgba(10, 10, 10, 0.09);
+  --field: rgba(10, 10, 10, 0.04);
+  --scrim: rgba(10, 10, 10, 0.24);
+  --lift: 0 1px 2px rgba(10, 10, 10, 0.05), 0 18px 48px rgba(10, 10, 10, 0.1);
+  --asked: var(--ask);
+  --accent: var(--primary);
+  --accent-hi: var(--primary-hi);
+  --on-accent: var(--on-primary);
+  color-scheme: light;
 }
 
-.dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
+[data-theme="dark"] {
+  --bg: #0e0e10;
+  --tile: #18181b;
+  --tile-hi: #232327;
+  --ink: #f5f5f5;
+  --sub: #a1a1aa;
+  --line: #27272a;
+  --primary: #f5f5f5;
+  --primary-hi: #ffffff;
+  --on-primary: #0a0a0a;
+  --cyan-soft: rgba(34, 201, 242, 0.32);
+  --menu: #1c1c1f;
+  --menu-lift: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 12px 32px rgba(0, 0, 0, 0.45);
+
+  --text2: #e4e4e7;
+  --grey: #71717a;
+  --tray: #18181b;
+  --chip: rgba(245, 245, 245, 0.08);
+  --chip-hi: rgba(245, 245, 245, 0.14);
+  --field: rgba(245, 245, 245, 0.06);
+  --scrim: rgba(0, 0, 0, 0.55);
+  --lift: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 18px 48px rgba(0, 0, 0, 0.5);
+  color-scheme: dark;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
+  --color-bg: var(--bg);
+  --color-tile: var(--tile);
+  --color-tile-hi: var(--tile-hi);
+  --color-ink: var(--ink);
+  --color-sub: var(--sub);
+  --color-line: var(--line);
   --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-destructive: var(--destructive);
-  --color-border: var(--border);
-  --color-input: var(--input);
-  --color-ring: var(--ring);
+  --color-primary-hi: var(--primary-hi);
+  --color-on-primary: var(--on-primary);
+  --color-cyan: var(--cyan);
+  --color-cyan-soft: var(--cyan-soft);
+  --color-pink: var(--pink);
+  --color-pink-tile: var(--pink-tile);
+  --color-purple: var(--purple);
+  --color-lime: var(--lime);
+  --color-refuse: var(--refuse);
   --color-allow: var(--allow);
   --color-ask: var(--ask);
-  --color-refuse: var(--refuse);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  --color-on-pastel: var(--on-pastel);
+  --color-menu: var(--menu);
+  --color-text2: var(--text2);
+  --color-grey: var(--grey);
+  --color-hair: var(--hair);
+  --color-tray: var(--tray);
+  --color-chip: var(--chip);
+  --color-chip-hi: var(--chip-hi);
+  --color-field: var(--field);
+  --color-scrim: var(--scrim);
+  --color-asked: var(--asked);
+  --color-accent: var(--accent);
+  --color-accent-hi: var(--accent-hi);
+  --color-on-accent: var(--on-accent);
+  --font-sans: var(--font-inter), system-ui, sans-serif;
+  --font-serif: var(--font-playfair), Georgia, serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+  --shadow-lift: var(--lift);
+  --shadow-menu: var(--menu-lift);
+  --radius-tile: 28px;
 }
 
 @layer base {
-  * {
-    @apply border-border outline-ring/50;
+  html {
+    background: var(--bg);
+    scrollbar-gutter: stable;
   }
   body {
-    @apply bg-background text-foreground;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
-  /* Links and disclosure summaries get a visible keyboard focus; buttons and inputs carry their own ring. */
-  a:focus-visible,
-  summary:focus-visible,
-  select:focus-visible,
-  input[type="checkbox"]:focus-visible,
-  [tabindex]:focus-visible,
-  .term:focus-visible {
-    outline: 2px solid var(--foreground);
-    outline-offset: 2px;
-    border-radius: 2px;
+  a,
+  button {
+    -webkit-tap-highlight-color: transparent;
   }
-  summary {
-    cursor: pointer;
-  }
-  input[type="checkbox"] {
-    width: 1.25rem;
-    height: 1.25rem;
-    flex-shrink: 0;
-  }
-  /* A word that stays technical: dotted underline, its meaning on hover and focus (title). */
-  .term {
-    text-decoration: underline dotted;
-    text-underline-offset: 3px;
-    cursor: help;
-  }
-  :target {
-    scroll-margin-top: 1rem;
-  }
-  /* A record the chat linked to: flashed so the owner sees which one. */
-  .alter-flash {
-    outline: 3px solid var(--ask);
+  :where(a, button, [tabindex]):focus-visible {
+    outline: 2px solid var(--ink);
     outline-offset: 3px;
-    border-radius: 6px;
+  }
+}
+
+/* The theme switch is a quick crossfade of the whole page. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.25s;
+  animation-timing-function: ease;
+}
+.theme-fade,
+.theme-fade * {
+  transition: background-color 0.25s ease, color 0.25s ease, opacity 0.25s ease, border-color 0.25s ease !important;
+}
+
+@layer components {
+  .tile {
+    position: relative;
+    border-radius: var(--radius-tile);
+    background: var(--tile);
+    padding: 24px;
+  }
+  @media (min-width: 768px) {
+    .tile {
+      padding: 28px;
+    }
+  }
+  .tile-title {
+    font-size: 22px;
+    line-height: 28px;
+    font-weight: 500;
+    letter-spacing: -0.02em;
+  }
+  .serif-title {
+    font-family: var(--font-serif);
+    font-size: 30px;
+    line-height: 36px;
+    font-weight: 400;
+    letter-spacing: -0.01em;
+  }
+  .money {
+    font-family: var(--font-serif);
+    font-weight: 400;
+    font-variant-numeric: tabular-nums lining-nums;
+    letter-spacing: -0.02em;
+  }
+  /* "+ 12%" and "77% used": an outlined pill at a tile's top right. */
+  .chip-outline {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 999px;
+    box-shadow: inset 0 0 0 1px currentColor;
+    font-size: 15px;
+    line-height: 1;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 56px;
+    padding: 0 28px;
+    border-radius: 999px;
+    font-size: 16px;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 0.2s ease, color 0.2s ease, transform 0.15s ease, opacity 0.2s ease;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  .pill:active {
+    transform: scale(0.98);
+  }
+  .pill[disabled] {
+    cursor: default;
+    opacity: 0.5;
+  }
+  .pill-primary {
+    background: var(--primary);
+    color: var(--on-primary);
+  }
+  .pill-secondary {
+    background: var(--tile-hi);
+    color: var(--ink);
+  }
+  /* Black in both themes, for pills on a pastel tile. */
+  .pill-ink {
+    background: #0a0a0a;
+    color: #ffffff;
+  }
+  .round-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: var(--tile);
+    color: var(--ink);
+    cursor: pointer;
+    transition: background-color 0.2s ease, transform 0.15s ease;
+  }
+  .round-btn:active {
+    transform: scale(0.96);
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 40px;
+    padding: 0 20px;
+    border-radius: 980px;
+    font-size: 16px;
+    line-height: 1;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 0.2s ease, color 0.2s ease, transform 0.15s ease;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  .btn:active {
+    transform: scale(0.97);
+  }
+  .btn-fill {
+    background: var(--primary);
+    color: var(--on-primary);
+  }
+  .btn-sm {
+    height: 30px;
+    padding: 0 14px;
+    font-size: 13.5px;
+  }
+  .btn-lg {
+    height: 48px;
+    width: 100%;
+    font-size: 16px;
+  }
+  .btn[disabled] {
+    cursor: default;
+  }
+  .more {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    color: var(--ink);
+    font-weight: 500;
+    letter-spacing: -0.01em;
+  }
+  .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: var(--chip);
+    color: var(--ink);
+    cursor: pointer;
+    transition: background-color 0.2s ease, transform 0.15s ease;
+  }
+  .icon-btn:active {
+    transform: scale(0.94);
+  }
+  .icon-btn svg {
+    width: 15px;
+    height: 15px;
+  }
+  /* Two stacked drawings, light and dark; the theme only changes their opacity. */
+  .art {
+    position: relative;
+    display: block;
+  }
+  .art img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    pointer-events: none;
+    -webkit-user-drag: none;
+    user-select: none;
+  }
+  .art .dk,
+  [data-theme="dark"] .art .lt {
+    opacity: 0;
+  }
+  [data-theme="dark"] .art .dk {
+    opacity: 1;
+  }
+  .skeleton {
+    background: var(--chip);
+    border-radius: 8px;
+    animation: skeleton-breathe 1.6s ease-in-out infinite;
+  }
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-fill:not([disabled]):hover,
+  .pill-primary:not([disabled]):hover {
+    background: var(--primary-hi);
+  }
+  .pill-secondary:not([disabled]):hover {
+    background: color-mix(in srgb, var(--tile-hi) 90%, var(--ink));
+  }
+  .pill-ink:not([disabled]):hover {
+    background: #2a2a2a;
+  }
+  .more:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .icon-btn:hover {
+    background: var(--chip-hi);
+  }
+  .round-btn:hover {
+    background: var(--tile-hi);
+  }
+}
+
+@keyframes skeleton-breathe {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+  .btn:active,
+  .pill:active,
+  .round-btn:active,
+  .icon-btn:active {
+    transform: none;
   }
 }

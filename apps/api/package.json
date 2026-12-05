@@ -7,17 +7,18 @@
     "build": "tsc -p tsconfig.json",
     "dev": "tsx watch src/server.ts",
     "start": "node dist/server.js",
-    "test": "pnpm --filter @alter/core --filter @alter/chain --filter @alter/db build && vitest run"
+    "test": "vitest run"
   },
   "dependencies": {
+    "@alter/chain": "workspace:*",
     "@alter/core": "workspace:*",
     "@alter/db": "workspace:*",
     "@anthropic-ai/sdk": "^1.17.0",
-    "fastify": "^5.12.8",
-    "zod": "^4.6.7",
-    "@alter/chain": "workspace:*",
+    "@fastify/rate-limit": "^11.3.0",
     "@hashgraph/sdk": "^2.81.0",
-    "drizzle-orm": "^0.45.4"
+    "drizzle-orm": "^0.45.4",
+    "fastify": "^5.12.8",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

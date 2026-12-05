@@ -3,7 +3,9 @@ import { TOKEN_A, at, clearHabit, flatBuys, merge, mixedHistory, slowDipHistory 
 import { ReplayReportSchema, extractHabits, habitToCard, replayCard, type CardConditions } from "./index.js";
 
 const clear = clearHabit();
-const draft = habitToCard(extractHabits(clear.trades, { [TOKEN_A]: clear.prices })[0]!);
+const drafted = habitToCard(extractHabits(clear.trades, { [TOKEN_A]: clear.prices })[0]!);
+// The habit's own wait (half its 4-minute gap); a real draft is floored at CARD_MIN_WAIT_MIN.
+const draft = { ...drafted, conditions: { ...drafted.conditions, minMinutesSinceLastTrade: 2 } };
 // draft: a drop of 0.48% within 1 minute, 2 HBAR, wait 2 minutes
 const withConditions = (c: Partial<CardConditions>) => ({ ...draft, conditions: { ...draft.conditions, ...c } });
 
@@ -14,6 +16,11 @@ describe("replayCard", () => {
     // It fires at the dip itself, 20 seconds before each of the owner's buys.
     expect(report.fires).toEqual(clear.trades.map((t, i) => ({ at: at(i * 4), matchedTxId: t.txId })));
     expect(ReplayReportSchema.safeParse(report).success).toBe(true);
+  });
+
+  it("the floored draft (wait 5 minutes) skips every other dip", () => {
+    expect(drafted.conditions.minMinutesSinceLastTrade).toBe(5);
+    expect(replayCard(drafted, clear.prices, clear.trades)).toMatchObject({ fired: 6, coincided: 6, missed: 6 });
   });
 
   it("reports dips the owner skipped as extra and buys without a dip as missed", () => {

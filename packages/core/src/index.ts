@@ -1,4 +1,5 @@
 export * from "./schemas.js";
+export * from "./constants.js";
 export { evaluate, formatAmount } from "./evaluate.js";
 export { checkCard, matchCard, priceChangePct, type ConditionResult } from "./match.js";
 export { renderCard } from "./render.js";
@@ -15,4 +16,5 @@ export {
   type ExtractHabitsOptions,
 } from "./habits.js";
 export { replayCard, type ReplayOptions } from "./replay.js";
-export { applyChange, proposeChange, REJECTIONS_BEFORE_PROPOSAL, type CardChange } from "./feedback.js";
+export * from "./app.js";
+export * from "./agent-events.js";

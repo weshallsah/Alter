@@ -1,0 +1,52 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: alter
+          POSTGRES_PASSWORD: alter
+          POSTGRES_DB: alter
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U alter -d alter"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgres://alter:alter@127.0.0.1:5432/alter
+      # The web's production build refuses to run without it; nothing is called at build time.
+      API_URL: http://localhost:3001
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -r build
+      - name: No .env in the web bundle
+        run: pnpm check:web-bundle
+      - name: Typecheck every package, and the api and worker tests
+        run: |
+          for p in packages/core packages/chain packages/db apps/api apps/worker apps/web scripts contracts; do
+            echo "tsc $p"
+            (cd "$p" && pnpm exec tsc --noEmit -p tsconfig.json)
+          done
+          for p in apps/api apps/worker; do
+            echo "tsc $p (tests)"
+            (cd "$p" && pnpm exec tsc -p tsconfig.test.json)
+          done
+      # One package at a time: every package's tests share this one Postgres.
+      - run: pnpm -r --workspace-concurrency=1 test

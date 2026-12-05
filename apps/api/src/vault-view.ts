@@ -1,14 +1,6 @@
-import {
-  getAccount,
-  getToken,
-  getVaultAllowlist,
-  hashscanAccount,
-  hashscanContract,
-  isTokenAllowed,
-  readWallet,
-  type Address,
-} from "@alter/chain";
+import { hashscanAccount, hashscanContract, type Address } from "@alter/chain";
 import { safeTokenSymbol } from "@alter/core";
+import type { ChainOps } from "./chain.js";
 
 export const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000" as Address;
 const hbar = (tinybar: bigint) => Number(tinybar) / 1e8;
@@ -21,8 +13,8 @@ export interface Party {
 }
 
 /**
- * The agent's smart wallet (AlterVault) as the chain sees it. Every field is read from
- * the contract (through the mirror node's contract call) or from the mirror node; none
+ * A user's vault (AlterVault) as the chain sees it. Every field is read from the
+ * contract (through the mirror node's contract call) or from the mirror node; none
  * comes from the database.
  */
 export interface VaultView {
@@ -54,24 +46,17 @@ export function agentParty(address: Address, accountId: string | null, workerAge
   };
 }
 
-const accountIdOf = (address: Address) =>
-  getAccount(address)
-    .then((a) => a.account)
-    .catch(() => null);
+type ViewOps = Pick<ChainOps, "readWallet" | "vaultAllowlist" | "lookupAccount" | "getToken" | "isTokenAllowed">;
 
-const symbolOf = (tokenId: string) =>
-  getToken(tokenId)
-    .then((t) => safeTokenSymbol(t.symbol, tokenId))
-    .catch(() => tokenId);
-
-export async function readVaultView(wallet: Address, workerAgentId = process.env.AGENT_ACCOUNT_ID): Promise<VaultView> {
-  const [w, candidates] = await Promise.all([readWallet(wallet), getVaultAllowlist(wallet)]);
+export async function readVaultView(chain: ViewOps, wallet: Address, workerAgentId = process.env.AGENT_ACCOUNT_ID): Promise<VaultView> {
+  const accountIdOf = (address: Address) => chain.lookupAccount(address).then((a) => a?.accountId ?? null);
+  const [w, candidates] = await Promise.all([chain.readWallet(wallet), chain.vaultAllowlist(wallet)]);
   const [ownerId, agentId, tokens, allowlist] = await Promise.all([
     accountIdOf(w.owner),
     w.agent.toLowerCase() === ZERO_ADDRESS ? Promise.resolve(null) : accountIdOf(w.agent),
     Promise.all(
       w.tokens.map(async (t) => {
-        const info = await getToken(t.tokenId);
+        const info = await chain.getToken(t.tokenId);
         return { tokenId: t.tokenId, symbol: safeTokenSymbol(info.symbol, t.tokenId), amount: Number(t.balance) / 10 ** info.decimals };
       }),
     ),
@@ -79,8 +64,8 @@ export async function readVaultView(wallet: Address, workerAgentId = process.env
     Promise.all(
       candidates.map(async (tokenId) => {
         if (!/^0\.0\.\d+$/.test(tokenId)) return null;
-        const info = await getToken(tokenId);
-        return (await isTokenAllowed(wallet, info.address)) ? { tokenId, symbol: await symbolOf(tokenId) } : null;
+        const info = await chain.getToken(tokenId);
+        return (await chain.isTokenAllowed(wallet, info.address)) ? { tokenId, symbol: safeTokenSymbol(info.symbol, tokenId) } : null;
       }),
     ).then((list) => list.filter((t): t is { tokenId: string; symbol: string } => t !== null)),
   ]);

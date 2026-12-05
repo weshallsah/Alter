@@ -1,11 +1,14 @@
 # `docker compose up` starts postgres, runs migrations once, then api, worker and web.
+# api, worker and migrate share the root Dockerfile; web builds from deploy/web.Dockerfile (production web is on Vercel).
 # It works from a clean clone with no .env: every value below has a local default.
-# If a .env exists, api and worker receive the variables listed for them below:
-# the owner key goes only to api, the agent key only to worker.
+# If a .env exists, api and worker receive the variables listed for them below.
+# No service ever gets a user's key: owners sign in their own wallet.
+# The agent key goes to the worker (trades) and the api (deploys each user's vault).
 
 x-app: &app
   image: alter-app:dev
-  build: .
+  build:
+    context: .
   init: true
   restart: unless-stopped
 
@@ -15,21 +18,15 @@ x-database-url: &database-url
 # Public Hedera settings shared by api and worker. Values come from .env when it
 # exists (Compose reads it for ${...}); every one is empty or a testnet default otherwise.
 x-hedera: &hedera
-  # Signing still refuses anything but testnet (assertTestnet); links and labels follow this value.
-  HEDERA_NETWORK: ${HEDERA_NETWORK:-testnet}
-  HASHSCAN_URL: ${HASHSCAN_URL:-https://hashscan.io}
+  # The image defaults to production, which refuses to start without every production variable.
+  NODE_ENV: ${ALTER_NODE_ENV:-development}
+  HEDERA_NETWORK: testnet
   HEDERA_MIRROR_NODE_URL: ${HEDERA_MIRROR_NODE_URL:-https://testnet.mirrornode.hedera.com}
   SAUCERSWAP_ROUTER: ${SAUCERSWAP_ROUTER:-}
   WHBAR_TOKEN_ID: ${WHBAR_TOKEN_ID:-}
   SAUCE_TOKEN_ID: ${SAUCE_TOKEN_ID:-}
-  SMART_WALLET_ADDRESS: ${SMART_WALLET_ADDRESS:-}
-  SMART_WALLET_ID: ${SMART_WALLET_ID:-}
   HCS_TOPIC_ID: ${HCS_TOPIC_ID:-}
-  OWNER_ACCOUNT_ID: ${OWNER_ACCOUNT_ID:-}
   AGENT_ACCOUNT_ID: ${AGENT_ACCOUNT_ID:-}
-  # Off unless set: seeded and sample data are shown, labelled, only in demo mode.
-  ALTER_DEMO: ${ALTER_DEMO:-}
-  ALTER_HISTORY_SOURCE: ${ALTER_HISTORY_SOURCE:-}
 
 services:
   postgres:
@@ -56,6 +53,10 @@ services:
     command: ["node", "packages/db/dist/migrate.js"]
     environment:
       <<: *database-url
+      # Only for databases from before per-user vaults: their rows and vault belong to this account.
+      OWNER_ACCOUNT_ID: ${OWNER_ACCOUNT_ID:-}
+      SMART_WALLET_ADDRESS: ${SMART_WALLET_ADDRESS:-}
+      HEDERA_MIRROR_NODE_URL: ${HEDERA_MIRROR_NODE_URL:-https://testnet.mirrornode.hedera.com}
     depends_on:
       postgres:
         condition: service_healthy
@@ -67,15 +68,15 @@ services:
       <<: [*database-url, *hedera]
       API_HOST: 0.0.0.0
       API_PORT: 3001
-      # Demo-only shortcut: the api signs owner actions. It never gets the agent's key.
-      OWNER_KEY: ${OWNER_KEY:-}
+      # The api deploys each user's vault with the agent key, through the JSON-RPC relay.
+      AGENT_KEY: ${AGENT_KEY:-}
+      HEDERA_RPC_URL: ${HEDERA_RPC_URL:-https://testnet.hashio.io/api}
+      # HMAC key for the session cookie. Without it the api picks a random one per start (development only).
+      SESSION_SECRET: ${SESSION_SECRET:-}
+      APP_ORIGIN: ${APP_ORIGIN:-http://localhost:3000}
       LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
       LLM_MODEL: ${LLM_MODEL:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
-      HABIT_WINDOWS_MIN: ${HABIT_WINDOWS_MIN:-}
-      HABIT_MIN_DIP_PCT: ${HABIT_MIN_DIP_PCT:-}
-      HABIT_MIN_TRADES: ${HABIT_MIN_TRADES:-}
-      HABIT_MAX_EXPOSURE_PCT: ${HABIT_MAX_EXPOSURE_PCT:-}
     ports:
       - "127.0.0.1:${API_PORT:-3001}:3001"
     depends_on:
@@ -92,18 +93,22 @@ services:
     command: ["node", "apps/worker/dist/index.js"]
     environment:
       <<: [*database-url, *hedera]
-      # The worker is the only service that gets the agent's key. It never gets the owner's key.
+      # The worker trades with the agent's key. It never gets a user's key.
       AGENT_KEY: ${AGENT_KEY:-}
       WORKER_INTERVAL_MS: ${WORKER_INTERVAL_MS:-5000}
-      WORKER_MAX_BACKOFF_MIN: ${WORKER_MAX_BACKOFF_MIN:-}
     depends_on:
       migrate:
         condition: service_completed_successfully
 
   web:
-    <<: *app
-    working_dir: /repo/apps/web
-    command: ["./node_modules/.bin/next", "start", "--port", "3000"]
+    image: alter-web:dev
+    build:
+      context: .
+      dockerfile: deploy/web.Dockerfile
+      args:
+        NEXT_PUBLIC_WC_PROJECT_ID: ${NEXT_PUBLIC_WC_PROJECT_ID:-}
+    init: true
+    restart: unless-stopped
     environment:
       # The web server calls the api over the compose network. It gets no keys.
       API_URL: http://api:3001

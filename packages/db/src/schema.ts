@@ -1,4 +1,4 @@
-import type { CardAction, CardChange, CardConditions, CardEvidence, Check, Habit } from "@alter/core";
+import type { AgentEventKind, AgentEventStatus, CardAction, CardConditions, CardEvidence, Check, DecisionEventName, Habit } from "@alter/core";
 import {
   bigint,
   bigserial,
@@ -12,22 +12,57 @@ import {
   pgTable,
   text,
   timestamp,
+  unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 
 /** An amount of HBAR (the wallet's base token), to tinybar precision. */
 const amount = (name: string) => numeric(name, { precision: 20, scale: 8, mode: "number" });
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 
-export const cardStatus = pgEnum("card_status", ["draft", "armed", "paused", "rejected"]);
+/** "pending_allow": armed by the owner, waiting for the browser-signed setTokenAllowed to show on chain. */
+export const cardStatus = pgEnum("card_status", ["draft", "armed", "paused", "rejected", "pending_allow"]);
 export const verdict = pgEnum("verdict", ["allow", "ask", "refuse"]);
 export const approvalStatus = pgEnum("approval_status", ["pending", "approved", "rejected"]);
 export const proposalStatus = pgEnum("proposal_status", ["pending", "accepted", "declined"]);
 
-/** One row per charter version. A new version is a new row; old rows are kept. */
+/** One AlterVault per owner, deployed by the api (DEPLOYER_KEY, else the agent key). */
+export const vaults = pgTable("vaults", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  ownerAccountId: text("owner_account_id").notNull().unique(),
+  /** The owner's EVM address as the mirror node reports it; the vault's on-chain owner. */
+  ownerEvm: text("owner_evm").notNull(),
+  contractId: text("contract_id").notNull(),
+  address: text("address").notNull(),
+  deployTx: text("deploy_tx").notNull(),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex("vaults_owner_evm_unique").on(t.ownerEvm)]);
+
+/** A signed-in wallet. The cookie carries a random id plus an HMAC of it; this table keeps only sha256(id). */
+export const sessions = pgTable("sessions", {
+  id: text("id").primaryKey(),
+  accountId: text("account_id").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  createdAt: createdAt(),
+});
+
+/** Single-use sign-in challenges. */
+export const authNonces = pgTable("auth_nonces", {
+  nonce: text("nonce").primaryKey(),
+  accountId: text("account_id").notNull(),
+  /** Written into the signed message, so verify can rebuild it exactly. */
+  issuedAt: timestamp("issued_at", { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true }),
+});
+
+/** One row per charter version per owner. A new version is a new row; old rows are kept. */
 export const charters = pgTable("charters", {
   id: uuid("id").primaryKey().defaultRandom(),
-  version: integer("version").notNull().unique(),
+  ownerAccountId: text("owner_account_id").notNull(),
+  version: integer("version").notNull(),
   hash: text("hash").notNull(),
   statement: text("statement").notNull(),
   allowedTokens: text("allowed_tokens").array().notNull(),
@@ -38,10 +73,11 @@ export const charters = pgTable("charters", {
   /** Sequence number of the HCS message announcing this version. Null until the worker has written it. */
   hcsSequence: bigint("hcs_sequence", { mode: "number" }),
   createdAt: createdAt(),
-});
+}, (t) => [unique("charters_owner_version_unique").on(t.ownerAccountId, t.version)]);
 
 export const cards = pgTable("cards", {
   id: uuid("id").primaryKey().defaultRandom(),
+  ownerAccountId: text("owner_account_id").notNull(),
   sourceText: text("source_text").notNull(),
   conditions: jsonb("conditions").$type<CardConditions>().notNull(),
   action: jsonb("action").$type<CardAction>().notNull(),
@@ -56,7 +92,12 @@ export const cards = pgTable("cards", {
   evidence: jsonb("evidence").$type<CardEvidence>(),
   createdAt: createdAt(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, (t) => [
+  // One armed card per token per owner.
+  uniqueIndex("cards_owner_armed_token")
+    .on(t.ownerAccountId, sql`(${t.action}->>'tokenOut')`)
+    .where(sql`${t.status} = 'armed'`),
+]);
 
 export const intents = pgTable("intents", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -84,8 +125,11 @@ export const decisions = pgTable("decisions", {
   intentId: uuid("intent_id")
     .notNull()
     .references(() => intents.id),
-  /** "evaluated" for the agent's own decision; "approved" / "rejected" for the owner's answer to an ask. */
-  event: text("event").$type<"evaluated" | "approved" | "rejected">().notNull().default("evaluated"),
+  /**
+   * "evaluated" for the agent's own decision; "approved" / "rejected" for the owner's answer to an ask;
+   * "settled" for the result, read later from the mirror node, of a trade stored with txStatus UNKNOWN.
+   */
+  event: text("event").$type<DecisionEventName>().notNull().default("evaluated"),
   verdict: verdict("verdict").notNull(),
   checks: jsonb("checks").$type<Check[]>().notNull(),
   failedCheck: text("failed_check"),
@@ -103,6 +147,8 @@ export const decisions = pgTable("decisions", {
 /** The owner's answer to a decision whose verdict was "ask". */
 export const approvals = pgTable("approvals", {
   id: uuid("id").primaryKey().defaultRandom(),
+  /** Copied from the card, so the owner's inbox needs no join. */
+  ownerAccountId: text("owner_account_id").notNull(),
   intentId: uuid("intent_id")
     .notNull()
     .references(() => intents.id),
@@ -116,6 +162,8 @@ export const approvals = pgTable("approvals", {
   txStatus: text("tx_status"),
   /** Set once the worker has written the owner's answer to HCS and to `decisions`. */
   loggedAt: timestamp("logged_at", { withTimezone: true }),
+  /** Set once a turned-down ask's schedule can no longer run: deleted, expired or seen executed. */
+  scheduleClosedAt: timestamp("schedule_closed_at", { withTimezone: true }),
   createdAt: createdAt(),
   decidedAt: timestamp("decided_at", { withTimezone: true }),
 });
@@ -142,17 +190,45 @@ export const workerStatus = pgTable("worker_status", {
   detail: jsonb("detail").$type<Record<string, unknown>>().notNull(),
 });
 
-/**
- * A rule change the agent suggests for a card after the owner rejected its asks twice
- * (a fixed rule in @alter/core, not a model). Nothing changes unless the owner accepts
- * it and confirms the changed card.
- */
+/** One row per worker tick, also when it failed; the worker prunes rows older than 7 days. */
+export const workerTicks = pgTable(
+  "worker_ticks",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    at: timestamp("at", { withTimezone: true }).notNull(),
+    durationMs: integer("duration_ms").notNull(),
+    vaultsRead: integer("vaults_read").notNull(),
+    decisions: integer("decisions").notNull(),
+    error: text("error"),
+  },
+  (t) => [index("worker_ticks_at").on(t.at)],
+);
+
+/** Every step of every worker tick, for the operations console. Owner null = a global step with no owner's data. Pruned after 3 days. */
+export const agentEvents = pgTable(
+  "agent_events",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    tickId: uuid("tick_id").notNull(),
+    ownerAccountId: text("owner_account_id"),
+    vault: text("vault"),
+    cardId: uuid("card_id"),
+    kind: text("kind").$type<AgentEventKind>().notNull(),
+    status: text("status").$type<AgentEventStatus>().notNull(),
+    ms: integer("ms"),
+    detail: jsonb("detail").$type<Record<string, unknown>>().notNull(),
+  },
+  (t) => [index("agent_events_owner_at").on(t.ownerAccountId, t.at.desc()), index("agent_events_at").on(t.at.desc())],
+);
+
+/** No longer written or read (the feedback feature was cut). Kept so existing rows are not dropped. */
 export const proposals = pgTable("proposals", {
   id: uuid("id").primaryKey().defaultRandom(),
   cardId: uuid("card_id")
     .notNull()
     .references(() => cards.id),
-  change: jsonb("change").$type<Pick<CardChange, "field" | "from" | "to">>().notNull(),
+  change: jsonb("change").$type<{ field: string; from: number; to: number }>().notNull(),
   reason: text("reason").notNull(),
   status: proposalStatus("status").notNull().default("pending"),
   /** Sequence number of the HCS entry that logged the accepted change. */
@@ -162,3 +238,28 @@ export const proposals = pgTable("proposals", {
   createdAt: createdAt(),
   decidedAt: timestamp("decided_at", { withTimezone: true }),
 });
+
+/** Request counts per rate-limit key and window, shared by every api replica. */
+export const rateLimits = pgTable("rate_limits", {
+  key: text("key").primaryKey(),
+  count: integer("count").notNull(),
+  resetAt: timestamp("reset_at", { withTimezone: true }).notNull(),
+});
+
+/**
+ * One row per vault deploy the api started, so the daily budget counts money spent, not vaults saved.
+ * "pending" while the deploy runs; "saved" once the vault row exists; "deployed" when the chain has the
+ * contract (address set) but the vault row could not be saved yet; "failed" when nothing was deployed.
+ */
+export const deployAttempts = pgTable(
+  "deploy_attempts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    accountId: text("account_id").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    status: text("status", { enum: ["pending", "saved", "deployed", "failed"] }).notNull().default("pending"),
+    contractId: text("contract_id"),
+    address: text("address"),
+  },
+  (t) => [index("deploy_attempts_started_at").on(t.startedAt), index("deploy_attempts_account").on(t.accountId, t.startedAt)],
+);

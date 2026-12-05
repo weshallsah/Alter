@@ -1,24 +1,30 @@
 import type { Db } from "@alter/db";
 import Fastify, { type FastifyInstance } from "fastify";
 import { z } from "zod";
+import { deployEnvWarnings } from "./chain.js";
 import { HttpError, type AppDeps } from "./deps.js";
+import { activityRoutes } from "./routes/activity.js";
+import { agentEventRoutes } from "./routes/agent-events.js";
 import { approvalRoutes } from "./routes/approvals.js";
+import { authRoutes } from "./routes/auth.js";
 import { cardRoutes } from "./routes/cards.js";
 import { charterRoutes } from "./routes/charter.js";
-import { configRoutes } from "./routes/config.js";
+import { chatRoutes } from "./routes/chat.js";
 import { decisionRoutes } from "./routes/decisions.js";
 import { habitRoutes } from "./routes/habits.js";
 import { healthRoutes } from "./routes/health.js";
-import { metricsRoutes } from "./routes/metrics.js";
-import { proposalRoutes } from "./routes/proposals.js";
-import { chatRoutes } from "./routes/chat.js";
 import { statusRoutes } from "./routes/status.js";
+import { vaultRoutes } from "./routes/vault.js";
 import { walletRoutes } from "./routes/wallet.js";
+import { registerProxyGuard } from "./proxy.js";
+import { registerRateLimit } from "./rate-limit.js";
+import { registerSession } from "./session.js";
 
 export type { AppDeps, Db };
 
 export function buildApp(deps: AppDeps): FastifyInstance {
   const app = Fastify({ logger: deps.logger ?? false });
+  for (const warning of deployEnvWarnings()) console.warn(warning);
 
   // Route handlers validate with `schema.parse(...)`; a ZodError becomes a 400.
   app.setErrorHandler((err, _req, reply) => {
@@ -29,21 +35,27 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       return reply.status(err.statusCode).send({ error: err.message });
     }
     app.log.error(err);
-    // Internals stay in the log; the owner gets a plain message.
+    // Internals stay in the log; the user gets a plain message.
     return reply.status(500).send({ error: "Something went wrong on the server. See the API log." });
   });
 
+  // Before the session lookup: a caller without the proxy secret never reaches the database.
+  registerProxyGuard(app, deps);
+  registerSession(app, deps);
+  registerRateLimit(app, deps);
+
   app.register(healthRoutes, { checkDb: deps.checkDb });
+  app.register(authRoutes, deps);
+  app.register(vaultRoutes, deps);
   app.register(statusRoutes, deps);
-  app.register(configRoutes, deps);
   app.register(charterRoutes, deps);
   app.register(cardRoutes, deps);
   app.register(habitRoutes, deps);
   app.register(decisionRoutes, deps);
   app.register(approvalRoutes, deps);
   app.register(walletRoutes, deps);
-  app.register(metricsRoutes, deps);
-  app.register(proposalRoutes, deps);
+  app.register(activityRoutes, deps);
+  app.register(agentEventRoutes, deps);
   app.register(chatRoutes, deps);
 
   return app;

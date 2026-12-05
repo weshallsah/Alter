@@ -1,11 +1,38 @@
-import type { CardEvidence, Habit, ReplayReport, Trade, Verdict } from "@alter/core";
+import type { CardEvidence, DecisionEventName, Habit, ReplayReport, Trade, Verdict } from "@alter/core";
 
 /** One row of the decisions table, joined to its card. */
 export interface DecisionEvent {
   cardId: string;
-  event: "evaluated" | "approved" | "rejected";
+  /** "settled" rows carry the late result of an "evaluated" trade stored as UNKNOWN. */
+  event: DecisionEventName;
   verdict: Verdict;
+  /** The trade's status when the row carries it; an allowed trade that did not succeed was refused by the vault. */
+  txStatus?: string | null;
+  /** Ties a "settled" row to its "evaluated" row. */
+  intentId?: string;
   createdAt: Date | string;
+}
+
+/** A trade whose receipt was lost: still pending until a "settled" row gives its result. */
+export const TX_STATUS_UNKNOWN = "UNKNOWN";
+
+/** The verdict as it played out: an allowed trade the vault contract rejected (say, after the agent key was revoked) counts as refused; a pending one stays allowed. */
+export function shownVerdict(e: Pick<DecisionEvent, "event" | "verdict" | "txStatus">): Verdict {
+  if (e.event === "evaluated" && e.verdict === "allow" && e.txStatus !== undefined && e.txStatus !== "SUCCESS" && e.txStatus !== TX_STATUS_UNKNOWN) {
+    return "refuse";
+  }
+  return e.verdict;
+}
+
+/** Each UNKNOWN trade takes the status of its "settled" row, and the settled rows themselves are dropped. */
+export function settleEvents<T extends DecisionEvent>(rows: T[]): T[] {
+  const settled = new Map<string, string | null | undefined>();
+  for (const r of rows) if (r.event === "settled" && r.intentId) settled.set(r.intentId, r.txStatus);
+  return rows
+    .filter((r) => r.event !== "settled")
+    .map((r) =>
+      r.event === "evaluated" && r.txStatus === TX_STATUS_UNKNOWN && r.intentId && settled.has(r.intentId) ? { ...r, txStatus: settled.get(r.intentId) } : r,
+    );
 }
 
 /**
@@ -41,15 +68,16 @@ export const emptyMetrics = (): CardMetrics => ({
 
 export function cardMetrics(rows: DecisionEvent[]): Map<string, CardMetrics> {
   const out = new Map<string, CardMetrics>();
-  for (const r of rows) {
+  for (const r of settleEvents(rows)) {
     const m = out.get(r.cardId) ?? emptyMetrics();
     out.set(r.cardId, m);
     if (r.event === "approved") m.approved++;
     else if (r.event === "rejected") m.rejected++;
     else {
       m.fires++;
-      if (r.verdict === "allow") m.allowed++;
-      else if (r.verdict === "ask") m.asked++;
+      const verdict = shownVerdict(r);
+      if (verdict === "allow") m.allowed++;
+      else if (verdict === "ask") m.asked++;
       else m.refused++;
       const at = new Date(r.createdAt).toISOString();
       if (m.lastFiredAt === null || at > m.lastFiredAt) m.lastFiredAt = at;

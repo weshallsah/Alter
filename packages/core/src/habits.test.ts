@@ -192,17 +192,15 @@ describe("habitToCard", () => {
     expect(CardInputSchema.safeParse(card).success).toBe(true);
     expect(card).toEqual({
       sourceText: habitSentence(habit),
-      conditions: { priceChangePct: -0.48, windowMin: 1, minMinutesSinceLastTrade: 2, maxExposurePct: 50 },
+      conditions: { priceChangePct: -0.48, windowMin: 1, minMinutesSinceLastTrade: 5, maxExposurePct: 50 },
       action: { tokenOut: TOKEN_A, sizeAmount: 2 },
     });
   });
-  it("waits at least 1 minute and never drafts a 0% trigger", () => {
-    const card = habitToCard({ ...clearHabitFound(), medianGapMin: 0.5, medianDipPct: -0.01 });
-    expect(card.conditions.minMinutesSinceLastTrade).toBe(1);
+  it("waits at least 5 minutes, spends at least 0.5 HBAR and never drafts a 0% trigger", () => {
+    const card = habitToCard({ ...clearHabitFound(), medianGapMin: 0.5, medianDipPct: -0.01, medianSize: 0.1 });
+    expect(card.conditions.minMinutesSinceLastTrade).toBe(5);
+    expect(card.action.sizeAmount).toBe(0.5);
     expect(card.conditions.priceChangePct).toBe(-0.01);
-  });
-  it("uses a configured exposure stop", () => {
-    expect(habitToCard(clearHabitFound(), { maxExposurePct: 25 }).conditions.maxExposurePct).toBe(25);
   });
 });
 

@@ -7,5 +7,7 @@ export * from "./schedule.js";
 export * from "./networks.js";
 export * from "./history.js";
 export * from "./prices.js";
+export * from "./auth.js";
+export * from "./vault.js";
 export * from "./vault-events.js";
-export * from "./vault-history.js";
+export * from "./transactions.js";

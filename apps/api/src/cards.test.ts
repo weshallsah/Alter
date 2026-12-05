@@ -1,0 +1,280 @@
+import { idToAddress } from "@alter/chain";
+import { schema } from "@alter/db";
+import { eq } from "drizzle-orm";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { Extraction } from "./compile.js";
+import { clearHabitCache } from "./routes/habits.js";
+import { giveVault, harness, signIn, testAccount, TOKEN, type Harness, type TestAccount } from "./test/helpers.js";
+
+const alice = testAccount("0.0.8201", "ED25519");
+const bob = testAccount("0.0.8202", "ECDSA");
+const OTHER_TOKEN = "0.0.2222";
+
+const chatCard = {
+  sourceText: "buy SAUCE when it falls 2% within 10 minutes, 1 HBAR",
+  conditions: { priceChangePct: -2, windowMin: 10, minMinutesSinceLastTrade: 10, maxExposurePct: 25 },
+  action: { tokenOut: TOKEN, sizeAmount: 1 },
+};
+const extraction: Extraction = {
+  isTradingRule: true,
+  token: "SAUCE",
+  action: "buy",
+  direction: "fall",
+  percent: 2,
+  windowMinutes: 10,
+  sizeHbar: 1,
+  sizeInOtherUnit: null,
+  cooldownMinutes: null,
+  maxExposurePercent: null,
+  quotes: { token: "SAUCE", move: "falls 2%", window: "within 10 minutes", size: "1 HBAR", cooldown: null, exposure: null },
+};
+
+let h: Harness;
+let cookies: Record<string, string>;
+let extracted: string[];
+beforeEach(async () => {
+  clearHabitCache();
+  extracted = [];
+  h = await harness([alice, bob], {
+    extract: async (text) => {
+      extracted.push(text);
+      return extraction;
+    },
+  });
+  cookies = { alice: await signIn(h.app, alice), bob: await signIn(h.app, bob) };
+});
+afterEach(() => h.close());
+
+const post = (who: string, url: string, payload: unknown) =>
+  h.app.inject({ method: "POST", url, headers: { cookie: cookies[who]! }, payload: payload as object });
+const get = (who: string, url: string) => h.app.inject({ method: "GET", url, headers: { cookie: cookies[who]! } });
+
+async function charter(account: TestAccount, allowedTokens: string[], bannedTokens: string[] = []) {
+  await h.db.db.insert(schema.charters).values({
+    ownerAccountId: account.accountId,
+    version: 1,
+    hash: `h-${account.accountId}`,
+    statement: "s",
+    allowedTokens,
+    bannedTokens,
+    maxTradeAmount: 2,
+    dailyCapAmount: 10,
+    maxSlippageBps: 100,
+  });
+}
+
+describe("chat-taught cards", () => {
+  it("compile needs a session and an LLM key, and says so", async () => {
+    expect((await h.app.inject({ method: "POST", url: "/cards/compile", payload: { text: "buy SAUCE when it dips" } })).statusCode).toBe(401);
+    const bare = await harness([alice]);
+    const cookie = await signIn(bare.app, alice);
+    const res = await bare.app.inject({ method: "POST", url: "/cards/compile", headers: { cookie }, payload: { text: "buy SAUCE when it dips" } });
+    expect(res.statusCode).toBe(503);
+    expect(res.json().error).toMatch(/LLM_API_KEY/);
+    await bare.close();
+  });
+
+  it("compile reads token symbols from the caller's own Charter only and saves nothing", async () => {
+    await charter(alice, [TOKEN]);
+    const text = "When SAUCE falls 2% within 10 minutes, buy 1 HBAR of it";
+    const prior = process.env.SAUCE_TOKEN_ID;
+    delete process.env.SAUCE_TOKEN_ID;
+    try {
+      const mine = (await post("alice", "/cards/compile", { text })).json();
+      expect(mine).toMatchObject({ status: "ok", card: { action: { tokenOut: TOKEN, sizeAmount: 1 } }, tokenSymbol: "SAUCE" });
+      expect(mine.assumptions).toHaveLength(2);
+      const theirs = (await post("bob", "/cards/compile", { text })).json();
+      expect(theirs.status).toBe("questions");
+      expect(theirs.questions.join(" ")).toMatch(/don't know the token "SAUCE"/);
+    } finally {
+      if (prior !== undefined) process.env.SAUCE_TOKEN_ID = prior;
+    }
+    expect(extracted).toEqual([text, text]);
+    expect(await h.db.db.select().from(schema.cards)).toEqual([]);
+  });
+
+  it("will not save a card the owner has not confirmed, or one with extra fields", async () => {
+    await giveVault(h, alice);
+    expect((await post("alice", "/cards", chatCard)).statusCode).toBe(400);
+    expect((await post("alice", "/cards", { ...chatCard, confirmed: false })).statusCode).toBe(400);
+    expect((await post("alice", "/cards", { ...chatCard, confirmed: true, status: "armed" })).statusCode).toBe(400);
+    expect((await post("alice", "/cards", { ...chatCard, confirmed: true, evidenceHash: "x" })).statusCode).toBe(400);
+    expect(await h.db.db.select().from(schema.cards)).toEqual([]);
+  });
+
+  it("needs a vault", async () => {
+    const res = await post("alice", "/cards", { ...chatCard, confirmed: true });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toMatch(/vault/);
+  });
+
+  it("waits as pending_allow with setTokenAllowed to sign, then arms on confirm", async () => {
+    const vault = await giveVault(h, alice);
+    const res = await post("alice", "/cards", { ...chatCard, confirmed: true });
+    expect(res.statusCode).toBe(201);
+    const { card, calls } = res.json();
+    expect(card).toMatchObject({ status: "pending_allow", ownerAccountId: alice.accountId, habit: null, evidence: null });
+    expect(calls).toEqual([
+      { contractId: vault.contractId, fn: "setTokenAllowed", args: [idToAddress(TOKEN), true], gas: 900_000, label: `Allow SAUCE (${TOKEN}) in your vault` },
+    ]);
+    h.chain.allow(vault.address, TOKEN);
+    const confirmed = await post("alice", `/cards/${card.id}/confirm`, { txIds: ["0.0.8201@1.1"] });
+    expect(confirmed.json().card.status).toBe("armed");
+  });
+
+  it("arms at once when the vault allows the token, pausing that owner's other armed card only", async () => {
+    const va = await giveVault(h, alice);
+    const vb = await giveVault(h, bob);
+    h.chain.allow(va.address, TOKEN);
+    h.chain.allow(vb.address, TOKEN);
+    const bobCard = (await post("bob", "/cards", { ...chatCard, confirmed: true })).json().card;
+    const first = (await post("alice", "/cards", { ...chatCard, confirmed: true })).json();
+    expect(first.card.status).toBe("armed");
+    expect(first.calls).toEqual([]);
+    const second = (await post("alice", "/cards", { ...chatCard, confirmed: true })).json().card;
+    const rows = await h.db.db.select().from(schema.cards);
+    const status = Object.fromEntries(rows.map((r) => [r.id, r.status]));
+    expect(status).toEqual({ [bobCard.id]: "armed", [first.card.id]: "paused", [second.id]: "armed" });
+  });
+
+  it.each([
+    ["a wait under 5 minutes", { conditions: { ...chatCard.conditions, minMinutesSinceLastTrade: 0 } }, "A card must wait at least 5 minutes between trades."],
+    ["a size under 0.5 HBAR", { action: { tokenOut: TOKEN, sizeAmount: 0.1 } }, "A card must spend at least 0.5 HBAR each time it buys."],
+    ["an exposure over 50%", { conditions: { ...chatCard.conditions, maxExposurePct: 100 } }, "A card must stop buying by the time the token is 50% of the wallet."],
+  ])("refuses %s in plain words and saves nothing", async (_name, patch, error) => {
+    await giveVault(h, alice);
+    const res = await post("alice", "/cards", { ...chatCard, ...patch, confirmed: true });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe(error);
+    expect(await h.db.db.select().from(schema.cards)).toEqual([]);
+  });
+
+  it("refuses a habit armed with a size under the floor", async () => {
+    const vault = await giveVault(h, alice);
+    h.chain.allow(vault.address, TOKEN);
+    const hash = (await get("alice", `/habits?account=${alice.accountId}`)).json().habits[0].evidenceHash;
+    const tiny = await post("alice", "/habits/arm", { token: TOKEN, evidenceHash: hash, edit: { sizeAmount: 0.01 } });
+    expect(tiny.statusCode).toBe(400);
+    expect(tiny.json().error).toMatch(/at least 0.5 HBAR/);
+    const quick = await post("alice", "/habits/arm", { token: TOKEN, evidenceHash: hash, edit: { minMinutesSinceLastTrade: 1 } });
+    expect(quick.json().error).toMatch(/at least 5 minutes/);
+    expect(await h.db.db.select().from(schema.cards)).toEqual([]);
+  });
+
+  it("compile turns a rule below the floors into questions in plain words", async () => {
+    await charter(alice, [TOKEN]);
+    extraction.cooldownMinutes = 1;
+    extraction.quotes.cooldown = "1 minute";
+    try {
+      const res = (await post("alice", "/cards/compile", { text: "When SAUCE falls 2% within 10 minutes, buy 1 HBAR, wait 1 minute" })).json();
+      expect(res).toEqual({ status: "questions", questions: ["A card must wait at least 5 minutes between trades."] });
+    } finally {
+      extraction.cooldownMinutes = null;
+      extraction.quotes.cooldown = null;
+    }
+  });
+
+  it("refuses a token ID with leading zeros, which would slip past the ban and one-card-per-token rule", async () => {
+    await giveVault(h, alice);
+    await charter(alice, [], [TOKEN]);
+    const padded = TOKEN.replace("0.0.", "0.0.0");
+    const res = await post("alice", "/cards", { ...chatCard, action: { tokenOut: padded, sizeAmount: 1 }, confirmed: true });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toMatch(/without leading zeros/);
+    const arm = await post("alice", "/habits/arm", { token: padded, evidenceHash: "x" });
+    expect(arm.statusCode).toBe(400);
+    expect(await h.db.db.select().from(schema.cards)).toEqual([]);
+  });
+
+  it("matches stored token IDs that were saved with leading zeros", async () => {
+    const vault = await giveVault(h, alice);
+    h.chain.allow(vault.address, TOKEN);
+    const padded = TOKEN.replace("0.0.", "0.0.00");
+    const [old] = await h.db.db
+      .insert(schema.cards)
+      .values({ ownerAccountId: alice.accountId, ...chatCard, action: { tokenOut: padded, sizeAmount: 1 }, status: "armed" })
+      .returning();
+    const fresh = (await post("alice", "/cards", { ...chatCard, confirmed: true })).json().card;
+    expect(fresh.status).toBe("armed");
+    const [row] = await h.db.db.select().from(schema.cards).where(eq(schema.cards.id, old!.id));
+    expect(row!.status).toBe("paused");
+
+    await charter(bob, [], [padded]);
+    await giveVault(h, bob);
+    const banned = await post("bob", "/cards", { ...chatCard, confirmed: true });
+    expect(banned.statusCode).toBe(409);
+    expect(banned.json().error).toMatch(/bans/);
+  });
+
+  it("refuses a token the owner's Charter bans", async () => {
+    await giveVault(h, alice);
+    await charter(alice, [], [TOKEN]);
+    const res = await post("alice", "/cards", { ...chatCard, confirmed: true });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toMatch(/bans/);
+  });
+});
+
+describe("card metrics and evidence", () => {
+  async function cardWithDecisions(account: TestAccount, verdicts: ("allow" | "ask" | "refuse")[]) {
+    const [card] = await h.db.db
+      .insert(schema.cards)
+      .values({ ownerAccountId: account.accountId, ...chatCard, status: "armed", action: { tokenOut: account === alice ? TOKEN : OTHER_TOKEN, sizeAmount: 1 } })
+      .returning();
+    for (const [n, verdict] of verdicts.entries()) {
+      const [intent] = await h.db.db
+        .insert(schema.intents)
+        .values({ cardId: card!.id, tokenIn: "HBAR", tokenOut: TOKEN, amountIn: 1, expectedSlippageBps: 1, hash: `${card!.id}-${n}`, reason: "r" })
+        .returning();
+      // An allowed trade that went through carries its receipt status.
+      const txStatus = verdict === "allow" ? "SUCCESS" : null;
+      await h.db.db.insert(schema.decisions).values({ intentId: intent!.id, verdict, checks: [], charterHash: "h", explanation: "e", txStatus });
+    }
+    return card!.id;
+  }
+
+  it("counts each owner's own decisions only", async () => {
+    const a = await cardWithDecisions(alice, ["allow", "ask", "refuse", "refuse"]);
+    const b = await cardWithDecisions(bob, ["allow"]);
+    const mine = (await get("alice", "/cards")).json().cards;
+    expect(mine.map((c: { id: string }) => c.id)).toEqual([a]);
+    expect(mine[0].metrics).toMatchObject({ fires: 4, allowed: 1, asked: 1, refused: 2 });
+    expect(mine[0]).toMatchObject({ evidence: null, evidenceSource: null });
+    const theirs = (await get("bob", "/cards")).json().cards;
+    expect(theirs.map((c: { id: string }) => c.id)).toEqual([b]);
+    expect(theirs[0].metrics).toMatchObject({ fires: 1, allowed: 1, asked: 0, refused: 0 });
+  });
+
+  it("applies settled rows: an UNKNOWN trade takes its later result and the settled row is not a fire", async () => {
+    const [card] = await h.db.db
+      .insert(schema.cards)
+      .values({ ownerAccountId: alice.accountId, ...chatCard, status: "armed", action: { tokenOut: TOKEN, sizeAmount: 1 } })
+      .returning();
+    const trade = async (n: number, settled: string) => {
+      const [intent] = await h.db.db
+        .insert(schema.intents)
+        .values({ cardId: card!.id, tokenIn: "HBAR", tokenOut: TOKEN, amountIn: 1, expectedSlippageBps: 1, hash: `s-${n}`, reason: "r" })
+        .returning();
+      const row = { intentId: intent!.id, verdict: "allow" as const, checks: [], charterHash: "h", explanation: "e", txId: `0.0.9@${n}.0` };
+      await h.db.db.insert(schema.decisions).values({ ...row, txStatus: "UNKNOWN" });
+      await h.db.db.insert(schema.decisions).values({ ...row, event: "settled", txStatus: settled });
+    };
+    await trade(1, "SUCCESS");
+    await trade(2, "CONTRACT_REVERT_EXECUTED");
+    const mine = (await get("alice", "/cards")).json().cards;
+    expect(mine[0].metrics).toMatchObject({ fires: 2, allowed: 1, refused: 1, asked: 0 });
+  });
+
+  it("stores the evidence a habit card was armed on, visible to its owner only", async () => {
+    const vault = await giveVault(h, alice);
+    h.chain.allow(vault.address, TOKEN);
+    const hash = (await get("alice", `/habits?account=${alice.accountId}`)).json().habits[0].evidenceHash;
+    const armed = (await post("alice", "/habits/arm", { token: TOKEN, evidenceHash: hash, edit: { sizeAmount: 1.5 } })).json().card;
+    const [row] = await h.db.db.select().from(schema.cards).where(eq(schema.cards.id, armed.id));
+    expect(row!.evidence).toMatchObject({ supportingTrades: expect.any(Number) });
+    expect(row!.evidence!.backtest).not.toBeNull();
+    const mine = (await get("alice", "/cards")).json().cards;
+    expect(mine[0]).toMatchObject({ id: armed.id, evidenceSource: "recorded", evidence: row!.evidence });
+    expect((await get("bob", "/cards")).json().cards).toEqual([]);
+  });
+});

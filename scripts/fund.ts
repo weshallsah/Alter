@@ -3,7 +3,8 @@
 //   pnpm --filter @alter/scripts fund MARKET_MOVER 600
 //   pnpm --filter @alter/scripts fund AGENT 20
 import { Hbar, TransferTransaction } from "@hashgraph/sdk";
-import { getAccount, hashscanTx, loadRootEnv, makeClient, requireEnv } from "@alter/chain";
+import { getAccount, hashscanTx, makeClient, requireEnv } from "@alter/chain";
+import { loadRootEnv } from "@alter/chain/node-env";
 import { fail } from "./env-file.js";
 
 loadRootEnv();

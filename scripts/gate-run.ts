@@ -15,7 +15,8 @@
 // The Charter is restored at the end and the card is left paused.
 import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { assertTestnet, demoMode, demoModeOffMessage, getPool, getScheduleExecution, hashscanTx, loadRootEnv, mirrorGet, requireEnv } from "@alter/chain";
+import { assertTestnet, getPool, getScheduleExecution, hashscanTx, mirrorGet, requireEnv } from "@alter/chain";
+import { loadRootEnv } from "@alter/chain/node-env";
 import { createMover, sleep, type Mover } from "./mover-lib.js";
 
 loadRootEnv();
@@ -137,21 +138,6 @@ async function scheduleState(scheduleId: string) {
   }
 }
 const pause = (cardId: string) => api(`/cards/${cardId}/status`, "PATCH", { status: "paused" });
-
-// Demo mode: the owner's history is seeded demo data, hidden unless ALTER_DEMO=1. Checked here and
-// on the running API (it may have been started with other settings) before anything moves on chain.
-if (!demoMode()) {
-  console.error(`gate-run: ${demoModeOffMessage("The gate run")}`);
-  process.exit(1);
-}
-const served = await api<{ demo: boolean }>("/config").catch((err: unknown) => {
-  console.error(`gate-run: could not reach the API at ${API} (${err instanceof Error ? err.message : String(err)}). Start the stack first.`);
-  process.exit(1);
-});
-if (!served.demo) {
-  console.error(`gate-run: ALTER_DEMO=1 is in this shell, but the API at ${API} was started without it. Restart the api and worker with ALTER_DEMO=1 in .env.`);
-  process.exit(1);
-}
 
 const mover = await createMover(tokenId);
 let original: Charter | null = null;

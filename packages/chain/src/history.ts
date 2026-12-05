@@ -6,7 +6,6 @@ import { NoPoolError } from "./market.js";
 import { addressToId, consensusToIso, getToken, idToAddress, mirrorGet, txIdFromMirror } from "./mirror.js";
 import { NETWORKS } from "./networks.js";
 import { readPoolPriceSeries } from "./prices.js";
-import { demoMode } from "./env.js";
 
 const RETRIES = 3;
 /** Pages of 100 transactions read per transaction type, at most. */
@@ -207,7 +206,7 @@ export interface History {
 
 /**
  * Trades plus the pool price series of every token traded, from 24 h before the first trade
- * to 1 h after the last. `opts.sample`, or ALTER_HISTORY_SOURCE=sample with ALTER_DEMO on, returns the labelled
+ * to 1 h after the last. `opts.sample` or ALTER_HISTORY_SOURCE=sample returns the labelled
  * sample instead. A failed live read throws: falling back is the caller's decision.
  */
 export async function getHistory(
@@ -215,7 +214,7 @@ export async function getHistory(
   network: Network,
   opts: HistoryOptions & { sample?: boolean } = {},
 ): Promise<History> {
-  if (opts.sample || (process.env.ALTER_HISTORY_SOURCE === "sample" && demoMode())) {
+  if (opts.sample || process.env.ALTER_HISTORY_SOURCE === "sample") {
     const sample = loadSampleHistory();
     const times = [...sample.trades.map((t) => t.ts), ...Object.values(sample.prices).flat().map((p) => p.at)].sort();
     return {

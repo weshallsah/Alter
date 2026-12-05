@@ -1,16 +1,19 @@
-import { demoMode, getToken, networkName } from "@alter/chain";
-import { CardInputSchema, renderCard, safeTokenSymbol } from "@alter/core";
-import { schema } from "@alter/db";
-import { desc, eq } from "drizzle-orm";
+import { idToAddress, type Address } from "@alter/chain";
+import { CardInputSchema, ConfirmInputSchema, canonicalTokenId, renderCard, safeTokenSymbol, sameTokenId, type Call } from "@alter/core";
+import { schema, type Db } from "@alter/db";
+import { and, desc, eq, ne, sql } from "drizzle-orm";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import { pauseOtherArmedCards } from "../card-arming.js";
 import { cardMetrics, emptyMetrics, evidenceFromHabit } from "../card-metrics.js";
-import { cardFromExtraction, type KnownToken } from "../compile.js";
-import { HttpError, requireDb, type AppDeps } from "../deps.js";
-import { vaultTokens } from "../tokens.js";
+import { chainOf } from "../chain.js";
+import { cardFromExtraction, plainIssues, type KnownToken } from "../compile.js";
+import { HttpError, requireAccount, requireDb, type AppDeps } from "../deps.js";
+import { limited } from "../rate-limit.js";
+import { charterAllowToken, latestCharter, requireVault, setTokenAllowedCall } from "../vaults.js";
 
-const { cards, charters, decisions, intents } = schema;
+const { cards, decisions, intents } = schema;
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+export type CardRow = typeof cards.$inferSelect;
 
 const CardParamsSchema = z.object({ id: z.uuid() });
 /** Pause or re-arm a card. Cards are created from a habit (habits.ts) or from a confirmed compile (POST /cards). */
@@ -23,47 +26,98 @@ const CompileBodySchema = z.object({ text: z.string().trim().min(3).max(1000) })
  */
 const CreateBodySchema = CardInputSchema.extend({ confirmed: z.literal(true) }).strict();
 
-const symbolOf = (tokenId: string) =>
-  getToken(tokenId)
-    .then((t) => safeTokenSymbol(t.symbol, tokenId))
-    .catch(() => tokenId);
+/** A card's tokenOut equals `tokenId`, also for rows saved before IDs had to be canonical ("0.0.0123"). */
+export const tokenOutIs = (tokenId: string) =>
+  sql`regexp_replace(${cards.action}->>'tokenOut', '^0\\.0\\.0+([0-9])', '0.0.\\1') = ${canonicalTokenId(tokenId)}`;
+
+/** Whether the owner's Charter bans `tokenId`, however either is written. */
+export const charterBans = (charter: { bannedTokens: string[] } | null, tokenId: string) =>
+  (charter?.bannedTokens ?? []).some((t) => sameTokenId(t, tokenId));
+
+/** Arm one card: any other armed card of the same owner and token is paused first (one armed card per token). */
+export async function armCard(tx: Tx, card: CardRow): Promise<CardRow> {
+  await tx
+    .update(cards)
+    .set({ status: "paused", updatedAt: new Date() })
+    .where(
+      and(
+        eq(cards.ownerAccountId, card.ownerAccountId),
+        eq(cards.status, "armed"),
+        ne(cards.id, card.id),
+        tokenOutIs(card.action.tokenOut),
+      ),
+    );
+  const [updated] = await tx.update(cards).set({ status: "armed", updatedAt: new Date() }).where(eq(cards.id, card.id)).returning();
+  return updated!;
+}
+
+/** Re-read the chain a few times: the mirror node shows a signed transaction a few seconds after consensus. */
+export async function eventually(deps: AppDeps, check: () => Promise<boolean>, attempts = 5): Promise<boolean> {
+  for (let i = 0; i < attempts; i++) {
+    if (await check()) return true;
+    if (i < attempts - 1) await (deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))))(1500);
+  }
+  return false;
+}
 
 export const cardRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
-  const present = async (row: typeof cards.$inferSelect) => {
+  const chain = chainOf(deps);
+  const symbolOf = (tokenId: string) =>
+    chain
+      .getToken(tokenId)
+      .then((t) => safeTokenSymbol(t.symbol, tokenId))
+      .catch(() => tokenId);
+  const present = async (row: CardRow) => {
     const tokenSymbol = await symbolOf(row.action.tokenOut);
     return { ...row, tokenSymbol, sentence: renderCard(row, tokenSymbol) };
   };
 
+  async function ownCard(db: Db | Tx, accountId: string, id: string): Promise<CardRow> {
+    const [row] = await db
+      .select()
+      .from(cards)
+      .where(and(eq(cards.id, id), eq(cards.ownerAccountId, accountId)));
+    if (!row) throw new HttpError(404, "No card with that ID.");
+    return row;
+  }
+
   /**
-   * Every card the owner has not rejected, each with:
+   * Every card of the signed-in owner that is not rejected, each with:
    * - `metrics`: operational counts from the decisions table (fires and what happened to them; never profit);
    * - `evidence`: for a history-learned card, the trades it rests on and its backtest counts. Null for chat-taught cards.
    */
-  app.get("/cards", async () => {
+  app.get("/cards", async (req) => {
+    const accountId = requireAccount(deps, req);
     const db = requireDb(deps);
     const [rows, events] = await Promise.all([
-      db.select().from(cards).orderBy(desc(cards.createdAt)),
       db
-        .select({ cardId: intents.cardId, event: decisions.event, verdict: decisions.verdict, createdAt: decisions.createdAt })
+        .select()
+        .from(cards)
+        .where(and(eq(cards.ownerAccountId, accountId), ne(cards.status, "rejected")))
+        .orderBy(desc(cards.createdAt)),
+      db
+        .select({
+          cardId: intents.cardId,
+          intentId: decisions.intentId,
+          event: decisions.event,
+          verdict: decisions.verdict,
+          txStatus: decisions.txStatus,
+          createdAt: decisions.createdAt,
+        })
         .from(decisions)
-        .innerJoin(intents, eq(decisions.intentId, intents.id)),
+        .innerJoin(intents, eq(decisions.intentId, intents.id))
+        .innerJoin(cards, eq(intents.cardId, cards.id))
+        .where(eq(cards.ownerAccountId, accountId)),
     ]);
     const metrics = cardMetrics(events);
     return {
       cards: await Promise.all(
-        rows
-          .filter((r) => r.status !== "rejected")
-          .map(async (r) => ({
-            ...(await present(r)),
-            metrics: metrics.get(r.id) ?? emptyMetrics(),
-            // A card learned from seeded demo trades shows that evidence only in demo mode.
-            ...(r.seeded && !demoMode()
-              ? { evidence: null, evidenceSource: "seeded-hidden" as const }
-              : {
-                  evidence: r.evidence ?? (r.habit ? evidenceFromHabit(r.habit) : null),
-                  evidenceSource: r.evidence ? ("recorded" as const) : r.habit ? ("habit" as const) : null,
-                }),
-          })),
+        rows.map(async (r) => ({
+          ...(await present(r)),
+          metrics: metrics.get(r.id) ?? emptyMetrics(),
+          evidence: r.evidence ?? (r.habit ? evidenceFromHabit(r.habit) : null),
+          evidenceSource: r.evidence ? "recorded" : r.habit ? "habit" : null,
+        })),
       ),
     };
   });
@@ -74,19 +128,16 @@ export const cardRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
    * owner reads the card and the assumptions, then confirms it with POST /cards.
    * The LLM only fills CardInput fields; it cannot arm a card or start a trade.
    */
-  app.post("/cards/compile", async (req) => {
+  app.post("/cards/compile", limited(deps, "compile"), async (req) => {
+    const accountId = requireAccount(deps, req);
     const { text } = CompileBodySchema.parse(req.body);
     if (!deps.extract) throw new HttpError(503, "Card compiling needs LLM_API_KEY in .env.");
 
-    // Tokens the owner may name by symbol: the vault's allowlist (read from the chain) and the ones in their Charter.
-    const [charter] = await requireDb(deps).select().from(charters).orderBy(desc(charters.version)).limit(1);
-    const onChain = await vaultTokens().catch((err) => {
-      app.log.warn(err);
-      return [];
-    });
-    const known: KnownToken[] = onChain.map((t) => ({ tokenId: t.tokenId, symbol: t.symbol }));
-    const more = [...(charter?.allowedTokens ?? []), ...(charter?.bannedTokens ?? [])].filter((id) => !known.some((k) => k.tokenId === id));
-    known.push(...(await Promise.all(more.map(async (tokenId) => ({ tokenId, symbol: await symbolOf(tokenId) })))));
+    // Tokens the owner may name by symbol: the ones in their own Charter, plus SAUCE from .env.
+    const charter = await latestCharter(requireDb(deps), accountId);
+    const ids = new Set([...(charter?.allowedTokens ?? []), ...(charter?.bannedTokens ?? [])]);
+    if (process.env.SAUCE_TOKEN_ID) ids.add(process.env.SAUCE_TOKEN_ID);
+    const known: KnownToken[] = await Promise.all([...ids].map(async (tokenId) => ({ tokenId, symbol: await symbolOf(tokenId) })));
 
     let extraction;
     try {
@@ -99,38 +150,84 @@ export const cardRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
   });
 
   /**
-   * Chat-taught cards, step 2: save the card the owner confirmed, armed. Like arming a
-   * habit, it pauses any other armed card for the same token. From here it runs only
-   * through the worker's matchCard() and evaluate(), the same path as every card.
+   * Chat-taught cards, step 2: save the card the owner confirmed. Like arming a habit, it
+   * pauses any other armed card of this owner for the same token. When the vault does not
+   * allow the token yet, the card waits as pending_allow and `calls` holds the
+   * setTokenAllowed the browser must sign (then POST /cards/:id/confirm).
    */
   app.post("/cards", async (req, reply) => {
-    const { confirmed: _confirmed, ...input } = CreateBodySchema.parse(req.body);
+    const accountId = requireAccount(deps, req);
+    const body = CreateBodySchema.safeParse(req.body);
+    // The card floors and ceilings are refused in plain words, so the owner knows what to change.
+    if (!body.success) throw new HttpError(400, plainIssues(body.error).join(" "));
+    const { confirmed: _confirmed, ...input } = body.data;
     const db = requireDb(deps);
-    await getToken(input.action.tokenOut).catch(() => {
-      throw new HttpError(400, `Token ${input.action.tokenOut} was not found on Hedera ${networkName()}.`);
+    const vault = await requireVault(db, accountId);
+    const tokenId = input.action.tokenOut;
+    const token = await chain.getToken(tokenId).catch(() => {
+      throw new HttpError(400, `Token ${tokenId} was not found on Hedera testnet.`);
     });
+    if (charterBans(await latestCharter(db, accountId), tokenId)) {
+      throw new HttpError(409, "Your Charter bans this token. Take it off the banned list first.");
+    }
+    const allowed = await chain.isTokenAllowed(vault.address as Address, idToAddress(tokenId));
+    const calls: Call[] = allowed ? [] : [setTokenAllowedCall(vault, { tokenId, symbol: safeTokenSymbol(token.symbol, tokenId) }, true)];
     const row = await db.transaction(async (tx) => {
-      await pauseOtherArmedCards(tx, input.action.tokenOut);
       const [created] = await tx
         .insert(cards)
-        .values({ sourceText: input.sourceText, conditions: input.conditions, action: input.action, status: "armed" })
+        .values({
+          ownerAccountId: accountId,
+          sourceText: input.sourceText,
+          conditions: input.conditions,
+          action: input.action,
+          status: allowed ? "draft" : "pending_allow",
+        })
         .returning();
-      return created!;
+      if (!allowed) return created!;
+      const armed = await armCard(tx, created!);
+      await charterAllowToken(tx, accountId, tokenId);
+      return armed;
     });
-    return reply.status(201).send({ card: await present(row) });
+    return reply.status(201).send({ card: await present(row), calls });
   });
 
   /** Pause or re-arm a card. */
   app.patch("/cards/:id/status", async (req) => {
+    const accountId = requireAccount(deps, req);
     const { id } = CardParamsSchema.parse(req.params);
     const { status } = StatusBodySchema.parse(req.body);
     const row = await requireDb(deps).transaction(async (tx) => {
-      const [current] = await tx.select().from(cards).where(eq(cards.id, id));
-      if (!current) throw new HttpError(404, "No card with that ID.");
-      if (current.status === "rejected") throw new HttpError(409, "This habit was rejected. Arm it again from the Habits panel.");
-      if (status === "armed") await pauseOtherArmedCards(tx, current.action.tokenOut, id);
+      const current = await ownCard(tx, accountId, id);
+      if (current.status === "rejected") throw new HttpError(409, "This habit was rejected. Arm it again from Habits.");
+      if (current.status === "pending_allow") throw new HttpError(409, "This card waits for its token to be allowed in your vault. Confirm that first.");
+      if (status === "armed") return armCard(tx, current);
       const [updated] = await tx.update(cards).set({ status, updatedAt: new Date() }).where(eq(cards.id, id)).returning();
       return updated!;
+    });
+    return { card: await present(row) };
+  });
+
+  /** After the browser signed setTokenAllowed: check the vault allows the token, then arm the card. */
+  app.post("/cards/:id/confirm", async (req) => {
+    const accountId = requireAccount(deps, req);
+    const { id } = CardParamsSchema.parse(req.params);
+    ConfirmInputSchema.parse(req.body);
+    const db = requireDb(deps);
+    const card = await ownCard(db, accountId, id);
+    if (card.status === "armed") return { card: await present(card) };
+    if (card.status !== "pending_allow") throw new HttpError(409, `This card is ${card.status}, not waiting for confirmation.`);
+    const vault = await requireVault(db, accountId);
+    const token = idToAddress(card.action.tokenOut);
+    const allowed = await eventually(deps, () => chain.isTokenAllowed(vault.address as Address, token));
+    if (!allowed) {
+      throw new HttpError(409, "Your vault does not allow this token yet. If you just signed, wait a few seconds and confirm again.");
+    }
+    const row = await db.transaction(async (tx) => {
+      const current = await ownCard(tx, accountId, id);
+      if (current.status !== "pending_allow") return current;
+      const armed = await armCard(tx, current);
+      await charterAllowToken(tx, accountId, card.action.tokenOut);
+      return armed;
     });
     return { card: await present(row) };
   });

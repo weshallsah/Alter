@@ -1,0 +1,87 @@
+/* Activity only. The outcome colours are the v2 pastels; text never wears these. */
+:root {
+  --viz-allow: var(--allow);
+  --viz-ask: var(--ask);
+  --viz-refuse: var(--refuse);
+  --viz-line: var(--ink);
+  --viz-grid: var(--line);
+  --viz-axis: var(--grey);
+  --viz-muted: rgba(10, 10, 10, 0.16);
+  --viz-muted-hi: rgba(10, 10, 10, 0.34);
+  --viz-track: rgba(10, 10, 10, 0.07);
+}
+
+[data-theme="dark"] {
+  --viz-muted: rgba(245, 245, 245, 0.2);
+  --viz-muted-hi: rgba(245, 245, 245, 0.42);
+  --viz-track: rgba(245, 245, 245, 0.1);
+}
+
+.odo {
+  position: relative;
+  display: inline-flex;
+  font-variant-numeric: tabular-nums;
+}
+.odo-row {
+  display: inline-flex;
+  line-height: 1.25;
+}
+.odo-char {
+  display: inline-block;
+}
+.odo-slot {
+  position: relative;
+  display: inline-block;
+  height: 1.25em;
+  overflow: hidden;
+  clip-path: inset(0);
+}
+.odo-strip {
+  position: absolute;
+  inset: 0 0 auto 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transition: transform 0.4s cubic-bezier(0.19, 1, 0.22, 1);
+}
+.odo-strip > span,
+.odo-ghost {
+  display: block;
+  height: 1.25em;
+}
+/* Only the shown digit is opaque, so a still frame never carries its neighbours. */
+.odo-strip > span {
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+.odo-strip > span[data-on] {
+  opacity: 1;
+}
+.odo-ghost {
+  visibility: hidden;
+}
+
+/* The live dot breathes while the agent is checking in. */
+.live-dot {
+  animation: live-breathe 2.4s ease-in-out infinite;
+}
+@keyframes live-breathe {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.log-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--hair) transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .odo-strip,
+  .odo-strip > span {
+    transition: none;
+  }
+  .live-dot {
+    animation: none;
+  }
+}

@@ -20,12 +20,9 @@ import type { Abi } from "viem";
 import {
   getAccount,
   getPool,
-  demoMode,
-  demoModeOffMessage,
   getTokenBalance,
   hashscanTx,
   hbarInForPriceRise,
-  loadRootEnv,
   makeClient,
   minOutForSlippage,
   quoteHbarToToken,
@@ -39,13 +36,13 @@ import {
   type Address,
   type PoolState,
 } from "@alter/chain";
+import { loadRootEnv } from "@alter/chain/node-env";
 import { createDb, schema } from "@alter/db";
 import { eq } from "drizzle-orm";
 import { fail } from "./env-file.js";
 
 
 loadRootEnv();
-if (!demoMode()) fail("seed-history", demoModeOffMessage("Seeding demo history"));
 const args = process.argv.slice(2).filter((a) => !a.startsWith("--"));
 const force = process.argv.includes("--force");
 const rounds = Number(args[0] ?? 16);

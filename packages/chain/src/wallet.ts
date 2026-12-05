@@ -11,6 +11,7 @@ import {
   createWalletClient,
   decodeErrorResult,
   defineChain,
+  encodeDeployData,
   encodeFunctionData,
   hexToBytes,
   http,
@@ -45,7 +46,12 @@ export interface TxOutcome {
   status: string;
   /** Decoded revert reason when the contract reverted, e.g. "OverPerTradeLimit(300000000, 200000000)". */
   revert?: string;
+  /** Why the receipt could not be read, when the status is TX_STATUS_UNKNOWN. */
+  error?: string;
 }
+
+/** The transaction was submitted but its receipt never came (e.g. a timeout): it may still have run. */
+export const TX_STATUS_UNKNOWN = "UNKNOWN";
 
 export interface CallOptions {
   gas?: number;
@@ -54,7 +60,7 @@ export interface CallOptions {
   memo?: string;
 }
 
-/** Send a state-changing call and wait for its receipt. A contract revert is returned, not thrown. */
+/** Send a state-changing call and wait for its receipt. A revert or a lost receipt is returned with the txId, not thrown. */
 export async function sendContractTx(
   client: Client,
   contract: Address,
@@ -76,7 +82,9 @@ export async function sendContractTx(
     const receipt = await response.getReceipt(client);
     return { ok: true, txId, status: receipt.status.toString() };
   } catch (err) {
-    if (!(err instanceof ReceiptStatusError)) throw err;
+    if (!(err instanceof ReceiptStatusError)) {
+      return { ok: false, txId, status: TX_STATUS_UNKNOWN, error: err instanceof Error ? err.message : String(err) };
+    }
     return { ok: false, txId, status: err.status.toString(), revert: await revertReason(txId, abi) };
   }
 }
@@ -113,6 +121,9 @@ export interface DeployArgs {
   dailyCap: bigint;
 }
 
+/** Measured AlterVault deploy is about 1.11M gas; used when the relay cannot estimate. */
+const DEPLOY_GAS_FALLBACK = 1_500_000n;
+
 /**
  * Deploy through the JSON-RPC relay (the bytecode is too large for one native
  * transaction, and the relay handles that). `key` is the deployer's ECDSA key.
@@ -129,11 +140,17 @@ export async function deployWallet(key: string, a: DeployArgs): Promise<{ contra
   const transport = http();
   const publicClient = createPublicClient({ chain, transport });
   const walletClient = createWalletClient({ account, chain, transport });
+  const args = [a.owner, a.agent, a.router, a.whbar, a.perTradeLimit, a.dailyCap] as const;
+  // Hedera charges at least 80% of the gas limit, so the limit tracks the estimate instead of a fixed 3M.
+  const estimate = await publicClient
+    .estimateGas({ account, data: encodeDeployData({ abi: walletAbi, bytecode: a.bytecode, args }) })
+    .catch(() => DEPLOY_GAS_FALLBACK);
+  const gas = estimate < DEPLOY_GAS_FALLBACK ? (estimate * 6n) / 5n : DEPLOY_GAS_FALLBACK;
   const txHash = await walletClient.deployContract({
     abi: walletAbi,
     bytecode: a.bytecode,
-    args: [a.owner, a.agent, a.router, a.whbar, a.perTradeLimit, a.dailyCap],
-    gas: 3_000_000n,
+    args,
+    gas,
     gasPrice: await publicClient.getGasPrice(),
   });
   const receipt = await publicClient.waitForTransactionReceipt({ hash: txHash, timeout: 120_000 });

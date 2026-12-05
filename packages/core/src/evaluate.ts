@@ -14,7 +14,7 @@ const STEPS: Step[] = [
   (_i, _c, state) => ({
     name: "paused",
     pass: !state.paused,
-    detail: state.paused ? "The owner has paused the agent." : "The agent is not paused.",
+    detail: state.paused ? "You paused the agent." : "The agent is not paused.",
   }),
   (intent, charter, _s, token) => {
     const banned = charter.bannedTokens.includes(intent.tokenOut);
@@ -88,7 +88,7 @@ export function evaluate(intent: Intent, charter: Charter, state: AgentState): D
     explanation = `Allowed. ${token} is on the allowed list and ${formatAmount(intent.amountIn)} HBAR is within the per-trade limit (${formatAmount(charter.maxTradeAmount)} HBAR) and the daily cap (${formatAmount(charter.dailyCapAmount)} HBAR).`;
   } else if (failed.name === ASK_CHECK) {
     verdict = "ask";
-    explanation = `Needs the owner's approval. ${failed.detail} Every other Charter rule passes.`;
+    explanation = `Needs your signature. ${failed.detail} Every other Charter rule passes.`;
   } else {
     verdict = "refuse";
     explanation = `Refused. ${failed.detail}`;

@@ -1,0 +1,237 @@
+// Pure helpers for the Habits place: replay period, client replay, chart geometry.
+
+import { renderCard, replayCard, type PricePoint } from "@alter/core";
+import type { CardDraft, FoundHabit, ReplayReport } from "@/lib/types";
+
+export type { PricePoint };
+
+export interface HabitEditValues {
+  priceChangePct: number;
+  sizeAmount: number;
+  minMinutesSinceLastTrade: number;
+}
+
+/** The numbers the card will trade with: the draft, with the owner's edit on top. */
+export function editedDraft(draft: CardDraft, edit: HabitEditValues | null): CardDraft {
+  if (!edit) return draft;
+  return {
+    ...draft,
+    conditions: { ...draft.conditions, priceChangePct: edit.priceChangePct, minMinutesSinceLastTrade: edit.minMinutesSinceLastTrade },
+    action: { ...draft.action, sizeAmount: edit.sizeAmount },
+  };
+}
+
+export function isEdited(draft: CardDraft, edit: HabitEditValues | null): boolean {
+  if (!edit) return false;
+  return (
+    edit.priceChangePct !== draft.conditions.priceChangePct ||
+    edit.sizeAmount !== draft.action.sizeAmount ||
+    edit.minMinutesSinceLastTrade !== draft.conditions.minMinutesSinceLastTrade
+  );
+}
+
+/** What the agent would do, in the api's own words (same renderer). */
+export function cardSentence(draft: CardDraft, tokenSymbol: string): string {
+  return renderCard(draft, tokenSymbol);
+}
+
+export interface HabitForm {
+  trigger: string;
+  size: string;
+  wait: string;
+}
+
+export const formOf = (d: CardDraft): HabitForm => ({
+  trigger: String(Math.abs(d.conditions.priceChangePct)),
+  size: String(d.action.sizeAmount),
+  wait: String(d.conditions.minMinutesSinceLastTrade),
+});
+
+const num = (s: string) => (s.trim() === "" ? NaN : Number(s));
+
+/** The three numbers checked as typed; the first problem is the one shown. */
+export function parseHabitForm(f: HabitForm): { ok: true; edit: HabitEditValues } | { ok: false; error: string } {
+  const dip = num(f.trigger);
+  const size = num(f.size);
+  const wait = num(f.wait);
+  if (!Number.isFinite(dip) || dip <= 0) return { ok: false, error: "The dip must be a percent above 0, like 0.5." };
+  if (dip > 50) return { ok: false, error: "Alter would almost never buy after a dip above 50%." };
+  if (!Number.isFinite(size) || size <= 0) return { ok: false, error: "The size must be an amount of HBAR above 0." };
+  if (size > 100_000) return { ok: false, error: "The size can be at most 100,000 HBAR." };
+  if (!Number.isInteger(wait) || wait < 0) return { ok: false, error: "The wait must be whole minutes, 0 or more." };
+  return { ok: true, edit: { priceChangePct: -dip, sizeAmount: size, minMinutesSinceLastTrade: wait } };
+}
+
+const ms = (iso: string) => Date.parse(iso);
+
+/** The api's replay period: one window before the first buy to two minutes after the last. */
+export function replayPeriod(found: Pick<FoundHabit, "buys" | "draft">): { from: string; to: string } | null {
+  if (found.buys.length === 0) return null;
+  const times = found.buys.map((b) => ms(b.ts));
+  return {
+    from: new Date(Math.min(...times) - found.draft.conditions.windowMin * 60_000).toISOString(),
+    to: new Date(Math.max(...times) + 120_000).toISOString(),
+  };
+}
+
+/** Prices to ask for: a day before the first buy (room for any window) to an hour after the last, as the api reads. */
+export function priceRange(found: Pick<FoundHabit, "buys">): { from: string; to: string } | null {
+  if (found.buys.length === 0) return null;
+  const times = found.buys.map((b) => ms(b.ts));
+  return {
+    from: new Date(Math.min(...times) - 24 * 3_600_000).toISOString(),
+    to: new Date(Math.max(...times) + 3_600_000).toISOString(),
+  };
+}
+
+/** Replay the (edited) card over the habit's period with the same code the api runs. */
+export function runReplay(found: FoundHabit, prices: PricePoint[], edit: HabitEditValues | null): ReplayReport | null {
+  const period = replayPeriod(found);
+  if (!period || prices.length < 2) return null;
+  return replayCard(editedDraft(found.draft, edit), prices, found.buys, period);
+}
+
+/** True when two replays agree on every count and every fire. */
+export function sameReplay(a: ReplayReport | null, b: ReplayReport | null): boolean {
+  if (!a || !b) return a === b;
+  if (a.fired !== b.fired || a.coincided !== b.coincided || a.extra !== b.extra || a.missed !== b.missed || a.realTrades !== b.realTrades) {
+    return false;
+  }
+  return a.fires.every((f, i) => f.at === b.fires[i]?.at && f.matchedTxId === b.fires[i]?.matchedTxId);
+}
+
+// ---------- Chart ----------
+
+export interface ChartMark {
+  kind: "buy" | "fire";
+  /** 0..1 along the time axis: the moment the drawing reaches it. */
+  t: number;
+  x: number;
+  y: number;
+  at: string;
+  /** Buy: matched by a fire. Fire: matched a buy. */
+  matched: boolean;
+  txId?: string;
+  url?: string;
+  amountIn?: number;
+}
+
+export interface ChartModel {
+  width: number;
+  height: number;
+  /** Step line: a pool price holds until the next swap moves it. */
+  path: string;
+  marks: ChartMark[];
+  /** Pairs of (fire, buy) the replay matched, for the thin link between them. */
+  links: { x1: number; y1: number; x2: number; y2: number; t: number }[];
+  min: number;
+  max: number;
+  from: string;
+  to: string;
+}
+
+const PAD_Y = 18;
+
+/** The price at a moment: the last point at or before it, else the first point. */
+export function priceAt(sorted: PricePoint[], t: number): number {
+  let lo = 0;
+  let hi = sorted.length - 1;
+  let found = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (ms(sorted[mid]!.at) <= t) {
+      found = mid;
+      lo = mid + 1;
+    } else hi = mid - 1;
+  }
+  return sorted[Math.max(0, found)]!.price;
+}
+
+export function buildChart(
+  prices: PricePoint[],
+  period: { from: string; to: string },
+  buys: FoundHabit["buys"],
+  replay: ReplayReport,
+  width: number,
+  height: number,
+): ChartModel | null {
+  const sorted = [...prices].sort((a, b) => ms(a.at) - ms(b.at));
+  const t0 = ms(period.from);
+  const t1 = ms(period.to);
+  if (sorted.length === 0 || !(t1 > t0)) return null;
+
+  const inside = sorted.filter((p) => ms(p.at) > t0 && ms(p.at) < t1);
+  const steps: { t: number; price: number }[] = [
+    { t: t0, price: priceAt(sorted, t0) },
+    ...inside.map((p) => ({ t: ms(p.at), price: p.price })),
+    { t: t1, price: priceAt(sorted, t1) },
+  ];
+  let min = Math.min(...steps.map((s) => s.price));
+  let max = Math.max(...steps.map((s) => s.price));
+  if (max === min) {
+    max *= 1.001;
+    min *= 0.999;
+  }
+  const xOf = (t: number) => ((t - t0) / (t1 - t0)) * width;
+  const yOf = (p: number) => PAD_Y + (1 - (p - min) / (max - min)) * (height - PAD_Y * 2);
+  const r = (n: number) => Math.round(n * 10) / 10;
+
+  let path = `M${r(xOf(steps[0]!.t))} ${r(yOf(steps[0]!.price))}`;
+  for (let i = 1; i < steps.length; i++) {
+    path += `H${r(xOf(steps[i]!.t))}V${r(yOf(steps[i]!.price))}`;
+  }
+
+  const matchedTx = new Set(replay.fires.map((f) => f.matchedTxId).filter(Boolean) as string[]);
+  const marks: ChartMark[] = [];
+  const buyPos = new Map<string, { x: number; y: number }>();
+  for (const b of buys) {
+    const t = ms(b.ts);
+    if (t < t0 || t > t1) continue;
+    const x = xOf(t);
+    const y = yOf(priceAt(sorted, t));
+    buyPos.set(b.txId, { x, y });
+    marks.push({ kind: "buy", t: (t - t0) / (t1 - t0), x, y, at: b.ts, matched: matchedTx.has(b.txId), txId: b.txId, url: b.url, amountIn: b.amountIn });
+  }
+  const links: ChartModel["links"] = [];
+  for (const f of replay.fires) {
+    const t = ms(f.at);
+    const x = xOf(t);
+    const y = yOf(priceAt(sorted, t));
+    marks.push({ kind: "fire", t: (t - t0) / (t1 - t0), x, y, at: f.at, matched: Boolean(f.matchedTxId) });
+    const buy = f.matchedTxId ? buyPos.get(f.matchedTxId) : undefined;
+    if (buy) links.push({ x1: x, y1: y, x2: buy.x, y2: buy.y, t: (Math.max(t, ms(buys.find((b) => b.txId === f.matchedTxId)!.ts)) - t0) / (t1 - t0) });
+  }
+  marks.sort((a, b) => a.t - b.t);
+  return { width, height, path, marks, links, min, max, from: period.from, to: period.to };
+}
+
+/** Matched, extra and missed counted up to a point of the drawing; at 1 they equal the replay's. */
+export function countsAt(marks: ChartMark[], progress: number): { matched: number; extra: number; missed: number } {
+  let matched = 0;
+  let extra = 0;
+  let missed = 0;
+  for (const m of marks) {
+    if (m.t > progress) break;
+    if (m.kind === "fire") {
+      if (m.matched) matched++;
+      else extra++;
+    } else if (!m.matched) missed++;
+  }
+  return { matched, extra, missed };
+}
+
+/** "0.01755" for small prices, "1.234" for large: enough digits to tell the steps apart. */
+export function formatPrice(p: number): string {
+  if (p >= 100) return p.toFixed(1);
+  if (p >= 1) return p.toFixed(3);
+  const digits = Math.max(2, -Math.floor(Math.log10(p)) + 2);
+  return p.toFixed(Math.min(digits, 10));
+}
+
+export function clockTime(iso: string): string {
+  return new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false });
+}
+
+export function shortDate(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+}
