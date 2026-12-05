@@ -29,4 +29,8 @@ Tick an item when its commit lands. One commit each, tests after each.
   - Consistent spacing, type and buttons; confirm steps on every action that sends a transaction.
   - Works at laptop and phone widths; readable contrast.
   - Before and after screenshots in `docs/ui/`.
-- [ ] After 7: rebuild the containers and confirm every panel loads against the live vault without sending a transaction. Then stop and report: what passed, what failed, what was not verified.
+- [x] After 7: rebuild the containers and confirm every panel loads against the live vault without sending a transaction. Then stop and report: what passed, what failed, what was not verified.
+
+## Final check (2026-12-05, 13:09 UTC)
+
+`docker compose up -d --build` at 6f41f67. Every endpoint behind a panel answered 200 against the live vault 0.0.11740560: health, config, status, wallet, wallet/history, decisions, approvals, proposals, cards, metrics, habits; the web app answered 200 and every panel rendered (docs/ui/after-live-containers.png). One chat question was asked (an LLM call, no Hedera transaction); it answered with citations to decisions #38, #39, #40 and the metrics. Last decision (#40) and last vault transaction (0.0.11733148@1796471661.304004001) were the same before and after: nothing was sent.

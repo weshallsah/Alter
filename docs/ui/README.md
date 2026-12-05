@@ -10,3 +10,4 @@ Taken 2026-12-05 with headless Chrome against HEAD's API and web run locally (po
 | `after-phone-loading.png` | After, a true 390 px viewport (inside a 390 px iframe): nothing overflows, the summary is the first thing under the header, and every panel shows its loading state. Data never arrived inside the iframe in headless Chrome, so a loaded phone view was not captured. |
 
 Not shown: the full-width pending-approval block at the top, because no approval was pending and making one needs a testnet transaction.
+| `after-live-containers.png` | After `docker compose up -d --build`, the real stack at http://localhost:3000 with `.env` as it is (demo mode off, so Habits shows 0 habits and "20 seeded demo trades are left out"). |
