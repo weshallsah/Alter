@@ -1,14 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Art } from "@/components/art";
+import { Check, Wallet as WalletIcon } from "@phosphor-icons/react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { AccountMenu, SettingsMenu } from "@/components/account-menu";
 import { Skeleton, SkeletonText } from "@/components/skeleton";
-import { Switch } from "@/components/switch";
 import { Tray, TrayTrigger, useTray, type TrayHandle, type TrayStep } from "@/components/tray";
-import { setAdvanced, useAdvanced } from "@/lib/advanced";
 import { cx } from "@/lib/cx";
-import { setDark, useDark } from "@/lib/theme";
-import { hashscanAccount, useWallet, type SignInRequest } from "@/lib/wallet";
+import { useWallet, type SignInRequest } from "@/lib/wallet";
 import { NOT_CONFIGURED } from "@/lib/wallet/config";
 
 type WalletChoice = "hashpack" | "any";
@@ -31,36 +29,39 @@ function useFrozenWhileOpen<T>(open: boolean, live: T): T {
   return open ? frozen : live;
 }
 
-/** The top bar's wallet control: the Connect wallet pill, or the account chip once signed in. Both grow the same tray. */
-export function ConnectTray() {
+/**
+ * The wallet control. In the top bar (`place="bar"`): the Connect wallet pill, or the account avatar and its menu once
+ * signed in. Elsewhere: the Connect wallet pill, sized for a tile (`"tile"`) or a calm state (`"inline"`).
+ */
+export function ConnectTray({ place = "inline" }: { place?: "bar" | "tile" | "inline" }) {
   const wallet = useWallet();
   const tray = useTray();
   const signedIn = wallet.me !== null;
   const mode = useFrozenWhileOpen(tray.open, signedIn ? "account" : "connect");
 
-  if (!wallet.checked) return <Skeleton className="h-[30px] w-[118px]" radius={15} />;
+  if (!wallet.checked) return place === "bar" ? <Skeleton className="size-11" radius={22} /> : <Skeleton className="h-10 w-[140px]" radius={20} />;
+  if (mode === "account" && place === "bar") return <AccountMenu />;
 
+  const size = place === "tile" ? "h-14 w-full px-7 text-[16px] font-medium" : place === "bar" ? "h-11 px-5 text-[15px] font-medium" : "";
   return (
     <>
+      {place === "bar" ? <SettingsMenu /> : null}
       <TrayTrigger
         tray={tray}
-        surfaceClassName={signedIn ? "bg-chip group-hover:bg-chip-hi" : "bg-accent group-hover:bg-accent-hi"}
-        className={cx("btn btn-sm", signedIn ? "font-mono !text-[13px] !tracking-normal text-ink" : "text-on-accent")}
-        aria-label={signedIn ? `Signed in as ${wallet.me?.accountId}. Open account` : undefined}
+        surfaceClassName="bg-primary group-hover:bg-primary-hi"
+        className={cx("btn text-on-primary", size)}
+        radius={place === "tile" ? 28 : place === "bar" ? 22 : 20}
       >
-        {signedIn ? <ChipLabel id={wallet.me?.accountId ?? ""} /> : "Connect wallet"}
+        {place === "bar" ? (
+          <>
+            <span className="sm:hidden">Connect</span>
+            <span className="hidden sm:inline">Connect wallet</span>
+          </>
+        ) : (
+          "Connect wallet"
+        )}
       </TrayTrigger>
-      {mode === "account" ? <AccountFlow tray={tray} /> : <ConnectFlow tray={tray} />}
-    </>
-  );
-}
-
-/** The whole ID on wide screens; on a phone only its last four digits. */
-function ChipLabel({ id }: { id: string }) {
-  return (
-    <>
-      <span className="sm:hidden">…{id.slice(-4)}</span>
-      <span className="hidden sm:inline">{id}</span>
+      <ConnectFlow tray={tray} />
     </>
   );
 }
@@ -178,7 +179,7 @@ function ConnectFlow({ tray }: { tray: TrayHandle }) {
                     aria-hidden="true"
                     className={cx(
                       "flex size-5 flex-none items-center justify-center rounded-full transition-colors duration-150",
-                      on ? "bg-accent text-on-accent" : "shadow-[inset_0_0_0_1.5px_var(--hair)] group-hover:shadow-[inset_0_0_0_1.5px_var(--grey)]",
+                      on ? "bg-primary text-on-primary" : "shadow-[inset_0_0_0_1.5px_var(--line)] group-hover:shadow-[inset_0_0_0_1.5px_var(--grey)]",
                     )}
                   >
                     {on ? (
@@ -200,7 +201,9 @@ function ConnectFlow({ tray }: { tray: TrayHandle }) {
       title: choice === "hashpack" ? "Approve in HashPack" : "Approve in your wallet",
       content: (
         <div className="flex items-center gap-5 pb-1">
-          <Art name="hourglass" height={88} className="flex-none" />
+          <span aria-hidden="true" className="flex size-16 flex-none items-center justify-center rounded-full bg-tile text-ink">
+            <WalletIcon size={28} />
+          </span>
           <div>
             <p className="text-[15px] leading-[1.4] tracking-[-0.01em] text-ink">Open {walletName} and approve the connection.</p>
             <p className="mt-1.5 text-[13px] leading-[1.4] text-sub">Alter sees your account ID. Nothing is signed yet.</p>
@@ -232,7 +235,9 @@ function ConnectFlow({ tray }: { tray: TrayHandle }) {
       title: "Signed in",
       content: (
         <div className="flex items-center gap-5 pb-1">
-          <Art name="key" height={76} className="flex-none" />
+          <span aria-hidden="true" className="flex size-16 flex-none items-center justify-center rounded-full bg-lime text-on-pastel">
+            <Check size={28} weight="bold" />
+          </span>
           <div className="min-w-0">
             <p className="font-mono text-[15px] leading-[1.4] text-ink">{account}</p>
             <p className="mt-1.5 text-[13px] leading-[1.4] text-sub">Alter can now ask your wallet to sign. Your keys stay in your wallet.</p>
@@ -286,140 +291,6 @@ function SignedMessage({ request }: { request: SignInRequest | null }) {
           <SkeletonText size={15} lineHeight={22 / 15} width="92%" />
         </div>
       )}
-    </div>
-  );
-}
-
-function AccountFlow({ tray }: { tray: TrayHandle }) {
-  const wallet = useWallet();
-  const advanced = useAdvanced();
-  const dark = useDark();
-  const [busy, setBusy] = useState(false);
-  const me = wallet.me;
-
-  useEffect(() => {
-    if (!tray.open) setBusy(false);
-  }, [tray.open]);
-
-  async function disconnect() {
-    setBusy(true);
-    await wallet.disconnect();
-    tray.close();
-  }
-
-  const steps: TrayStep[] = [
-    {
-      key: "account",
-      title: "Your account",
-      content: me ? (
-        <dl className="flex flex-col">
-          <Row label="Account">
-            <span className="flex items-center gap-1">
-              <a href={hashscanAccount(me.accountId)} target="_blank" rel="noreferrer" className="font-mono text-[14px] text-ink underline-offset-2 hover:underline">
-                {me.accountId}
-              </a>
-              <CopyButton text={me.accountId} />
-            </span>
-          </Row>
-          {advanced ? (
-            <Row label="EVM address" stack>
-              <span className="font-mono text-[12px] break-all text-ink md:text-[13px]">{me.evmAddress}</span>
-            </Row>
-          ) : null}
-          {advanced ? (
-            <Row label="Vault">
-              {me.vault ? (
-                <a href={me.vault.url} target="_blank" rel="noreferrer" className="font-mono text-[14px] text-ink underline-offset-2 hover:underline">
-                  {me.vault.contractId}
-                </a>
-              ) : (
-                <span className="text-[15px] text-sub">No vault yet</span>
-              )}
-            </Row>
-          ) : null}
-          <SwitchRow label="Advanced" checked={advanced} onChange={setAdvanced} />
-          <SwitchRow label="Dark mode" checked={dark} onChange={setDark} />
-        </dl>
-      ) : (
-        <div className="h-[132px]" />
-      ),
-      primary: busy ? { label: "Disconnecting", disabled: true } : { label: "Disconnect", onClick: disconnect },
-    },
-  ];
-
-  return <Tray tray={tray} steps={steps} step={0} />;
-}
-
-function SwitchRow({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <div className="flex min-h-[48px] items-center justify-between gap-6 border-b border-hair py-2 last:border-b-0">
-      <dt className="text-[15px] tracking-[-0.01em] text-ink">{label}</dt>
-      <dd>
-        <Switch checked={checked} onChange={onChange} label={label} />
-      </dd>
-    </div>
-  );
-}
-
-/** Copies the text; the icon turns into a check for a moment. */
-function CopyButton({ text }: { text: string }) {
-  const [done, setDone] = useState(false);
-  useEffect(() => {
-    if (!done) return;
-    const t = setTimeout(() => setDone(false), 1400);
-    return () => clearTimeout(t);
-  }, [done]);
-  return (
-    <button
-      type="button"
-      className="icon-btn !bg-transparent text-sub hover:!bg-chip hover:text-ink"
-      aria-label={done ? "Copied" : "Copy account ID"}
-      onClick={() => {
-        void navigator.clipboard?.writeText(text).then(() => setDone(true), () => {});
-      }}
-    >
-      <span className="relative block size-[15px]">
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-          className={cx("absolute inset-0 transition-[opacity,transform] duration-150 ease-out", done ? "scale-75 opacity-0" : "opacity-100")}
-        >
-          <rect x="8.5" y="8.5" width="11" height="11" rx="2.5" />
-          <path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2" />
-        </svg>
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.4"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-          className={cx("absolute inset-0 transition-[opacity,transform] duration-150 ease-out", done ? "opacity-100" : "scale-75 opacity-0")}
-        >
-          <path d="M5 12.5l4.5 4.5L19 7.5" />
-        </svg>
-      </span>
-    </button>
-  );
-}
-
-/** `stack` puts a long value under its label instead of beside it. */
-function Row({ label, stack, children }: { label: string; stack?: boolean; children: ReactNode }) {
-  return (
-    <div
-      className={cx(
-        "flex min-h-[44px] border-b border-hair py-2 last:border-b-0",
-        stack ? "flex-col justify-center gap-0.5" : "items-center justify-between gap-6",
-      )}
-    >
-      <dt className="flex-none text-[13px] text-sub">{label}</dt>
-      <dd className={cx("min-w-0", !stack && "text-right")}>{children}</dd>
     </div>
   );
 }

@@ -380,8 +380,8 @@ export function ArmTray({
         tray={tray}
         disabled={armed || disabledReason !== null}
         radius={20}
-        surfaceClassName={armed || disabledReason ? "bg-chip" : "bg-accent group-hover:bg-accent-hi"}
-        className={cx("btn", armed || disabledReason ? "text-ink" : "text-on-accent", disabledReason && "opacity-60")}
+        surfaceClassName={armed || disabledReason ? "bg-chip" : "bg-primary group-hover:bg-primary-hi"}
+        className={cx("btn", armed || disabledReason ? "text-ink" : "text-on-primary", disabledReason && "opacity-60")}
         data-testid="arm-trigger"
       >
         <TextMorph>{armed ? "Armed" : "Arm card"}</TextMorph>
@@ -429,7 +429,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 
 function AmountField({ label, value, onChange, name }: { label: string; value: string; onChange: (v: string) => void; name: string }) {
   return (
-    <label className="flex h-[64px] items-center gap-3 rounded-[16px] bg-field px-4 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent">
+    <label className="flex h-[64px] items-center gap-3 rounded-[16px] bg-field px-4 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink">
       <span className="w-[112px] flex-none text-[13px] leading-[1.3] text-sub">{label}</span>
       <input
         name={name}

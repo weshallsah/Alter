@@ -154,8 +154,8 @@ function CommandTray({ command, done, onDone }: { command: Command; done?: { txI
     <>
       <TrayTrigger
         tray={tray}
-        surfaceClassName={done ? "bg-chip" : "bg-accent group-hover:bg-accent-hi"}
-        className={done ? "btn btn-sm flex-none text-sub" : "btn btn-sm flex-none text-on-accent"}
+        surfaceClassName={done ? "bg-chip" : "bg-primary group-hover:bg-primary-hi"}
+        className={done ? "btn btn-sm flex-none text-sub" : "btn btn-sm flex-none text-on-primary"}
         disabled={Boolean(done)}
         aria-label={done ? `${command.summary}: done` : `Review: ${command.summary}`}
       >

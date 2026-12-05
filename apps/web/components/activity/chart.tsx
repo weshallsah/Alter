@@ -198,7 +198,7 @@ function Crosshair({
 
   return (
     <div
-      className="absolute inset-0 touch-pan-y outline-none focus-visible:rounded-[8px] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--accent)]"
+      className="absolute inset-0 touch-pan-y outline-none focus-visible:rounded-[8px] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
       tabIndex={0}
       role="img"
       aria-label={`${label}. Use the left and right arrow keys to read each point.`}

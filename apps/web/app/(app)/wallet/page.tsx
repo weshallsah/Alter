@@ -1,13 +1,6 @@
-import type { Metadata } from "next";
-import { Place } from "@/components/place";
-import { WalletPlace } from "./wallet-place";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "Wallet · Alter" };
-
+// The Dashboard took over the Wallet place.
 export default function WalletPage() {
-  return (
-    <Place title="Wallet">
-      <WalletPlace />
-    </Place>
-  );
+  redirect("/dashboard");
 }

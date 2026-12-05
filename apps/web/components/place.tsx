@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
-import { Art, type ArtName } from "@/components/art";
+import type { ArtName } from "@/components/art";
 
-// The rail already says where you are, so the title is for screen readers only.
+// The tabs already say where you are, so the title is for screen readers only.
 export function Place({ title, children }: { title: string; lede?: string; children?: ReactNode }) {
   return (
     <section aria-labelledby="place-title">
@@ -13,26 +13,23 @@ export function Place({ title, children }: { title: string; lede?: string; child
   );
 }
 
-/** A calm state for a place with nothing in it yet: one drawing, one sentence. */
+/** A calm state for a place with nothing in it yet: one tile, one sentence. `art` is kept for callers; drawings are retired. */
 export function PlaceState({
-  art,
-  artWidth = 200,
   title,
   hint,
   action,
 }: {
-  art: ArtName;
+  art?: ArtName;
   artWidth?: number;
   title: string;
   hint?: string;
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center pt-2 text-center">
-      <Art name={art} width={artWidth} />
-      <p className="mt-8 max-w-[440px] text-[17px] leading-[1.35] tracking-[-0.01em] text-balance text-ink">{title}</p>
-      {hint ? <p className="mt-2 max-w-[380px] text-[15px] leading-[1.4] tracking-[-0.01em] text-balance text-sub">{hint}</p> : null}
-      {action ? <div className="mt-6">{action}</div> : null}
+    <div className="tile flex flex-col items-center px-6 py-12 text-center">
+      <p className="max-w-[440px] font-serif text-[26px] leading-[1.2] tracking-[-0.01em] text-balance text-ink">{title}</p>
+      {hint ? <p className="mt-3 max-w-[380px] text-[15px] leading-[1.4] tracking-[-0.01em] text-balance text-sub">{hint}</p> : null}
+      {action ? <div className="mt-7">{action}</div> : null}
     </div>
   );
 }

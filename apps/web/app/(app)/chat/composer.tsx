@@ -61,7 +61,7 @@ export const Composer = forwardRef<
         }}
         className={cx(
           "flex items-end gap-2 rounded-[24px] bg-field py-1.5 pr-1.5 pl-[18px] transition-shadow duration-200",
-          "has-[textarea:focus-visible]:shadow-[inset_0_0_0_1.5px_color-mix(in_srgb,var(--accent)_45%,transparent)]",
+          "has-[textarea:focus-visible]:shadow-[inset_0_0_0_1.5px_color-mix(in_srgb,var(--ink)_35%,transparent)]",
           disabled && "opacity-60",
         )}
       >
@@ -114,7 +114,7 @@ function SendStop({ streaming, canSend, onStop }: { streaming: boolean; canSend:
       aria-label={streaming ? "Stop answering" : "Send"}
       className={cx(
         "relative flex size-9 flex-none items-center justify-center rounded-full transition-[background-color,opacity,transform] duration-200 active:scale-[0.94]",
-        live ? "bg-accent text-on-accent hover:bg-accent-hi" : "bg-chip text-grey",
+        live ? "bg-primary text-on-primary hover:bg-primary-hi" : "bg-chip text-grey",
       )}
     >
       <AnimatePresence mode="popLayout" initial={false}>

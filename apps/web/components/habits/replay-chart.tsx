@@ -105,7 +105,7 @@ export function ReplayChart({
               </AnimatePresence>
             </g>
 
-            {drawing ? <motion.line style={{ x: headX }} x1={0} x2={0} y1={0} y2={total} className="stroke-accent" strokeWidth={1} strokeOpacity={0.5} /> : null}
+            {drawing ? <motion.line style={{ x: headX }} x1={0} x2={0} y1={0} y2={total} className="stroke-purple" strokeWidth={1} strokeOpacity={0.5} /> : null}
 
             <text x={GUTTER} y={total + 18} className="fill-grey text-[11px]">{axisTime(model.from, model.to, "from")}</text>
             <text x={width} y={total + 18} textAnchor="end" className="fill-grey text-[11px]">{axisTime(model.from, model.to, "to")}</text>
@@ -140,7 +140,7 @@ function Mark({ m, progress }: { m: ChartMark; progress: MotionValue<number> }) 
           height={14}
           rx={1.5}
           style={{ opacity: shown, scaleY: scale, transformBox: "fill-box", transformOrigin: "center" }}
-          className={m.matched ? "fill-accent" : "fill-bg stroke-accent"}
+          className={m.matched ? "fill-purple" : "fill-bg stroke-purple"}
           strokeWidth={m.matched ? 0 : 1.2}
         />
       </motion.g>
@@ -166,8 +166,8 @@ function Legend({ shape, label }: { shape: "fire" | "fire-extra" | "buy" | "buy-
   return (
     <span className="inline-flex items-center gap-1.5">
       <svg width="10" height="12" viewBox="0 0 10 12" aria-hidden="true">
-        {shape === "fire" ? <rect x={3.5} y={0} width={3} height={12} rx={1.5} className="fill-accent" /> : null}
-        {shape === "fire-extra" ? <rect x={3.5} y={0.6} width={3} height={10.8} rx={1.5} className="fill-bg stroke-accent" strokeWidth={1.2} /> : null}
+        {shape === "fire" ? <rect x={3.5} y={0} width={3} height={12} rx={1.5} className="fill-purple" /> : null}
+        {shape === "fire-extra" ? <rect x={3.5} y={0.6} width={3} height={10.8} rx={1.5} className="fill-bg stroke-purple" strokeWidth={1.2} /> : null}
         {shape === "buy" ? <circle cx={5} cy={6} r={3.6} className="fill-ink" /> : null}
         {shape === "buy-missed" ? <circle cx={5} cy={6} r={3.2} className="fill-bg stroke-ink" strokeWidth={1.4} /> : null}
       </svg>

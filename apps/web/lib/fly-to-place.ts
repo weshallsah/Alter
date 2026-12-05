@@ -31,7 +31,7 @@ export function flyToPlace(from: HTMLElement, href: string, label: string): void
     background: "var(--tray)",
     boxShadow: "var(--lift)",
     color: "var(--ink)",
-    font: "500 17px var(--font-inter-tight), system-ui, sans-serif",
+    font: "500 17px var(--font-inter), system-ui, sans-serif",
     letterSpacing: "-0.01em",
     zIndex: "70",
     pointerEvents: "none",

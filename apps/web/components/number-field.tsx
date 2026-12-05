@@ -30,7 +30,7 @@ export function NumberField({
     <div>
       <label
         htmlFor={id}
-        className="block rounded-[16px] bg-field px-4 pt-3 pb-3.5 outline-offset-2 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-accent"
+        className="block rounded-[16px] bg-field px-4 pt-3 pb-3.5 outline-offset-2 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-ink"
       >
         <span className="block text-[13px] leading-4 text-sub">{label}</span>
         <span className="mt-1 flex items-baseline gap-2">

@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 
-const THEME_COLOR = { light: "#fbfaf6", dark: "#24412e" };
+const THEME_COLOR = { light: "#ffffff", dark: "#0e0e10" };
 const listeners = new Set<() => void>();
 
 function apply(dark: boolean) {

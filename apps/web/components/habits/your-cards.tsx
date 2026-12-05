@@ -8,12 +8,10 @@ import { exitFast, spring } from "@/lib/motion";
 import type { CardRow } from "@/lib/types";
 import { TokenLogo } from "./bits";
 
-/** Your armed and paused cards, each with its on/off switch (PATCH /cards/:id/status). */
-export function YourCards({ cards, onChanged }: { cards: CardRow[]; onChanged: () => void }) {
+/** On/off for armed and paused cards (PATCH /cards/:id/status), with the switch held at its new value while it saves. */
+export function useCardToggle(onChanged: () => void) {
   const [busy, setBusy] = useState<Record<string, "armed" | "paused">>({});
   const [error, setError] = useState<string | null>(null);
-  const shown = cards.filter((c) => c.status === "armed" || c.status === "paused");
-  if (shown.length === 0) return null;
 
   async function set(card: CardRow, on: boolean) {
     const status = on ? "armed" : "paused";
@@ -33,6 +31,17 @@ export function YourCards({ cards, onChanged }: { cards: CardRow[]; onChanged: (
     }
   }
 
+  const isOn = (card: CardRow) => (busy[card.id] ?? card.status) === "armed";
+  const isBusy = (card: CardRow) => card.id in busy;
+  return { set, isOn, isBusy, error };
+}
+
+/** Your armed and paused cards, each with its on/off switch. */
+export function YourCards({ cards, onChanged }: { cards: CardRow[]; onChanged: () => void }) {
+  const { set, isOn, isBusy, error } = useCardToggle(onChanged);
+  const shown = cards.filter((c) => c.status === "armed" || c.status === "paused");
+  if (shown.length === 0) return null;
+
   return (
     <section aria-labelledby="your-cards" className="mb-6">
       <h2 id="your-cards" className="mb-1 text-[13px] leading-4 text-sub">
@@ -41,7 +50,7 @@ export function YourCards({ cards, onChanged }: { cards: CardRow[]; onChanged: (
       <ul>
         <AnimatePresence initial={false}>
           {shown.map((c) => {
-            const on = (busy[c.id] ?? c.status) === "armed";
+            const on = isOn(c);
             return (
               <motion.li
                 key={c.id}
@@ -54,7 +63,7 @@ export function YourCards({ cards, onChanged }: { cards: CardRow[]; onChanged: (
                 <TokenLogo symbol={c.tokenSymbol} size={24} />
                 <p className="min-w-0 flex-1 text-[15px] leading-[1.35] tracking-[-0.01em] text-pretty text-ink">{c.sentence}</p>
                 <span className="w-[52px] flex-none text-right text-[13px] text-sub">{on ? "On" : "Paused"}</span>
-                <Switch checked={on} onChange={(v) => void set(c, v)} disabled={c.id in busy} label={`${c.sentence} ${on ? "is on" : "is paused"}`} />
+                <Switch checked={on} onChange={(v) => void set(c, v)} disabled={isBusy(c)} label={`${c.sentence} ${on ? "is on" : "is paused"}`} />
               </motion.li>
             );
           })}
