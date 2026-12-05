@@ -51,6 +51,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  delete document.documentElement.dataset.advanced;
   vi.unstubAllGlobals();
 });
 
@@ -153,5 +154,19 @@ describe("ApprovalsInbox schedule check", () => {
     expect(screen.queryByRole("status", { name: "Loading approvals" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(w.vault.refresh).toHaveBeenCalled();
+  });
+
+  it("says where the ask came from once, and keeps the schedule ID for Advanced", async () => {
+    serve(ownerSwapBody({ token: longZero(SAUCE_ID)! }));
+    w.vault = { ...w.vault, view: { perTradeLimit: 0.5 } as VaultState["view"] };
+    mount();
+    expect(screen.getByText("From your SAUCE card · over your 0.5 HBAR limit")).toBeTruthy();
+    expect(screen.queryByText(approval.card.sentence)).toBeNull();
+    expect(screen.queryByText("0.0.9999")).toBeNull();
+    cleanup();
+    document.documentElement.dataset.advanced = "on";
+    mount();
+    expect(screen.getByRole("link", { name: "0.0.9999" }).getAttribute("href")).toBe(approval.scheduleUrl);
+    await screen.findByText("Buy SAUCE with 5 HBAR from your vault");
   });
 });

@@ -8,6 +8,7 @@ import { PlaceState } from "@/components/place";
 import { Skeleton, SkeletonText } from "@/components/skeleton";
 import { useToast } from "@/components/toast";
 import { TextMorph } from "@/components/tray";
+import { useAdvanced } from "@/lib/advanced";
 import { api } from "@/lib/client";
 import { flyToPlace } from "@/lib/fly-to-place";
 import { readSession, useNow, writeSession } from "@/lib/hooks";
@@ -132,6 +133,7 @@ function ApprovalItem({ approval: a, now, limit }: { approval: ApprovalRow; now:
   const toast = useToast();
   const ref = useRef<HTMLLIElement>(null);
   const reduce = useReducedMotion();
+  const advanced = useAdvanced();
   const [rejecting, setRejecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [gone, setGone] = useState(false);
@@ -228,13 +230,12 @@ function ApprovalItem({ approval: a, now, limit }: { approval: ApprovalRow; now:
           {expired ? "Expired" : `Expires in ${Math.max(1, Math.ceil(leftMs / 60_000))} min`}
         </p>
       </div>
-      <p className="mt-2 text-[15px] leading-[1.4] tracking-[-0.01em] text-text2">{a.card.sentence}</p>
-      <p className="mt-1 text-[13px] leading-[1.4] text-sub">
-        {limit !== null ? `Over your ${hbarText(limit)} HBAR per-trade limit` : "Over your per-trade limit"}
-        {a.scheduleId ? (
+      <p className="mt-2 text-[15px] leading-[1.4] tracking-[-0.01em] text-text2">
+        {`From your ${token} card · over your ${limit !== null ? `${hbarText(limit)} HBAR` : "per-trade"} limit`}
+        {advanced && a.scheduleId ? (
           <>
             {" · schedule "}
-            <a href={a.scheduleUrl ?? undefined} target="_blank" rel="noreferrer" className="font-mono text-ink underline-offset-2 hover:underline">
+            <a href={a.scheduleUrl ?? undefined} target="_blank" rel="noreferrer" className="font-mono text-[13px] text-ink underline-offset-2 hover:underline">
               {a.scheduleId}
             </a>
           </>
