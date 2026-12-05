@@ -1,6 +1,7 @@
 import type { Db } from "@alter/db";
 import Fastify, { type FastifyInstance } from "fastify";
 import { z } from "zod";
+import { deployEnvWarnings } from "./chain.js";
 import { HttpError, type AppDeps } from "./deps.js";
 import { activityRoutes } from "./routes/activity.js";
 import { approvalRoutes } from "./routes/approvals.js";
@@ -22,6 +23,7 @@ export type { AppDeps, Db };
 
 export function buildApp(deps: AppDeps): FastifyInstance {
   const app = Fastify({ logger: deps.logger ?? false });
+  for (const warning of deployEnvWarnings()) console.warn(warning);
 
   // Route handlers validate with `schema.parse(...)`; a ZodError becomes a 400.
   app.setErrorHandler((err, _req, reply) => {

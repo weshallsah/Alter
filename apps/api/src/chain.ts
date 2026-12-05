@@ -44,12 +44,39 @@ export interface ChainOps {
   topicMessageCount(topicId: string): Promise<number>;
 }
 
+const isProduction = (env: NodeJS.ProcessEnv) => env.NODE_ENV === "production";
+
+/** The env a vault deploy reads. In production it never holds AGENT_KEY, so the api cannot fall back to the agent's key. */
+export function deployEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  if (!isProduction(env)) return env;
+  const { AGENT_KEY: _agentKey, ...rest } = env;
+  return rest;
+}
+
+/** Env names a vault deploy from the api still needs. Production needs DEPLOYER_ACCOUNT_ID and DEPLOYER_KEY; development may use AGENT_KEY. */
+export function missingApiDeployEnv(env: NodeJS.ProcessEnv = process.env): string[] {
+  const missing = missingDeployEnv(deployEnv(env));
+  if (!isProduction(env)) return missing;
+  const deployer = ["DEPLOYER_ACCOUNT_ID", "DEPLOYER_KEY"].filter((name) => !env[name]);
+  return [...missing.filter((name) => name !== "AGENT_KEY" && !deployer.includes(name)), ...deployer];
+}
+
+/** Boot-time notes for the operator about the deploy keys. Never prints a value. */
+export function deployEnvWarnings(env: NodeJS.ProcessEnv = process.env): string[] {
+  if (!isProduction(env)) return [];
+  const warnings: string[] = [];
+  const missing = missingApiDeployEnv(env);
+  if (missing.length) warnings.push(`Vault deploys are off until ${missing.join(", ")} are set on the api.`);
+  if (env.AGENT_KEY) warnings.push("AGENT_KEY is set on the api. The api never uses it in production; remove it from this service.");
+  return warnings;
+}
+
 export const liveChain: ChainOps = {
   accountIdentity: getAccountIdentity,
   async deployVault(input) {
-    const missing = missingDeployEnv();
+    const missing = missingApiDeployEnv();
     if (missing.length) throw new HttpError(503, `Vault deploys need ${missing.join(", ")} on the server.`);
-    return deployVaultWithAgent(input);
+    return deployVaultWithAgent(input, deployEnv());
   },
   readWallet,
   isTokenAllowed,
