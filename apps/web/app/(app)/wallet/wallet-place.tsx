@@ -1,6 +1,6 @@
 "use client";
 
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
 import { useRef, useState, type ReactNode } from "react";
 import { NumberField } from "@/components/number-field";
@@ -98,7 +98,8 @@ function WalletBody({ view }: { view: VaultView }) {
           </Row>
         </ul>
         <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2">
-          {view.agent ? <RevokeTray /> : <RestoreAgentTray />}
+          <RevokeTray agentSet={view.agent !== null} />
+          <RestoreAgentTray agentSet={view.agent !== null} />
           <Link href="/charter" className="more rounded text-[15px]">
             Limits and tokens <span aria-hidden="true">›</span>
           </Link>
@@ -111,6 +112,7 @@ function WalletBody({ view }: { view: VaultView }) {
 /** The balance, large; a new value crossfades in with a small lift. */
 function BigHbar({ value }: { value: number }) {
   const text = hbarBig(value);
+  const reduce = useReducedMotion();
   return (
     <p className="flex items-baseline gap-2.5 text-ink" aria-label={`${text} HBAR`}>
       <span className="relative inline-flex overflow-hidden text-[64px] leading-[72px] font-medium tracking-[-0.045em] tabular-nums md:text-[76px] md:leading-[84px]">
@@ -118,7 +120,7 @@ function BigHbar({ value }: { value: number }) {
           <motion.span
             key={text}
             aria-hidden="true"
-            initial={{ opacity: 0, y: 14, filter: "blur(3px)" }}
+            initial={reduce ? { opacity: 0 } : { opacity: 0, y: 14, filter: "blur(3px)" }}
             animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
             exit={{ opacity: 0, y: -14, filter: "blur(3px)", transition: exitFast }}
           >
@@ -299,14 +301,17 @@ function WithdrawTray({ view }: { view: VaultView }) {
   );
 }
 
-function RevokeTray() {
+// Both agent trays stay mounted so a finished flow keeps its tray open after the agent changes.
+function RevokeTray({ agentSet }: { agentSet: boolean }) {
   const tray = useTray();
   const vault = useVaultState();
   return (
     <>
-      <TrayTrigger tray={tray} className="more rounded text-[15px]" surfaceClassName="bg-transparent" radius={6}>
-        Revoke agent <span aria-hidden="true">›</span>
-      </TrayTrigger>
+      {agentSet || tray.open ? (
+        <TrayTrigger tray={tray} className="more rounded text-[15px]" surfaceClassName="bg-transparent" radius={6}>
+          Revoke agent <span aria-hidden="true">›</span>
+        </TrayTrigger>
+      ) : null}
       <SignTray
         tray={tray}
         reviewTitle="Revoke the agent"
@@ -323,15 +328,17 @@ function RevokeTray() {
   );
 }
 
-function RestoreAgentTray() {
+function RestoreAgentTray({ agentSet }: { agentSet: boolean }) {
   const tray = useTray();
   const vault = useVaultState();
   const target = useRef<string | null>(null);
   return (
     <>
-      <TrayTrigger tray={tray} className="more rounded text-[15px]" surfaceClassName="bg-transparent" radius={6}>
-        Hand the key back to Alter <span aria-hidden="true">›</span>
-      </TrayTrigger>
+      {!agentSet || tray.open ? (
+        <TrayTrigger tray={tray} className="more rounded text-[15px]" surfaceClassName="bg-transparent" radius={6}>
+          Hand the key back to Alter <span aria-hidden="true">›</span>
+        </TrayTrigger>
+      ) : null}
       <SignTray
         tray={tray}
         reviewTitle="Hand the key back"

@@ -1,6 +1,6 @@
 "use client";
 
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PlaceState } from "@/components/place";
 import { SkeletonRow } from "@/components/skeleton";
@@ -151,10 +151,11 @@ export function DecisionLog({ limit = 50 }: { limit?: number }) {
 }
 
 function LogRow({ entry }: { entry: Entry }) {
+  const reduce = useReducedMotion();
   return (
     <motion.li
       layout="position"
-      initial={{ opacity: 0, y: -14 }}
+      initial={reduce ? { opacity: 0 } : { opacity: 0, y: -14 }}
       animate={{ opacity: 1, y: 0, transition: spring }}
       exit={{ opacity: 0, transition: exitFast }}
       transition={spring}

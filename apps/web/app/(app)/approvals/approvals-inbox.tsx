@@ -1,6 +1,6 @@
 "use client";
 
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { HoldButton } from "@/components/hold-button";
 import { PlaceState } from "@/components/place";
@@ -61,6 +61,7 @@ function ApprovalItem({ approval: a, now, limit }: { approval: ApprovalRow; now:
   const vault = useVaultState();
   const toast = useToast();
   const ref = useRef<HTMLLIElement>(null);
+  const reduce = useReducedMotion();
   const [rejecting, setRejecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [gone, setGone] = useState(false);
@@ -119,7 +120,7 @@ function ApprovalItem({ approval: a, now, limit }: { approval: ApprovalRow; now:
     <motion.li
       ref={ref}
       layout
-      initial={{ opacity: 0, scale: 0.96 }}
+      initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.96 }}
       animate={{ opacity: gone ? 0 : 1, scale: 1, transition: gone ? { duration: 0.12 } : spring }}
       exit={{ opacity: 0, transition: exitFast }}
       data-approval={a.id}
