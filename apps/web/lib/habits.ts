@@ -4,6 +4,9 @@ import type { CardConditions, CardDraft, EvidenceTrade, ReplayReport } from "./t
 
 const plural = (n: number, one: string, many: string = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+/** Testnet account with real seeded SaucerSwap buys, offered when an account has nothing to learn from. */
+export const SAMPLE_ACCOUNT = "0.0.11722872";
+
 /** "1 habit found", "2 habits found", "0 habits found in 14 trades". */
 export function habitsHeading(habitCount: number, tradeCount: number): string {
   if (habitCount === 0) return `0 habits found in ${plural(tradeCount, "trade")}`;

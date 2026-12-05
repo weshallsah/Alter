@@ -9,7 +9,7 @@ import { PlaceState } from "@/components/place";
 import { useToast } from "@/components/toast";
 import { api } from "@/lib/client";
 import { exitFast, spring } from "@/lib/motion";
-import { habitsHeading, isAccountId } from "@/lib/habits";
+import { habitsHeading, isAccountId, SAMPLE_ACCOUNT } from "@/lib/habits";
 import type { CardRow, FoundHabit, Network } from "@/lib/types";
 import { useWallet } from "@/lib/wallet";
 import { AccountBar } from "./account-bar";
@@ -192,7 +192,19 @@ export function HabitsPlace() {
             </p>
 
             {habits.length === 0 ? (
-              <PlaceState art="ledger" artWidth={220} title={habitsHeading(0, data.tradeCount)} hint={emptyReason(data.tradeCount, data.account, data.network)} />
+              <PlaceState
+                art="ledger"
+                artWidth={220}
+                title={habitsHeading(0, data.tradeCount)}
+                hint={emptyReason(data.tradeCount, data.account, data.network)}
+                action={
+                  data.account !== SAMPLE_ACCOUNT ? (
+                    <button type="button" className="btn btn-sm bg-chip text-ink hover:bg-chip-hi" onClick={() => onRead({ account: SAMPLE_ACCOUNT, network: "testnet" })}>
+                      Try a sample account
+                    </button>
+                  ) : null
+                }
+              />
             ) : opened ? (
               <HabitDetail
                 key={opened.evidenceHash}
