@@ -2,31 +2,37 @@ import { randomBytes } from "node:crypto";
 import { MirrorError, publicKeyFromMirror, UnsupportedKeyError, verifyMessageSignature } from "@alter/chain";
 import { AuthNonceInputSchema, AuthVerifyInputSchema, signInMessage } from "@alter/core";
 import { schema } from "@alter/db";
-import { and, eq, gt, isNull, lt } from "drizzle-orm";
-import type { FastifyPluginAsync } from "fastify";
+import { and, eq, gt, isNull } from "drizzle-orm";
+import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { chainOf } from "../chain.js";
 import { HttpError, requireAccount, requireDb, type AppDeps } from "../deps.js";
-import { clearSessionCookie, sessionIdOf, startSession } from "../session.js";
+import { callerKey, limited } from "../rate-limit.js";
+import { clearSessionCookie, hashSessionId, sessionIdOf, startSession, sweepAuthRows } from "../session.js";
 import { findVault, presentVault } from "../vaults.js";
 
 const { authNonces, sessions } = schema;
 const NONCE_MS = 5 * 60_000;
 
 export const authRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
+  const origin = new URL(deps.appOrigin || process.env.APP_ORIGIN || "http://localhost:3000").origin;
   const requireSecret = () => {
     if (!deps.sessionSecret || deps.sessionSecret.length < 32) {
       throw new HttpError(503, "Sign-in needs SESSION_SECRET (32+ characters) on the server.");
     }
   };
 
-  app.post("/auth/nonce", async (req) => {
+  // Keyed by account too: behind the web proxy every anonymous caller shares one IP.
+  const nonceKey = (req: FastifyRequest) => `${callerKey(req)}|${(req.body as { accountId?: unknown } | undefined)?.accountId}`;
+  app.post("/auth/nonce", limited(deps, "nonce", nonceKey), async (req) => {
     const { accountId } = AuthNonceInputSchema.parse(req.body);
     requireSecret();
     const db = requireDb(deps);
     const nonce = randomBytes(16).toString("hex");
-    await db.delete(authNonces).where(lt(authNonces.expiresAt, new Date()));
-    await db.insert(authNonces).values({ nonce, accountId, expiresAt: new Date(Date.now() + NONCE_MS) });
-    return { nonce, message: signInMessage(accountId, nonce) };
+    const issuedAt = new Date();
+    const expiresAt = new Date(issuedAt.getTime() + NONCE_MS);
+    await sweepAuthRows(db);
+    await db.insert(authNonces).values({ nonce, accountId, issuedAt, expiresAt });
+    return { nonce, message: signInMessage(accountId, nonce, { origin, issuedAt, expiresAt }) };
   });
 
   app.post("/auth/verify", async (req, reply) => {
@@ -40,7 +46,7 @@ export const authRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
       .where(
         and(eq(authNonces.nonce, nonce), eq(authNonces.accountId, accountId), isNull(authNonces.usedAt), gt(authNonces.expiresAt, new Date())),
       )
-      .returning({ nonce: authNonces.nonce });
+      .returning({ issuedAt: authNonces.issuedAt, expiresAt: authNonces.expiresAt });
     if (!spent) throw new HttpError(401, "This sign-in request has expired or was already used. Start again.");
 
     let identity;
@@ -53,22 +59,26 @@ export const authRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     }
     let ok: boolean;
     try {
-      ok = verifyMessageSignature(signInMessage(accountId, nonce), signatureMap, publicKeyFromMirror(identity.key));
+      // The signature must cover exactly the message this server issued for the nonce.
+      const message = signInMessage(accountId, nonce, { origin, issuedAt: spent.issuedAt, expiresAt: spent.expiresAt });
+      ok = verifyMessageSignature(message, signatureMap, publicKeyFromMirror(identity.key));
     } catch (err) {
       if (err instanceof UnsupportedKeyError) throw new HttpError(401, `Account ${accountId} cannot sign in: ${err.message}.`);
       throw err;
     }
     if (!ok) throw new HttpError(401, `The signature does not match the key of account ${accountId}.`);
 
-    await startSession(deps, db, reply, accountId);
-    const vault = await findVault(db, accountId);
-    return { accountId, vault: vault ? presentVault(vault) : null };
+    // The session is the account as the mirror node names it, never the client's spelling.
+    const owner = identity.accountId;
+    await startSession(deps, db, reply, owner);
+    const vault = await findVault(db, owner);
+    return { accountId: owner, vault: vault ? presentVault(vault) : null };
   });
 
   app.post("/auth/logout", async (req, reply) => {
     requireAccount(deps, req);
     const id = sessionIdOf(deps, req.headers.cookie);
-    if (id) await requireDb(deps).delete(sessions).where(eq(sessions.id, id));
+    if (id) await requireDb(deps).delete(sessions).where(eq(sessions.id, hashSessionId(id)));
     clearSessionCookie(deps, reply);
     return { ok: true };
   });

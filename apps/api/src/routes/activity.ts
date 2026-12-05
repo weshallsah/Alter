@@ -46,12 +46,15 @@ export function windowFor(range: RangeKey, now: number): Window {
 const iso = (ms: number) => new Date(ms).toISOString();
 const bucketOf = (col: unknown, ms: number) => sql<number>`(floor(extract(epoch from ${col}) * 1000 / ${ms}) * ${ms})::float8`;
 
-/** Worker errors are shared by everyone who opens Activity, so account IDs and addresses are taken out first. */
-export const scrubError = (text: string) =>
-  text
-    .replace(/\b\d+\.\d+\.\d+(?:[@-]\d+[.-]\d+)?\b/g, "…")
-    .replace(/0x[0-9a-fA-F]{6,}/g, "…")
-    .slice(0, 240);
+export type ErrorCategory = "mirror" | "hcs" | "swap" | "other";
+
+/** Worker errors are shared by everyone who opens Activity and may be about another owner's vault, so only their kind is shown. */
+export function errorCategory(text: string): ErrorCategory {
+  if (/\bhcs\b|topic/i.test(text)) return "hcs";
+  if (/swap|revert|router|slippage|CONTRACT_|INSUFFICIENT_/i.test(text)) return "swap";
+  if (/mirror|\bHTTP \d{3}\b|fetch failed|timed? ?out|ECONN|ETIMEDOUT/i.test(text)) return "mirror";
+  return "other";
+}
 
 const rowsOf = async <T>(db: Db, query: ReturnType<typeof sql>) => (await db.execute(query)).rows as T[];
 
@@ -108,10 +111,10 @@ async function heartbeat(db: Db, w: Window) {
         vaults: t?.vaults ?? 0,
         decisions: t?.decisions ?? 0,
         errors: t?.errors ?? 0,
-        ...(t?.error ? { error: scrubError(t.error) } : {}),
+        ...(t?.error ? { error: errorCategory(t.error) } : {}),
       };
     }),
-    errors: errors.map((e) => ({ at: e.at.toISOString(), error: scrubError(e.error ?? "") })),
+    errors: errors.map((e) => ({ at: e.at.toISOString(), error: errorCategory(e.error ?? "") })),
   };
 }
 

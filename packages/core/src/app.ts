@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const AccountIdSchema = z.string().regex(/^0\.0\.\d+$/, "expected a Hedera account ID like 0.0.1234");
+export const AccountIdSchema = z.string().regex(/^0\.0\.(0|[1-9]\d*)$/, "expected a Hedera account ID like 0.0.1234");
 export const EvmAddressSchema = z.string().regex(/^0x[0-9a-fA-F]{40}$/).transform((v) => v.toLowerCase() as `0x${string}`);
 
 export const VaultSchema = z.object({
@@ -55,4 +55,37 @@ export const VaultResponseSchema = z.object({ vault: VaultSchema, deployTx: z.st
 
 export const ConfirmInputSchema = z.object({ txIds: z.array(z.string().min(1)).max(20) });
 
-export const signInMessage = (accountId: string, nonce: string) => `Sign in to Alter\naccount: ${accountId}\nnonce: ${nonce}`;
+/** Where and when a sign-in message is valid. `origin` is the dashboard's origin, e.g. https://alter.example. */
+export interface SignInContext {
+  origin: string;
+  issuedAt: Date;
+  expiresAt: Date;
+}
+
+const SIGN_IN_HEAD = (accountId: string, nonce: string) => ["Sign in to Alter", `account: ${accountId}`, `nonce: ${nonce}`];
+const SIGN_IN_FIELDS = ["domain", "uri", "chain", "issued-at", "expiration-time"];
+
+/** The exact text the wallet signs. With a context it also names the site, the chain and its validity window (CAIP-122 style). */
+export function signInMessage(accountId: string, nonce: string, ctx?: SignInContext): string {
+  const head = SIGN_IN_HEAD(accountId, nonce);
+  if (!ctx) return head.join("\n");
+  const m = /^(https?:\/\/([^/?#]+))/i.exec(ctx.origin);
+  if (!m) throw new Error(`"${ctx.origin}" is not an http(s) origin`);
+  return [
+    ...head,
+    `domain: ${m[2]!.toLowerCase()}`,
+    `uri: ${m[1]!.toLowerCase()}`,
+    "chain: hedera:testnet",
+    `issued-at: ${ctx.issuedAt.toISOString()}`,
+    `expiration-time: ${ctx.expiresAt.toISOString()}`,
+  ].join("\n");
+}
+
+/** Whether `message` is a sign-in message for this account and nonce, and nothing else. For the browser to check before signing. */
+export function isSignInMessageFor(message: string, accountId: string, nonce: string): boolean {
+  const lines = message.split("\n");
+  const head = SIGN_IN_HEAD(accountId, nonce);
+  if (head.some((line, i) => lines[i] !== line)) return false;
+  const rest = lines.slice(head.length);
+  return rest.length === 0 || (rest.length === SIGN_IN_FIELDS.length && rest.every((l, i) => l.startsWith(`${SIGN_IN_FIELDS[i]}: `)));
+}

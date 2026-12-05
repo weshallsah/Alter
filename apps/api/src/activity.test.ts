@@ -1,6 +1,6 @@
 import { schema } from "@alter/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { RANGES, scrubError, windowFor } from "./routes/activity.js";
+import { errorCategory, RANGES, windowFor } from "./routes/activity.js";
 import { giveVault, harness, signIn, testAccount, TOKEN, type Harness, type TestAccount } from "./test/helpers.js";
 
 const alice = testAccount("0.0.8101", "ED25519");
@@ -186,12 +186,13 @@ describe("GET /activity", () => {
     expect(JSON.stringify(body)).not.toContain(alice.accountId);
   });
 
-  it("shares the worker heartbeat with errors scrubbed of accounts and vaults", async () => {
+  it("shares the worker heartbeat with errors reduced to their kind", async () => {
     const body = (await get("/activity?range=1h", "alice")).json();
     expect(Date.parse(body.heartbeat.lastTickAt)).toBeGreaterThan(Date.now() - 2 * 60_000);
     expect(body.heartbeat.ticks.reduce((n: number, t: { count: number }) => n + t.count, 0)).toBe(2);
     expect(body.heartbeat.avgMs).toBe(400);
-    expect(body.heartbeat.errors).toEqual([{ at: expect.any(String), error: "vault … of … failed" }]);
+    expect(body.heartbeat.errors).toEqual([{ at: expect.any(String), error: "other" }]);
+    expect(body.heartbeat.ticks.filter((t: { error?: string }) => t.error).map((t: { error: string }) => t.error)).toEqual(["other"]);
     const text = JSON.stringify(body.heartbeat);
     for (const id of identities()) expect(text).not.toContain(id);
   });
@@ -248,7 +249,13 @@ describe("helpers", () => {
     expect(new Date(w.from).toISOString()).toBe("2026-12-05T09:08:00.000Z");
   });
 
-  it("scrubs IDs, transaction IDs and addresses", () => {
-    expect(scrubError("tx 0.0.5@1700000000.000000001 on 0x00000000000000000000000000000000000a0001 by 0.0.81")).toBe("tx … on … by …");
+  it("reduces worker error text to a category", () => {
+    expect(errorCategory("mirror node GET /api/v1/accounts/0.0.81: HTTP 503")).toBe("mirror");
+    expect(errorCategory("fetch failed")).toBe("mirror");
+    expect(errorCategory("HCS entry is 1100 bytes; the limit is 1024")).toBe("hcs");
+    expect(errorCategory("TopicMessageSubmitTransaction failed: INVALID_TOPIC_ID")).toBe("hcs");
+    expect(errorCategory("vault 0xabc of 0.0.81 failed: CONTRACT_REVERT_EXECUTED")).toBe("swap");
+    expect(errorCategory("ownerSwap slippage too high")).toBe("swap");
+    expect(errorCategory("vault 0xabc of 0.0.81 failed: owner wrote something odd")).toBe("other");
   });
 });

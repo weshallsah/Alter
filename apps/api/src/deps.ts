@@ -4,6 +4,7 @@ import type { FastifyRequest } from "fastify";
 import type { ChainOps } from "./chain.js";
 import type { Extraction } from "./compile.js";
 import type { ChatModel } from "./llm/chat.js";
+import type { Limit, LimitName } from "./rate-limit.js";
 
 export interface AppDeps {
   /** Resolves true when the database answers. Must not throw. */
@@ -11,8 +12,12 @@ export interface AppDeps {
   db?: Db;
   /** HMAC key for the session cookie, 32+ characters. Sign-in answers 503 without it. */
   sessionSecret?: string;
-  /** Adds `Secure` to the session cookie. Defaults to NODE_ENV === "production". */
+  /** The dashboard's origin, named in the sign-in message. Defaults to APP_ORIGIN, then http://localhost:3000. */
+  appOrigin?: string;
+  /** Adds `Secure` to the session cookie. Defaults to COOKIE_SECURE=1 or NODE_ENV === "production". */
   secureCookies?: boolean;
+  /** Session cookie name. Defaults to SESSION_COOKIE_NAME, then `__Host-alter_session` when Secure, else `alter_session`. */
+  sessionCookieName?: string;
   /** Chain reads and the vault deploy. Each missing entry falls back to the live @alter/chain call. */
   chain?: Partial<ChainOps>;
   /** Pause between chain re-reads while the mirror node catches up. Tests pass a no-op. */
@@ -27,6 +32,10 @@ export interface AppDeps {
   extract?: (ownerText: string) => Promise<Extraction>;
   /** The chat model (POST /chat). Absent when no LLM key is set. */
   chat?: ChatModel;
+  /** Vaults the api may deploy in any 24 hours, across all accounts. Defaults to MAX_DEPLOYS_PER_DAY, then 20. */
+  maxDeploysPerDay?: number;
+  /** Overrides of the per-route rate limits (see DEFAULT_LIMITS). */
+  rateLimits?: Partial<Record<LimitName, Limit>>;
   logger?: boolean;
 }
 

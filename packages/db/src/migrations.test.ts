@@ -20,6 +20,7 @@ function folderBefore(tag: string): string {
   return dir;
 }
 const folderBeforeOwners = () => folderBefore("0003");
+const LATEST = JSON.parse(readFileSync(join(migrationsFolder, "meta", "_journal.json"), "utf8")).entries.length as number;
 
 const appliedCount = async (t: TestDatabase) =>
   (await t.pool.query(`SELECT created_at FROM drizzle.__drizzle_migrations ORDER BY id`)).rows.length;
@@ -128,7 +129,7 @@ describe("migration 0004 (card evidence)", () => {
   it("is part of a fresh migrate", async () => {
     db = await createTestDatabase();
     expect(await hasEvidence(db)).toBe(true);
-    expect(await appliedCount(db)).toBe(6);
+    expect(await appliedCount(db)).toBe(LATEST);
   });
 
   it("applies alone on a database already at 0003_owners, keeping its rows", async () => {
@@ -137,13 +138,13 @@ describe("migration 0004 (card evidence)", () => {
     expect(await hasEvidence(db)).toBe(false);
     const c = await db.pool.query(`${card("0.0.1")} RETURNING id`);
     await runMigrations(db.url);
-    expect(await appliedCount(db)).toBe(6);
+    expect(await appliedCount(db)).toBe(LATEST);
     expect(await hasEvidence(db)).toBe(true);
     const { rows } = await db.pool.query(`SELECT id, owner_account_id, status, evidence FROM cards`);
     expect(rows).toEqual([{ id: c.rows[0].id, owner_account_id: "0.0.1", status: "armed", evidence: null }]);
     await db.pool.query(`UPDATE cards SET evidence = '{"supportingTrades":3}' WHERE id = $1`, [c.rows[0].id]);
     await runMigrations(db.url);
-    expect(await appliedCount(db)).toBe(6);
+    expect(await appliedCount(db)).toBe(LATEST);
   });
 
   it("goes from before per-user vaults straight to the latest", async () => {
@@ -162,7 +163,7 @@ const tickIndex = async (t: TestDatabase) =>
 describe("migration 0005 (worker ticks)", () => {
   it("creates worker_ticks with its index on a fresh database", async () => {
     db = await createTestDatabase();
-    expect(await appliedCount(db)).toBe(6);
+    expect(await appliedCount(db)).toBe(LATEST);
     expect(await tickIndex(db)).toHaveLength(1);
     await db.pool.query(`INSERT INTO worker_ticks (at, duration_ms, vaults_read, decisions) VALUES (now(), 120, 2, 1)`);
     await db.pool.query(`INSERT INTO worker_ticks (at, duration_ms, vaults_read, decisions, error) VALUES (now(), 40, 0, 0, 'mirror down')`);
@@ -181,12 +182,51 @@ describe("migration 0005 (worker ticks)", () => {
     const c = await db.pool.query(`${card("0.0.1")} RETURNING id`);
     await db.pool.query(`UPDATE cards SET evidence = '{"supportingTrades":3}' WHERE id = $1`, [c.rows[0].id]);
     await runMigrations(db.url);
-    expect(await appliedCount(db)).toBe(6);
+    expect(await appliedCount(db)).toBe(LATEST);
     expect(await tickIndex(db)).toHaveLength(1);
     const { rows } = await db.pool.query(`SELECT owner_account_id, evidence FROM cards`);
     expect(rows).toEqual([{ owner_account_id: "0.0.1", evidence: { supportingTrades: 3 } }]);
     await runMigrations(db.url);
+    expect(await appliedCount(db)).toBe(LATEST);
+  });
+});
+
+const vault = (owner: string, evm: string) =>
+  `INSERT INTO vaults (owner_account_id, owner_evm, contract_id, address, deploy_tx) VALUES ('${owner}', '${evm}', '0.0.9', '0x9', '0x1')`;
+const EVM = "0x00000000000000000000000000000000000000a1";
+
+describe("migration 0006 (one vault per owner EVM address)", () => {
+  it("refuses a second vault for the same EVM address", async () => {
+    db = await createTestDatabase();
+    await db.pool.query(vault("0.0.1", EVM));
+    await expect(db.pool.query(vault("0.0.2", EVM))).rejects.toThrow(/vaults_owner_evm_unique/);
+  });
+
+  it("applies on a database at 0005 with distinct owners, keeping its rows", async () => {
+    db = await createTestDatabase({ folder: folderBefore("0006") });
+    await db.pool.query(vault("0.0.1", EVM));
+    await db.pool.query(vault("0.0.2", EVM.replace("a1", "a2")));
+    await runMigrations(db.url);
+    expect(await appliedCount(db)).toBe(LATEST);
+    expect((await db.pool.query(`SELECT 1 FROM vaults`)).rowCount).toBe(2);
+  });
+
+  it("stops with a plain message when two vaults share an EVM address", async () => {
+    db = await createTestDatabase({ folder: folderBefore("0006") });
+    await db.pool.query(vault("0.0.1", EVM));
+    await db.pool.query(vault("0.0.2", EVM));
+    await expect(runMigrations(db.url)).rejects.toThrow(/same owner_evm/);
     expect(await appliedCount(db)).toBe(6);
+  });
+});
+
+describe("migration 0008 (hashed session ids)", () => {
+  it("ends every session stored before ids were hashed", async () => {
+    db = await createTestDatabase({ folder: folderBefore("0008") });
+    await db.pool.query(`INSERT INTO sessions (id, account_id, expires_at) VALUES ('raw-id', '0.0.1', now() + interval '1 day')`);
+    await runMigrations(db.url);
+    expect(await appliedCount(db)).toBe(LATEST);
+    expect((await db.pool.query(`SELECT 1 FROM sessions`)).rowCount).toBe(0);
   });
 });
 

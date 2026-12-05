@@ -1,6 +1,6 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { schema, type Db } from "@alter/db";
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, inArray, isNotNull, lt, or } from "drizzle-orm";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import type { AppDeps } from "./deps.js";
 
@@ -11,9 +11,23 @@ declare module "fastify" {
   }
 }
 
-export const SESSION_COOKIE = "alter_session";
 export const SESSION_DAYS = 7;
-const { sessions } = schema;
+const { authNonces, sessions } = schema;
+/** Rows removed per sweep, so a sign-in never waits on a big delete. */
+const SWEEP_LIMIT = 200;
+
+/** The database keeps only this hash; the raw id lives in the cookie alone. */
+export const hashSessionId = (id: string) => createHash("sha256").update(id).digest("hex");
+
+const secureCookies = (deps: AppDeps) =>
+  deps.secureCookies ?? (process.env.COOKIE_SECURE === "1" || process.env.NODE_ENV === "production");
+
+/** `__Host-alter_session` when the cookie is Secure (no Domain, Path=/), else `alter_session`. SESSION_COOKIE_NAME overrides. */
+export function sessionCookieName(deps: AppDeps): string {
+  const name = deps.sessionCookieName || process.env.SESSION_COOKIE_NAME || (secureCookies(deps) ? "__Host-alter_session" : "alter_session");
+  if (name.startsWith("__Host-") && !secureCookies(deps)) throw new Error(`Cookie ${name} needs Secure: set COOKIE_SECURE=1.`);
+  return name;
+}
 
 const mac = (secret: string, id: string) => createHmac("sha256", secret).update(id).digest("base64url");
 
@@ -43,29 +57,41 @@ export function readCookie(header: string | undefined, name: string): string | n
   return null;
 }
 
-const cookieFlags = (deps: AppDeps) =>
-  `Path=/; HttpOnly; SameSite=Lax${(deps.secureCookies ?? process.env.NODE_ENV === "production") ? "; Secure" : ""}`;
+const cookieFlags = (deps: AppDeps) => `Path=/; HttpOnly; SameSite=Lax${secureCookies(deps) ? "; Secure" : ""}`;
 
 export async function startSession(deps: AppDeps, db: Db, reply: FastifyReply, accountId: string): Promise<void> {
   const id = randomBytes(32).toString("hex");
-  await db.insert(sessions).values({ id, accountId, expiresAt: new Date(Date.now() + SESSION_DAYS * 86_400_000) });
+  await db.insert(sessions).values({ id: hashSessionId(id), accountId, expiresAt: new Date(Date.now() + SESSION_DAYS * 86_400_000) });
   reply.header(
     "set-cookie",
-    `${SESSION_COOKIE}=${signSessionId(deps.sessionSecret!, id)}; ${cookieFlags(deps)}; Max-Age=${SESSION_DAYS * 86_400}`,
+    `${sessionCookieName(deps)}=${signSessionId(deps.sessionSecret!, id)}; ${cookieFlags(deps)}; Max-Age=${SESSION_DAYS * 86_400}`,
   );
 }
 
 export function clearSessionCookie(deps: AppDeps, reply: FastifyReply): void {
-  reply.header("set-cookie", `${SESSION_COOKIE}=; ${cookieFlags(deps)}; Max-Age=0`);
+  reply.header("set-cookie", `${sessionCookieName(deps)}=; ${cookieFlags(deps)}; Max-Age=0`);
 }
 
-/** The session id of the request's cookie, when its HMAC is valid. */
+/** The raw session id of the request's cookie, when its HMAC is valid. */
 export function sessionIdOf(deps: AppDeps, cookieHeader: string | undefined): string | null {
-  const value = readCookie(cookieHeader, SESSION_COOKIE);
+  const value = readCookie(cookieHeader, sessionCookieName(deps));
   return value && deps.sessionSecret ? verifySessionCookie(deps.sessionSecret, value) : null;
 }
 
-/** Resolves `req.account` for every route from the `alter_session` cookie. */
+/** Delete a bounded batch of expired sessions and spent or expired nonces. */
+export async function sweepAuthRows(db: Db): Promise<void> {
+  const now = new Date();
+  const oldSessions = db.select({ id: sessions.id }).from(sessions).where(lt(sessions.expiresAt, now)).limit(SWEEP_LIMIT);
+  await db.delete(sessions).where(inArray(sessions.id, oldSessions));
+  const oldNonces = db
+    .select({ nonce: authNonces.nonce })
+    .from(authNonces)
+    .where(or(lt(authNonces.expiresAt, now), isNotNull(authNonces.usedAt)))
+    .limit(SWEEP_LIMIT);
+  await db.delete(authNonces).where(inArray(authNonces.nonce, oldNonces));
+}
+
+/** Resolves `req.account` for every route from the session cookie. */
 export function registerSession(app: FastifyInstance, deps: AppDeps): void {
   app.decorateRequest("account", null);
   app.addHook("onRequest", async (req) => {
@@ -75,7 +101,7 @@ export function registerSession(app: FastifyInstance, deps: AppDeps): void {
     const [row] = await deps.db
       .select({ accountId: sessions.accountId })
       .from(sessions)
-      .where(and(eq(sessions.id, id), gt(sessions.expiresAt, new Date())));
+      .where(and(eq(sessions.id, hashSessionId(id)), gt(sessions.expiresAt, new Date())));
     req.account = row?.accountId ?? null;
   });
 }

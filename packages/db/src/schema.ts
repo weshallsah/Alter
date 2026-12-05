@@ -28,7 +28,7 @@ export const verdict = pgEnum("verdict", ["allow", "ask", "refuse"]);
 export const approvalStatus = pgEnum("approval_status", ["pending", "approved", "rejected"]);
 export const proposalStatus = pgEnum("proposal_status", ["pending", "accepted", "declined"]);
 
-/** One AlterVault per owner, deployed by the api with the agent key. */
+/** One AlterVault per owner, deployed by the api (DEPLOYER_KEY, else the agent key). */
 export const vaults = pgTable("vaults", {
   id: uuid("id").primaryKey().defaultRandom(),
   ownerAccountId: text("owner_account_id").notNull().unique(),
@@ -38,9 +38,9 @@ export const vaults = pgTable("vaults", {
   address: text("address").notNull(),
   deployTx: text("deploy_tx").notNull(),
   createdAt: createdAt(),
-});
+}, (t) => [uniqueIndex("vaults_owner_evm_unique").on(t.ownerEvm)]);
 
-/** A signed-in wallet. The cookie carries the id plus an HMAC of it. */
+/** A signed-in wallet. The cookie carries a random id plus an HMAC of it; this table keeps only sha256(id). */
 export const sessions = pgTable("sessions", {
   id: text("id").primaryKey(),
   accountId: text("account_id").notNull(),
@@ -52,6 +52,8 @@ export const sessions = pgTable("sessions", {
 export const authNonces = pgTable("auth_nonces", {
   nonce: text("nonce").primaryKey(),
   accountId: text("account_id").notNull(),
+  /** Written into the signed message, so verify can rebuild it exactly. */
+  issuedAt: timestamp("issued_at", { withTimezone: true }).notNull().defaultNow(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   usedAt: timestamp("used_at", { withTimezone: true }),
 });

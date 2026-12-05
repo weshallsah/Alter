@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { idToAddress, type Address } from "@alter/chain";
 import {
+  AccountIdSchema,
   CardConditionsSchema,
   NetworkSchema,
   safeTokenSymbol,
@@ -20,17 +21,18 @@ import {
 } from "@alter/core";
 import { schema } from "@alter/db";
 import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
-import type { FastifyPluginAsync } from "fastify";
+import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { evidenceAtArm } from "../card-metrics.js";
 import { chainOf } from "../chain.js";
 import { HttpError, requireAccount, requireDb, type AppDeps, type HistoryResult } from "../deps.js";
+import { BoundedCache } from "../lru.js";
+import { callerKey, limited, limitOf } from "../rate-limit.js";
 import { charterAllowToken, latestCharter, requireVault, setTokenAllowedCall } from "../vaults.js";
 import { armCard } from "./cards.js";
 
 const { cards } = schema;
 
-const AccountIdSchema = z.string().regex(/^0\.0\.\d+$/, "expected a Hedera account ID like 0.0.1234");
 const QuerySchema = z.object({
   account: AccountIdSchema,
   network: NetworkSchema.default("testnet"),
@@ -53,6 +55,9 @@ const RejectBodySchema = z.object({ token: z.string() });
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 const explorerTx = (network: Network, txId: string) => `https://hashscan.io/${network}/transaction/${txId}`;
+
+/** Most LLM re-wordings kept in memory; the oldest is dropped first. */
+export const WORDED_CACHE_MAX = 500;
 
 // History reads cost many mirror-node calls; the same account is not re-read within a minute.
 const CACHE_MS = 60_000;
@@ -151,11 +156,16 @@ export const habitRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
   }
 
   /** One LLM call may re-word the sentence. It is kept only if it passes the guard in @alter/core: the same numbers, plain words only. */
-  const wordedCache = new Map<string, string>();
-  async function word(found: FoundHabit): Promise<FoundHabit> {
-    if (!deps.word) return found;
+  const wordedCache = new BoundedCache<string, string>(WORDED_CACHE_MAX);
+  const { max: wordMax, windowMs: wordWindow } = limitOf(deps, "wording");
+  const wordingAllowed = app.createRateLimit({ max: wordMax, timeWindow: wordWindow, keyGenerator: callerKey });
+  // Only signed-in callers spend LLM calls, within their own budget; everyone else gets the code's sentence.
+  async function word(found: FoundHabit, req: FastifyRequest): Promise<FoundHabit> {
+    if (!deps.word || !req.account) return found;
     let sentence = wordedCache.get(found.evidenceHash);
     if (sentence === undefined) {
+      const budget = await wordingAllowed(req);
+      if (!budget.isAllowed && budget.isExceeded) return found;
       try {
         sentence = (await deps.word(found.habit, found.tokenSymbol, found.sentence)).trim();
       } catch (err) {
@@ -174,13 +184,13 @@ export const habitRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
    * Any account on testnet or mainnet can be read; only the signed-in
    * account's own testnet habits can be armed.
    */
-  app.get("/habits", async (req) => {
+  app.get("/habits", limited(deps, "habits"), async (req) => {
     const q = QuerySchema.parse(req.query);
     const account = q.account;
     const isOwner = q.network === "testnet" && account === req.account;
 
     const history = await readHistory(account, q.network, q.refresh === "1");
-    const found = await Promise.all((await analyse(history, q.network, symbolOf(q.network))).map(word));
+    const found = await Promise.all((await analyse(history, q.network, symbolOf(q.network))).map((f) => word(f, req)));
 
     // What the owner already decided about each token's habit.
     const decided = new Map<string, { id: string; status: string; evidenceHash: string | null; sentence: string }>();

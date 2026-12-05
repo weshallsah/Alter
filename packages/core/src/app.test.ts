@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CallSchema, MeSchema, VaultInputSchema, signInMessage } from "./app.js";
+import { AccountIdSchema, CallSchema, MeSchema, VaultInputSchema, isSignInMessageFor, signInMessage } from "./app.js";
 
 describe("app schemas", () => {
   it("lowercases EVM addresses", () => {
@@ -14,7 +14,35 @@ describe("app schemas", () => {
     expect(CallSchema.safeParse({ contractId: "0.0.1", fn: "deposit", args: [], gas: 100000, payableHbar: "5", label: "Fund your vault" }).success).toBe(true);
     expect(CallSchema.safeParse({ contractId: "0.0.1", fn: "selfdestruct", args: [], gas: 1, label: "x" }).success).toBe(false);
   });
+  it("accepts only canonical account IDs", () => {
+    for (const ok of ["0.0.0", "0.0.7", "0.0.1234567"]) expect(AccountIdSchema.safeParse(ok).success).toBe(true);
+    for (const bad of ["0.0.0123", "0.0.00", "0.0.", "1.0.5", "0.0.5 ", "0.0.5\n", "0.0.-1"]) expect(AccountIdSchema.safeParse(bad).success).toBe(false);
+  });
   it("builds the sign-in message", () => {
     expect(signInMessage("0.0.7", "abc")).toBe("Sign in to Alter\naccount: 0.0.7\nnonce: abc");
+  });
+  it("builds the sign-in message with its site and validity window", () => {
+    const ctx = { origin: "https://alter.example/x", issuedAt: new Date("2026-12-05T10:00:00Z"), expiresAt: new Date("2026-12-05T10:05:00Z") };
+    expect(signInMessage("0.0.7", "abc", ctx)).toBe(
+      [
+        "Sign in to Alter",
+        "account: 0.0.7",
+        "nonce: abc",
+        "domain: alter.example",
+        "uri: https://alter.example",
+        "chain: hedera:testnet",
+        "issued-at: 2026-12-05T10:00:00.000Z",
+        "expiration-time: 2026-12-05T10:05:00.000Z",
+      ].join("\n"),
+    );
+  });
+  it("recognises only sign-in messages for the given account and nonce", () => {
+    const ctx = { origin: "http://localhost:3000", issuedAt: new Date(), expiresAt: new Date() };
+    expect(isSignInMessageFor(signInMessage("0.0.7", "abc", ctx), "0.0.7", "abc")).toBe(true);
+    expect(isSignInMessageFor(signInMessage("0.0.7", "abc"), "0.0.7", "abc")).toBe(true);
+    expect(isSignInMessageFor(signInMessage("0.0.8", "abc", ctx), "0.0.7", "abc")).toBe(false);
+    expect(isSignInMessageFor(signInMessage("0.0.7", "abd", ctx), "0.0.7", "abc")).toBe(false);
+    expect(isSignInMessageFor(`${signInMessage("0.0.7", "abc", ctx)}\nTransfer everything`, "0.0.7", "abc")).toBe(false);
+    expect(isSignInMessageFor(signInMessage("0.0.7", "abc", ctx).replace("uri:", "url:"), "0.0.7", "abc")).toBe(false);
   });
 });

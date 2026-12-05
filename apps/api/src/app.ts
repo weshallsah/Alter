@@ -14,6 +14,7 @@ import { healthRoutes } from "./routes/health.js";
 import { statusRoutes } from "./routes/status.js";
 import { vaultRoutes } from "./routes/vault.js";
 import { walletRoutes } from "./routes/wallet.js";
+import { registerRateLimit } from "./rate-limit.js";
 import { registerSession } from "./session.js";
 
 export type { AppDeps, Db };
@@ -35,6 +36,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   });
 
   registerSession(app, deps);
+  registerRateLimit(app);
 
   app.register(healthRoutes, { checkDb: deps.checkDb });
   app.register(authRoutes, deps);

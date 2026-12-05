@@ -9,7 +9,7 @@ import {
 } from "@hashgraph/sdk";
 import { encodeFunctionData, hexToBytes } from "viem";
 import { walletAbi } from "./abi.js";
-import { mirrorGet, type Address } from "./mirror.js";
+import { MirrorError, mirrorGet, type Address } from "./mirror.js";
 
 export interface OwnerSwapSchedule {
   wallet: Address;
@@ -87,6 +87,50 @@ export async function getScheduleExecution(scheduleId: string): Promise<Schedule
   if (!info.executed_timestamp) return { executedAt: null, result: null, gone: scheduleGone(info, Date.now()) };
   const tx = await mirrorGet<{ transactions: { result: string }[] }>(`/api/v1/transactions?timestamp=${info.executed_timestamp}`);
   return { executedAt: info.executed_timestamp, result: tx.transactions[0]?.result ?? null, gone: null };
+}
+
+/** A transaction as the mirror node lists it under /api/v1/transactions/{id}. */
+export interface MirrorTransaction {
+  name: string;
+  result: string;
+  entity_id: string | null;
+  transaction_id: string;
+  scheduled: boolean;
+}
+
+/** Why a transaction is not the owner's successful ScheduleSign of a schedule; null when it is. */
+export type ScheduleSignProblem = "bad_id" | "not_found" | "not_schedule_sign" | "wrong_schedule" | "wrong_payer" | "failed";
+
+/** "0.0.5@1700000000.000000001" as the mirror node spells it, "0.0.5-1700000000-000000001"; null when it is not a transaction ID. */
+export function mirrorTransactionId(txId: string): string | null {
+  const m = /^(0\.0\.\d+)[@-](\d+)[.-](\d+)$/.exec(txId.trim());
+  return m ? `${m[1]}-${m[2]}-${m[3]}` : null;
+}
+
+/** Checks the mirror node's transactions for `txId`: a successful, non-scheduled SCHEDULESIGN of `scheduleId`, paid by `ownerId`. Pure. */
+export function scheduleSignProblem(txs: MirrorTransaction[], txId: string, scheduleId: string, ownerId: string): ScheduleSignProblem | null {
+  const id = mirrorTransactionId(txId);
+  if (!id) return "bad_id";
+  const sign = txs.find((t) => t.transaction_id === id && !t.scheduled && t.name === "SCHEDULESIGN");
+  if (!sign) return txs.length ? "not_schedule_sign" : "not_found";
+  if (sign.entity_id !== scheduleId) return "wrong_schedule";
+  // The payer is the account in the transaction ID, and a payer always signs its own transaction.
+  if (id.split("-")[0] !== ownerId) return "wrong_payer";
+  return sign.result === "SUCCESS" ? null : "failed";
+}
+
+/** Reads `txId` from the mirror node and checks it is the owner's successful ScheduleSign of `scheduleId`. */
+export async function verifyScheduleSign(txId: string, scheduleId: string, ownerId: string): Promise<ScheduleSignProblem | null> {
+  const id = mirrorTransactionId(txId);
+  if (!id) return "bad_id";
+  let txs: MirrorTransaction[];
+  try {
+    txs = (await mirrorGet<{ transactions: MirrorTransaction[] }>(`/api/v1/transactions/${id}`)).transactions;
+  } catch (err) {
+    if (err instanceof MirrorError && err.status === 404) return "not_found";
+    throw err;
+  }
+  return scheduleSignProblem(txs, txId, scheduleId, ownerId);
 }
 
 /** The owner signs the schedule; the network then runs the call. Waits for the mirror node to show the result. */

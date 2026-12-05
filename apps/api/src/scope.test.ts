@@ -117,6 +117,16 @@ describe("two accounts never see each other's rows", () => {
     expect((await get("/cards", "bob")).json().cards[0].status).toBe("armed");
   });
 
+  it("/status shares only the worker's heartbeat and whether it is configured, never its detail", async () => {
+    const detail = { configured: true, armedCards: 7, vaults: 2, ownersWithoutVault: 1, lastError: `vault 0xabc of ${bob.accountId} failed`, prices: {} };
+    await h.db.db.insert(schema.workerStatus).values({ id: 1, lastTickAt: new Date(), detail }).onConflictDoUpdate({ target: schema.workerStatus.id, set: { detail } });
+    clearStatusCache();
+    const status = (await get("/status", "alice")).json();
+    expect(Object.keys(status.worker).sort()).toEqual(["configured", "lastTickAt", "secondsAgo"]);
+    expect(status.worker.configured).toBe(true);
+    expect(JSON.stringify(status)).not.toContain(bob.accountId);
+  });
+
   it("/status has no wallet for an account without a vault", async () => {
     const carol = testAccount("0.0.8003");
     const h2 = await harness([carol]);

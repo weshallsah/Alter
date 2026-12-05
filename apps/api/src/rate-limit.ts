@@ -1,0 +1,43 @@
+import rateLimit from "@fastify/rate-limit";
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import { HttpError, type AppDeps } from "./deps.js";
+
+/** Requests per window for each limited action. */
+export interface Limit {
+  max: number;
+  windowMs: number;
+}
+
+export type LimitName = "nonce" | "chat" | "compile" | "habits" | "wording" | "vault";
+
+const MINUTE = 60_000;
+export const DEFAULT_LIMITS: Record<LimitName, Limit> = {
+  nonce: { max: 10, windowMs: MINUTE },
+  chat: { max: 20, windowMs: MINUTE },
+  compile: { max: 20, windowMs: MINUTE },
+  habits: { max: 30, windowMs: MINUTE },
+  /** LLM re-wordings of habit sentences; past it the code's own sentence is shown. */
+  wording: { max: 10, windowMs: MINUTE },
+  vault: { max: 5, windowMs: 10 * MINUTE },
+};
+
+export const limitOf = (deps: AppDeps, name: LimitName): Limit => deps.rateLimits?.[name] ?? DEFAULT_LIMITS[name];
+
+/** The signed-in account, else the caller's IP. */
+export const callerKey = (req: FastifyRequest) => (req.account ? `account:${req.account}` : `ip:${req.ip}`);
+
+export function registerRateLimit(app: FastifyInstance): void {
+  app.register(rateLimit, {
+    global: false,
+    keyGenerator: callerKey,
+    errorResponseBuilder: (_req, ctx) => new HttpError(429, `Too many requests. Try again in ${ctx.after}.`),
+  });
+}
+
+/** Route options that apply limit `name`, keyed by `key` (default: account, else IP). A custom key runs after the body is parsed. */
+export function limited(deps: AppDeps, name: LimitName, key?: (req: FastifyRequest) => string) {
+  const { max, windowMs } = limitOf(deps, name);
+  return {
+    config: { rateLimit: { max, timeWindow: windowMs, ...(key ? { keyGenerator: key, hook: "preHandler" as const } : {}) } },
+  };
+}
