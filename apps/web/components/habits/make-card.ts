@@ -11,10 +11,15 @@ export const MADE_MAX_EXPOSURE_PCT = 50;
 
 export interface MakeCardForm {
   token: string;
+  /** The size of the move, as typed; a drop unless `rise`. */
   drop: string;
   window: string;
   size: string;
   wait: string;
+  /** A card taught in words may buy after a rise. */
+  rise?: boolean;
+  /** Kept from a card taught in words; the form has no field for it. */
+  exposure?: number;
 }
 
 export const MAKE_CARD_DEFAULTS: MakeCardForm = { token: SAUCE_TOKEN_ID, drop: "0.5", window: "1", size: "2", wait: String(CARD_MIN_WAIT_MIN) };
@@ -22,6 +27,20 @@ export const MAKE_CARD_DEFAULTS: MakeCardForm = { token: SAUCE_TOKEN_ID, drop: "
 /** The symbol to show for a token ID: SAUCE is known, any other token shows its ID. */
 export function madeTokenSymbol(tokenId: string): string {
   return canonicalTokenId(tokenId) === SAUCE_TOKEN_ID ? "SAUCE" : canonicalTokenId(tokenId);
+}
+
+/** The form for a card Alter compiled from the owner's words, so it opens with their numbers. */
+export function formFromDraft(d: Pick<CardDraft, "conditions" | "action">): MakeCardForm {
+  const c = d.conditions;
+  return {
+    token: d.action.tokenOut,
+    drop: String(Math.abs(c.priceChangePct)),
+    window: String(c.windowMin),
+    size: String(d.action.sizeAmount),
+    wait: String(c.minMinutesSinceLastTrade),
+    ...(c.priceChangePct > 0 ? { rise: true } : {}),
+    ...(c.maxExposurePct !== MADE_MAX_EXPOSURE_PCT ? { exposure: c.maxExposurePct } : {}),
+  };
 }
 
 const num = (s: string) => (s.trim() === "" ? NaN : Number(s));
@@ -34,8 +53,9 @@ export function parseMakeCard(f: MakeCardForm): { ok: true; draft: CardDraft; to
   const size = num(f.size);
   const wait = num(f.wait);
   if (!TokenIdSchema.safeParse(token).success) return { ok: false, error: "A Hedera token ID looks like 0.0.1183558." };
-  if (!Number.isFinite(drop) || drop <= 0) return { ok: false, error: "The drop must be a percent above 0, like 0.5." };
-  if (drop > 50) return { ok: false, error: "Alter would almost never buy after a drop above 50%." };
+  const move = f.rise ? "rise" : "drop";
+  if (!Number.isFinite(drop) || drop <= 0) return { ok: false, error: `The ${move} must be a percent above 0, like 0.5.` };
+  if (drop > 50) return { ok: false, error: `Alter would almost never buy after a ${move} above 50%.` };
   if (!Number.isInteger(windowMin) || windowMin < 1 || windowMin > 1440) return { ok: false, error: "The window must be whole minutes, from 1 to 1440." };
   if (!Number.isFinite(size) || size <= 0) return { ok: false, error: "The size must be an amount of HBAR, like 2." };
   if (size < CARD_MIN_SIZE_HBAR) return { ok: false, error: `A card must spend at least ${CARD_MIN_SIZE_HBAR} HBAR each time it buys.` };
@@ -45,7 +65,7 @@ export function parseMakeCard(f: MakeCardForm): { ok: true; draft: CardDraft; to
 
   const tokenSymbol = madeTokenSymbol(token);
   const card = {
-    conditions: { priceChangePct: -drop, windowMin, minMinutesSinceLastTrade: wait, maxExposurePct: MADE_MAX_EXPOSURE_PCT },
+    conditions: { priceChangePct: f.rise ? drop : -drop, windowMin, minMinutesSinceLastTrade: wait, maxExposurePct: f.exposure ?? MADE_MAX_EXPOSURE_PCT },
     action: { tokenOut: token, sizeAmount: size },
   };
   const sentence = renderCard(card, tokenSymbol);
