@@ -30,7 +30,7 @@ export interface Wallet {
    * `vault`: the contract the call must target; defaults to the signed-in vault, and to its old vault too while the
    * owner moves funds out of it (pass it for a vault just deployed).
    */
-  signCall: (call: Call, opts?: { vault?: string } & LateOpts) => Promise<string>;
+  signCall: (call: Call, opts?: { vault?: string | readonly string[] } & LateOpts) => Promise<string>;
   signSchedule: (scheduleId: string, opts?: LateOpts) => Promise<string>;
   /** Gives up on a wallet that never answered: the pending signature rejects and the status resets. */
   cancelSigning: () => void;
@@ -273,10 +273,10 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   );
 
   const signCall = useCallback(
-    (call: Call, opts?: { vault?: string } & LateOpts) =>
+    (call: Call, opts?: { vault?: string | readonly string[] } & LateOpts) =>
       execute(async () => {
         const me = meRef.current;
-        const vaults = opts?.vault ? [opts.vault] : [me?.vault?.contractId, me?.vault?.movingFrom?.contractId];
+        const vaults = opts?.vault ? (typeof opts.vault === "string" ? [opts.vault] : opts.vault) : [me?.vault?.contractId, me?.vault?.movingFrom?.contractId];
         return (await import("./transactions")).callTx(call, vaults, me?.accountId ?? "");
       }, opts?.onLate),
     [execute],

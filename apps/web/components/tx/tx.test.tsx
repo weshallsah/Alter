@@ -39,6 +39,13 @@ describe("summarize", () => {
     expect(feeHbar(100_000, 200)).toBeCloseTo(0.2);
   });
 
+  it("lists a move between two vaults step by step, without counting it as spent and received", () => {
+    const out = { ...swap, contractId: "0.0.1", fn: "withdraw", args: ["300000000"], gas: 100_000, label: "Take 3 HBAR out of your old vault" };
+    const into = { ...deposit, contractId: "0.0.2", payableHbar: "3", label: "Put 3 HBAR into your new vault" };
+    const s = summarize([out, into]);
+    expect(s).toMatchObject({ spend: null, get: null, changes: ["Take 3 HBAR out of your old vault", "Put 3 HBAR into your new vault"], gas: 200_000 });
+  });
+
   it("says what a sale sells from the vault and the least HBAR it brings", () => {
     const sale = { ...swap, fn: "ownerSell", args: [swap.args[0], "500000000", "390000000"] };
     const s = summarize([sale], { sold: "5 SAUCE" });

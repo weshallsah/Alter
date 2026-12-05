@@ -78,3 +78,14 @@ describe("making a sell card", () => {
     expect(parseMakeCard({ ...MAKE_CARD_DEFAULTS, side: "sell", size: "150" })).toEqual({ ok: false, error: "A sell card cannot sell more than 100% of the holding." });
   });
 });
+
+describe("making a card on another token", () => {
+  it("names a listed token by its symbol, and another by the name read from Hedera", () => {
+    expect(madeTokenSymbol("0.0.5449")).toBe("USDC");
+    const usdc = parseMakeCard({ ...MAKE_CARD_DEFAULTS, token: "0.0.5449" }, "OTHER");
+    expect(usdc.ok && usdc.sentence).toMatch(/^When USDC falls/);
+    const tie = parseMakeCard({ ...MAKE_CARD_DEFAULTS, token: "0.0.777" }, "TIE");
+    expect(tie.ok && tie.tokenSymbol).toBe("TIE");
+    expect(parseMakeCard({ ...MAKE_CARD_DEFAULTS, token: "0.0.777" }).ok && madeTokenSymbol("0.0.777")).toBe("0.0.777");
+  });
+});

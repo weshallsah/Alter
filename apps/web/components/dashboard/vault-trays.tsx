@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { NumberField } from "@/components/number-field";
 import { SignTray } from "@/components/sign-tray";
 import { TrayTrigger, useTray } from "@/components/tray";
@@ -218,6 +218,7 @@ export function RestoreAgentTray({ agentSet }: { agentSet: boolean }) {
 }
 
 interface UpgradeResponse {
+  vault: { contractId: string; movingFrom?: { contractId: string } };
   calls: Call[];
   /** Tokens your account can't take, so they stay in the old vault. */
   left: { tokenId: string; symbol: string; amount: string }[];
@@ -226,19 +227,26 @@ interface UpgradeResponse {
 /**
  * Replaces a vault made before selling existed. Alter deploys a new vault that can sell (and pays for it), then you
  * sign the moves: allow your tokens in it, and take your HBAR and tokens out of the old vault into the new one.
+ * The Dashboard learns about the new vault only once the tray closes: refreshing it sooner would reload the vault
+ * tile this tray lives in, and close it mid-move.
  */
 export function UpgradeTray({ moving }: { moving: boolean }) {
   const tray = useTray();
   const vault = useVaultState();
   const wallet = useWallet();
   const [left, setLeft] = useState<UpgradeResponse["left"]>([]);
+  const [signOn, setSignOn] = useState<string[]>([]);
+  const started = useRef(false);
 
-  async function finish() {
-    await api("/vault/upgrade/done", "POST");
-    await wallet.refresh();
-    await api("/wallet/refresh", "POST").catch(() => {});
-    await vault.refresh();
-  }
+  useEffect(() => {
+    if (tray.open || !started.current) return;
+    started.current = false;
+    void (async () => {
+      await wallet.refresh();
+      await api("/wallet/refresh", "POST").catch(() => {});
+      await vault.refresh();
+    })();
+  }, [tray.open, wallet, vault]);
 
   return (
     <>
@@ -267,15 +275,19 @@ export function UpgradeTray({ moving }: { moving: boolean }) {
             : "Each step is one signature in your wallet. Anything taken out of the old vault passes through your account on its way in."
         }
         emptyNote="Your new vault is ready. The old one was empty, so there was nothing to move."
+        signOn={signOn}
         plan={async () => {
           const r = await api<UpgradeResponse>("/vault/upgrade", "POST");
+          started.current = true;
           setLeft(r.left ?? []);
-          // The wallet must know the new vault (and the old one, while moving) before it signs anything on them.
-          await wallet.refresh();
-          if (r.calls.length === 0) await finish();
+          // The calls target the new vault and, until the move is done, the old one.
+          setSignOn([r.vault.contractId, ...(r.vault.movingFrom ? [r.vault.movingFrom.contractId] : [])]);
+          if (r.calls.length === 0) await api("/vault/upgrade/done", "POST");
           return r.calls;
         }}
-        commit={finish}
+        commit={async () => {
+          await api("/vault/upgrade/done", "POST");
+        }}
         done={{ title: "Moved", text: "Your new vault can buy and sell. Your cards trade from it now.", toast: "Moved into your new vault. It can sell." }}
       />
     </>

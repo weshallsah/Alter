@@ -83,6 +83,10 @@ export function fakeChain(accounts: TestAccount[]) {
   const hidden = new Set<string>();
   /** Token IDs each account can take a transfer of, as `${accountId}|${tokenId}`. */
   const receivable = new Set<string>();
+  /** Symbols by token ID; any token not named here is "SAUCE". */
+  const symbols = new Map<string, string>();
+  /** Token IDs with no SaucerSwap HBAR pool. */
+  const noPool = new Set<string>();
   const vault = (address: string) => {
     const v = vaults.get(address.toLowerCase());
     if (!v) throw new Error(`no fake vault at ${address}`);
@@ -131,10 +135,11 @@ export function fakeChain(accounts: TestAccount[]) {
       return vault(address).version;
     },
     async getToken(tokenId) {
-      return { tokenId, address: idToAddress(tokenId), symbol: "SAUCE", decimals: 6 };
+      return { tokenId, address: idToAddress(tokenId), symbol: symbols.get(tokenId) ?? "SAUCE", decimals: 6 };
     },
     accountBalance: async () => 1e9,
-    priceHbar: async () => null,
+    // Every token has a pool unless a test says otherwise; the price itself is not used by these tests.
+    priceHbar: async (tokenId) => (noPool.has(tokenId) ? null : 0.05),
     async vaultAllowlist(address) {
       return [...vault(address).allowed].map((a) => addressToId(a) ?? a);
     },
@@ -156,6 +161,8 @@ export function fakeChain(accounts: TestAccount[]) {
     vaults,
     hidden,
     receivable,
+    noPool,
+    symbols,
     failNextDeploy(kind: "lag" | "reverted") {
       failNext = kind;
     },

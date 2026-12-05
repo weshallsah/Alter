@@ -129,9 +129,15 @@ export function cardFromExtraction(sourceText: string, raw: Extraction, known: K
     questions.push(`Which token should this card watch and ${sell ? "sell" : "buy"}?`);
   } else {
     const wanted = x.token.trim().replace(/^\$/, "").toLowerCase();
-    token = known.find((k) => sameTokenId(k.tokenId, wanted) || k.symbol.toLowerCase() === wanted);
+    const byId = known.find((k) => sameTokenId(k.tokenId, wanted));
+    // Testnet has several tokens per symbol: a symbol that names more than one known token is asked about, never guessed.
+    const bySymbol = known.filter((k, i) => k.symbol.toLowerCase() === wanted && known.findIndex((o) => sameTokenId(o.tokenId, k.tokenId)) === i);
+    token = byId ?? (bySymbol.length === 1 ? bySymbol[0] : undefined);
     if (!token && TokenIdSchema.safeParse(wanted).success) token = { tokenId: wanted, symbol: wanted };
-    if (!token) {
+    if (!token && bySymbol.length > 1) {
+      const list = bySymbol.map((k) => k.tokenId).join(" or ");
+      questions.push(`More than one token is called ${bySymbol[0]!.symbol}: ${list}. Which one do you mean?`);
+    } else if (!token) {
       const list = known.map((k) => `${k.symbol} (${k.tokenId})`).join(", ") || "none yet";
       questions.push(`I don't know the token "${x.token}". Tokens I know: ${list}. Which Hedera token ID (0.0.x) do you mean?`);
     }

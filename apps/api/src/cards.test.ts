@@ -39,7 +39,9 @@ beforeEach(async () => {
   h = await harness([alice, bob], {
     extract: async (text) => {
       extracted.push(text);
-      return extraction;
+      // The token is the word after "When", as a model would read it; the rest of the rule is fixed.
+      const sym = /^When (\S+) falls/.exec(text)?.[1];
+      return sym ? { ...extraction, token: sym, quotes: { ...extraction.quotes, token: sym } } : extraction;
     },
   });
   cookies = { alice: await signIn(h.app, alice), bob: await signIn(h.app, bob) };
@@ -75,22 +77,27 @@ describe("chat-taught cards", () => {
     await bare.close();
   });
 
-  it("compile reads token symbols from the caller's own Charter only and saves nothing", async () => {
-    await charter(alice, [TOKEN]);
-    const text = "When SAUCE falls 2% within 10 minutes, buy 1 HBAR of it";
+  it("compile reads token symbols from the listed tokens and the caller's own Charter only, and saves nothing", async () => {
+    h.chain.symbols.set(OTHER_TOKEN, "BOBA");
+    await charter(alice, [OTHER_TOKEN]);
+    const text = "When BOBA falls 2% within 10 minutes, buy 1 HBAR of it";
+    const listed = "When USDC falls 2% within 10 minutes, buy 1 HBAR of it";
     const prior = process.env.SAUCE_TOKEN_ID;
     delete process.env.SAUCE_TOKEN_ID;
     try {
       const mine = (await post("alice", "/cards/compile", { text })).json();
-      expect(mine).toMatchObject({ status: "ok", card: { action: { tokenOut: TOKEN, sizeAmount: 1 } }, tokenSymbol: "SAUCE" });
+      expect(mine).toMatchObject({ status: "ok", card: { action: { tokenOut: OTHER_TOKEN, sizeAmount: 1 } }, tokenSymbol: "BOBA" });
       expect(mine.assumptions).toHaveLength(2);
       const theirs = (await post("bob", "/cards/compile", { text })).json();
       expect(theirs.status).toBe("questions");
-      expect(theirs.questions.join(" ")).toMatch(/don't know the token "SAUCE"/);
+      expect(theirs.questions.join(" ")).toMatch(/don't know the token "BOBA"/);
+      // A listed token is known to everyone, by its symbol.
+      const usdc = (await post("bob", "/cards/compile", { text: listed })).json();
+      expect(usdc).toMatchObject({ status: "ok", card: { action: { tokenOut: "0.0.5449" } } });
     } finally {
       if (prior !== undefined) process.env.SAUCE_TOKEN_ID = prior;
     }
-    expect(extracted).toEqual([text, text]);
+    expect(extracted).toEqual([text, text, listed]);
     expect(await h.db.db.select().from(schema.cards)).toEqual([]);
   });
 
@@ -100,6 +107,15 @@ describe("chat-taught cards", () => {
     expect((await post("alice", "/cards", { ...chatCard, confirmed: false })).statusCode).toBe(400);
     expect((await post("alice", "/cards", { ...chatCard, confirmed: true, status: "armed" })).statusCode).toBe(400);
     expect((await post("alice", "/cards", { ...chatCard, confirmed: true, evidenceHash: "x" })).statusCode).toBe(400);
+    expect(await h.db.db.select().from(schema.cards)).toEqual([]);
+  });
+
+  it("refuses a token SaucerSwap has no HBAR pool for, before anything is saved", async () => {
+    await giveVault(h, alice);
+    h.chain.noPool.add(OTHER_TOKEN);
+    const res = await post("alice", "/cards", { ...chatCard, action: { tokenOut: OTHER_TOKEN, sizeAmount: 1 }, confirmed: true });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe(`SaucerSwap has no HBAR pool for SAUCE (${OTHER_TOKEN}), so Alter can't trade it.`);
     expect(await h.db.db.select().from(schema.cards)).toEqual([]);
   });
 

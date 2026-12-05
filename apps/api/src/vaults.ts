@@ -39,6 +39,13 @@ export async function canSellCached(address: Address, version: (address: Address
   return { canSell: v >= SELLING_VAULT_VERSION };
 }
 
+/** Refuse a card on a token with no SaucerSwap V1 HBAR pool: Alter could never price or trade it. */
+export async function requirePool(chain: { priceHbar(tokenId: string): Promise<number | null> }, tokenId: string, symbol: string): Promise<void> {
+  if ((await chain.priceHbar(tokenId)) === null) {
+    throw new HttpError(400, `SaucerSwap has no HBAR pool for ${symbol === tokenId ? tokenId : `${symbol} (${tokenId})`}, so Alter can't trade it.`);
+  }
+}
+
 export async function requireVault(db: Db, accountId: string): Promise<VaultRow> {
   const row = await findVault(db, accountId);
   if (!row) throw new HttpError(409, "Make your vault first.");

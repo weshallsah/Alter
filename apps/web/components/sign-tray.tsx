@@ -37,6 +37,8 @@ export interface SignTrayProps {
   danger?: boolean;
   /** Centred above the title of the form and review steps. */
   illustration?: IllustrationName;
+  /** The vaults the calls may target, when they are not (only) the signed-in one: an upgrade's new and old vault. */
+  signOn?: readonly string[];
 }
 
 type Phase = "form" | "review" | "waiting" | "sending" | "done" | "error";
@@ -58,7 +60,7 @@ function saveSigned(planKey: string, ids: string[]) {
 }
 
 /** form → review → waiting for wallet → sending → success or error, in one modal. */
-export function SignTray({ tray, form, reviewTitle, reviewNote, emptyNote, plan, hold, commit, done, formError, firstTime, danger, illustration }: SignTrayProps) {
+export function SignTray({ tray, form, reviewTitle, reviewNote, emptyNote, plan, hold, commit, done, formError, firstTime, danger, illustration, signOn }: SignTrayProps) {
   const wallet = useWallet();
   const toast = useToast();
   const first: Phase = form ? "form" : "review";
@@ -132,7 +134,7 @@ export function SignTray({ tray, form, reviewTitle, reviewNote, emptyNote, plan,
     try {
       for (const call of calls.slice(ids.length)) {
         if (live()) setPhase("waiting");
-        ids.push(await wallet.signCall(call, { onLate: signedLate(key, calls, ids.length) }));
+        ids.push(await wallet.signCall(call, { onLate: signedLate(key, calls, ids.length), ...(signOn?.length ? { vault: signOn } : {}) }));
         saveSigned(key, [...ids]);
         if (live()) {
           setTxIds([...ids]);

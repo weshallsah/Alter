@@ -15,6 +15,27 @@ export const ZERO = "0x0000000000000000000000000000000000000000";
 export const SCHED =
   "CICEr18SABqIAQocCAAQABgAIhQSNFZ4kKvN7xI0VniQq83vEjRWeBCAtRgiZFVjXRYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABIPRgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAF9eEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjP3A=";
 
+/** The same schedule as an ownerSell: 2 SAUCE (6 decimals) for at least 0.99 HBAR, on the vault by EVM address. */
+export const SCHED_SELL =
+  "CICEr18SABqIAQocCAAQABgAIhQSNFZ4kKvN7xI0VniQq83vEjRWeBCAtRgiZH7NA/oAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABIPRgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHoSAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAXmnsA=";
+
+/** The vault an upgrade makes: it can sell. */
+export const NEW_VAULT = "0.0.7999001";
+export const NEW_VAULT_EVM = "0x00000000000000000000000000000000007a0e19";
+
+/** Pools the token picker reads: the listed tokens, one small pool and one token with no pool. */
+export const POOLS = {
+  "0.0.1183558": { symbol: "SAUCE", priceHbar: 0.4213, poolHbar: 76_281 },
+  "0.0.5449": { symbol: "USDC", priceHbar: 7.8, poolHbar: 130_081 },
+  "0.0.2231533": { symbol: "HBARX", priceHbar: 1.2, poolHbar: 673_420 },
+  "0.0.5529": { symbol: "DAI", priceHbar: 7.7, poolHbar: 123_829 },
+  "0.0.5599": { symbol: "ALPHA", priceHbar: 0.3, poolHbar: 224_569 },
+  "0.0.5365": { symbol: "CLXY", priceHbar: 0.02, poolHbar: 20_289 },
+  "0.0.777": { symbol: "TIE", priceHbar: 0.5, poolHbar: 998 },
+};
+/** A token Hedera knows that has no SaucerSwap HBAR pool. */
+export const NO_POOL = "0.0.999";
+
 export const me = {
   accountId: ACC,
   evmAddress: "0x9b1c0f3e2a4d5b6c7d8e9f00112233445566a1b2",
@@ -253,6 +274,13 @@ export const habits = (account) => ({
 });
 export const habitsEmpty = (account) => ({ ...habits(account), tradeCount: 0, seededTradeCount: 0, habits: [] });
 export const prices = { token: SAUCE, network: "testnet", points: sauce.prices, truncated: false };
+
+/** A sale over the per-trade limit: 2 SAUCE for about 1 HBAR, at least 0.99 HBAR back. */
+export const sellApproval = (id, minsAgo) => ({
+  ...approval(id, minsAgo),
+  minAmountOut: "99000000",
+  intent: { side: "sell", amountIn: 1, tokenAmount: 2, tokenOut: SAUCE, tokenOutSymbol: "SAUCE", reason: "per_trade_limit" },
+});
 
 export const approval = (id, minsAgo) => ({
   id,

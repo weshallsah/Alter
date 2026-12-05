@@ -16,7 +16,8 @@
     "schedule-check": "tsx schedule-check.ts",
     "seed-history": "tsx seed-history.ts",
     "gate": "tsx gate.ts",
-    "gate-run": "tsx gate-run.ts"
+    "gate-run": "tsx gate-run.ts",
+    "habit-study": "tsx habit-study.ts"
   },
   "dependencies": {
     "@hashgraph/sdk": "^2.81.0",

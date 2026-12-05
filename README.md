@@ -85,6 +85,32 @@ from the demo recording on 5 dec 2026, all real testnet transactions:
 - a trade over a 1 HBAR limit, scheduled until the owner approved it: https://hashscan.io/testnet/schedule/0.0.11749754
 - the decision log: https://hashscan.io/testnet/topic/0.0.11744683
 
+## why hedera
+
+two parts of alter would be hard or too expensive to do elsewhere.
+
+the decision log. the agent writes every decision, refusals too, to an HCS topic. a message costs about 0.001 HBAR at a fixed price, so logging every check is affordable even when nothing trades. on a chain where fees follow gas prices, logging refusals would be the first thing cut.
+
+the approval step. a trade over your limit becomes a native hedera scheduled transaction that only runs once you sign it. there is no relayer, no extra contract and no off chain queue holding the trade. the network holds it until you approve or it expires.
+
+the rest uses hedera too. `AlterVault` is a hedera smart contract that associates its tokens through the HTS system contract (`0x167`). trades go through saucerswap. habits and prices are read from the mirror node. you log in and sign with hashpack.
+
+## hedera impact
+
+every active user creates real network activity, not just reads.
+
+| action | hedera transactions |
+|---|---|
+| arm the first card | 1 vault contract deploy, token association through HTS, the owner's deposit and limits |
+| each trade the agent makes | 1 contract call (`swap()`) and 1 HCS message |
+| each refusal | 1 HCS message |
+| each trade over the limit | 1 scheduled transaction and the owner's signature, plus 1 HCS message |
+| each charter change | 1 or more owner calls on the vault (`setLimits`, `setTokenAllowed`) |
+
+an illustration, not a measurement: a user with one armed card that triggers 3 times a day, refuses 2 times and asks once every other day makes about 9 to 10 transactions a day. 1,000 such users is about 10,000 transactions a day. 10,000 users is about 100,000 a day, a little over 1 TPS on average from users who would otherwise make a few swaps a week by hand.
+
+every user needs a hedera account, and every vault is a new contract on hedera. the plan to reach new users, including people without an account yet, is in [docs/business.md](docs/business.md).
+
 ## what's in the repo
 
 `apps/web` is the app, next 16, wallet through walletconnect.

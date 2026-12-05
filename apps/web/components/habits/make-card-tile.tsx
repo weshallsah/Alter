@@ -1,16 +1,17 @@
 "use client";
 
-import { canonicalTokenId } from "@alter/core";
 import Link from "next/link";
 import { useState } from "react";
 import { ArmTray, type PendingArm } from "@/components/arm/arm-tray";
 import { customArmRequest } from "@/components/arm/model";
 import { Tile, TileHead } from "@/components/dashboard/tile";
 import { cx } from "@/lib/cx";
+import { useTokenPool } from "@/lib/token-pool";
 import { useWallet } from "@/lib/wallet";
 import { sizeOf } from "@/lib/card-size";
 import { sideOf, type CardRow, type TradeSide } from "@/lib/types";
 import { SideSwitch } from "./side-switch";
+import { TokenPicker } from "./token-picker";
 import { NumberField } from "./edit-tray";
 import { MAKE_CARD_DEFAULTS, SIDE_DEFAULTS, madeTokenSymbol, parseMakeCard, type MakeCardForm } from "./make-card";
 import { useLocal } from "./use-local";
@@ -21,7 +22,7 @@ const DEFAULT_CARD = parseMakeCard(MAKE_CARD_DEFAULTS);
 export function MakeCardTile({ account, cards, onArmed }: { account: string; cards: CardRow[] | null; onArmed: (cardId: string) => void }) {
   const [pendings, setPendings] = useLocal<Record<string, PendingArm>>("alter.habits.made.pending", {});
   return (
-    <Tile label="Make your own card" className="lg:w-2/3" data-testid="make-card">
+    <Tile label="Make your own card" data-testid="make-card">
       <TileHead title="Make your own card" serif />
       <p className="mt-2 max-w-[520px] text-[15px] leading-[1.4] text-sub">Set the numbers yourself. Nothing is saved until you arm it.</p>
       <MakeCardBody account={account} cards={cards} onArmed={onArmed} pendings={pendings} setPendings={setPendings} />
@@ -59,8 +60,9 @@ export function MakeCardBody({
   const [form, setForm] = useState<MakeCardForm>(initial);
   const [armedHere, setArmedHere] = useState<string | null>(savedKey ?? null);
   const cantSell = useWallet().me?.vault?.canSell === false;
-
-  const parsed = parseMakeCard(form);
+  const pool = useTokenPool(form.token);
+  // The name read from Hedera, for a token outside the listed ones; a listed token keeps its own.
+  const parsed = parseMakeCard(form, pool.state === "ready" ? pool.symbol : undefined);
   const card = parsed.ok ? parsed : DEFAULT_CARD.ok ? DEFAULT_CARD : null;
   if (!card) return null;
   const request = customArmRequest(card.draft, card.sentence, "testnet");
@@ -88,9 +90,10 @@ export function MakeCardBody({
       const { rise: _r, exposure: _e, ...rest } = f;
       return { ...rest, side, ...SIDE_DEFAULTS[side] };
     });
-  const symbol = madeTokenSymbol(form.token);
-  // Only SAUCE has a known symbol; any other token shows just its ID.
-  const known = symbol !== canonicalTokenId(form.token);
+  const symbol = parsed.ok ? parsed.tokenSymbol : madeTokenSymbol(form.token);
+  const buyHbar = !sell && Number.isFinite(Number(form.size)) && Number(form.size) > 0 ? Number(form.size) : null;
+  // Arming waits for a pool Alter can trade; a pool that could not be read is left to the api to check.
+  const blocked = !parsed.ok ? "Fix the numbers above to arm it." : pool.state === "none" ? pool.message : null;
 
   return (
     <>
@@ -104,26 +107,8 @@ export function MakeCardBody({
           first.
         </p>
       ) : null}
-      <form onSubmit={(e) => e.preventDefault()} aria-label="Your card" className={cx("mt-3 grid gap-2", !narrow && "sm:grid-cols-2")}>
-        <label
-          className={cx(
-            "flex h-[64px] items-center gap-3 rounded-[16px] bg-field px-4 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink",
-            !narrow && "sm:col-span-2",
-          )}
-        >
-          <span className={cx(narrow ? "w-[64px]" : "w-[112px]", "flex-none text-[13px] leading-[1.3] text-sub")}>Token</span>
-          <input
-            name="token"
-            value={form.token}
-            onChange={(e) => set("token")(e.target.value)}
-            inputMode="decimal"
-            autoComplete="off"
-            spellCheck={false}
-            placeholder="0.0.1183558"
-            className="w-0 min-w-0 flex-1 bg-transparent text-right text-[17px] font-medium text-ink tabular-nums outline-none placeholder:font-normal placeholder:text-grey"
-          />
-          {known ? <span className="flex-none text-[15px] text-grey">{symbol}</span> : null}
-        </label>
+      <TokenPicker value={form.token} onChange={set("token")} pool={pool} buyHbar={buyHbar} className="mt-4" />
+      <form onSubmit={(e) => e.preventDefault()} aria-label="Your card" className={cx("mt-1 grid gap-2", !narrow && "sm:grid-cols-2")}>
         <NumberField label={`${sell ? "Sell" : "Buy"} after a ${rise ? "rise" : "drop"} of`} unit="%" value={form.drop} onChange={set("drop")} name="drop" />
         <NumberField label="Within" unit="min" value={form.window} onChange={set("window")} name="window" step="1" />
         {sell ? (
@@ -158,7 +143,7 @@ export function MakeCardBody({
           tokenSymbol={card.tokenSymbol}
           label="Arm your card"
           armed={armed}
-          disabledReason={parsed.ok ? null : "Fix the numbers above to arm it."}
+          disabledReason={blocked}
           pending={pendings[key] ?? null}
           onPending={(p) =>
             setPendings((all) => {

@@ -1,9 +1,9 @@
 // Pure parts of "Make your own card": the typed numbers checked against the core card floors, as a draft.
 
-import { CARD_MIN_SELL_PCT, CARD_MIN_SIZE_HBAR, CARD_MIN_WAIT_MIN, CardInputSchema, canonicalTokenId, renderCard, TokenIdSchema } from "@alter/core";
+import { CARD_MIN_SELL_PCT, CARD_MIN_SIZE_HBAR, CARD_MIN_WAIT_MIN, CardInputSchema, canonicalTokenId, listedToken, renderCard, TokenIdSchema } from "@alter/core";
 import { isSell, type CardDraft, type TradeSide } from "@/lib/types";
 
-/** SaucerSwap's SAUCE on Hedera testnet. */
+/** SaucerSwap's SAUCE on Hedera testnet: the token a new card starts on. */
 export const SAUCE_TOKEN_ID = "0.0.1183558";
 
 /** Same cap habit drafts use (core's DEFAULT_HABIT_MAX_EXPOSURE_PCT). */
@@ -30,9 +30,10 @@ export const MAKE_CARD_DEFAULTS: MakeCardForm = { side: "buy", token: SAUCE_TOKE
 /** What the move and size start at when the owner switches side. */
 export const SIDE_DEFAULTS: Record<TradeSide, Pick<MakeCardForm, "drop" | "size">> = { buy: { drop: "0.5", size: "2" }, sell: { drop: "1", size: "25" } };
 
-/** The symbol to show for a token ID: SAUCE is known, any other token shows its ID. */
+/** The symbol to show for a token ID: a listed token's symbol, else the ID. */
 export function madeTokenSymbol(tokenId: string): string {
-  return canonicalTokenId(tokenId) === SAUCE_TOKEN_ID ? "SAUCE" : canonicalTokenId(tokenId);
+  const id = canonicalTokenId(tokenId);
+  return listedToken(id)?.symbol ?? id;
 }
 
 /** The form for a card Alter compiled from the owner's words, so it opens with their numbers. */
@@ -59,7 +60,7 @@ const defaultExposure = (sell: boolean) => (sell ? 0 : MADE_MAX_EXPOSURE_PCT);
 const num = (s: string) => (s.trim() === "" ? NaN : Number(s));
 
 /** The typed card checked as the api will; the first problem is the one shown. */
-export function parseMakeCard(f: MakeCardForm): { ok: true; draft: CardDraft; tokenSymbol: string; sentence: string } | { ok: false; error: string } {
+export function parseMakeCard(f: MakeCardForm, readSymbol?: string): { ok: true; draft: CardDraft; tokenSymbol: string; sentence: string } | { ok: false; error: string } {
   const token = canonicalTokenId(f.token);
   const drop = num(f.drop);
   const windowMin = num(f.window);
@@ -84,7 +85,8 @@ export function parseMakeCard(f: MakeCardForm): { ok: true; draft: CardDraft; to
   if (!Number.isInteger(wait) || wait < 0) return { ok: false, error: `The wait must be whole minutes, like ${CARD_MIN_WAIT_MIN}.` };
   if (wait < CARD_MIN_WAIT_MIN) return { ok: false, error: `A card must wait at least ${CARD_MIN_WAIT_MIN} minutes between trades.` };
 
-  const tokenSymbol = madeTokenSymbol(token);
+  // A listed token's symbol wins: testnet has several tokens per symbol, and the list names the right one.
+  const tokenSymbol = listedToken(token)?.symbol ?? readSymbol ?? token;
   const conditions = { priceChangePct: rise ? drop : -drop, windowMin, minMinutesSinceLastTrade: wait, maxExposurePct: f.exposure ?? defaultExposure(sell) };
   const card: Pick<CardDraft, "conditions" | "action"> = sell
     ? { conditions, action: { side: "sell", tokenOut: token, sellPct: size } }

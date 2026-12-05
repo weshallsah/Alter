@@ -4,6 +4,7 @@ import {
   ConfirmInputSchema,
   canonicalTokenId,
   isSellAction,
+  LISTED_TOKENS,
   renderCard,
   safeTokenSymbol,
   sameTokenId,
@@ -20,7 +21,7 @@ import { chainOf } from "../chain.js";
 import { cardFromExtraction, plainIssues, type KnownToken } from "../compile.js";
 import { HttpError, requireAccount, requireDb, type AppDeps } from "../deps.js";
 import { limited } from "../rate-limit.js";
-import { charterAllowToken, latestCharter, requireSellingVault, requireVault, setTokenAllowedCall } from "../vaults.js";
+import { charterAllowToken, latestCharter, requirePool, requireSellingVault, requireVault, setTokenAllowedCall } from "../vaults.js";
 
 const { cards, decisions, intents } = schema;
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -188,11 +189,12 @@ export const cardRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     const { text } = CompileBodySchema.parse(req.body);
     if (!deps.extract) throw new HttpError(503, "Card compiling needs LLM_API_KEY in .env.");
 
-    // Tokens the owner may name by symbol: the ones in their own Charter, plus SAUCE from .env.
+    // Tokens the owner may name by symbol: the listed ones, the ones in their own Charter, and SAUCE from .env.
     const charter = await latestCharter(requireDb(deps), accountId);
-    const ids = new Set([...(charter?.allowedTokens ?? []), ...(charter?.bannedTokens ?? [])]);
-    if (process.env.SAUCE_TOKEN_ID) ids.add(process.env.SAUCE_TOKEN_ID);
-    const known: KnownToken[] = await Promise.all([...ids].map(async (tokenId) => ({ tokenId, symbol: await symbolOf(tokenId) })));
+    const listed = new Map(LISTED_TOKENS.map((t) => [t.tokenId, t.symbol]));
+    const ids = new Set([...listed.keys(), ...(charter?.allowedTokens ?? []), ...(charter?.bannedTokens ?? [])].map(canonicalTokenId));
+    if (process.env.SAUCE_TOKEN_ID) ids.add(canonicalTokenId(process.env.SAUCE_TOKEN_ID));
+    const known: KnownToken[] = await Promise.all([...ids].map(async (tokenId) => ({ tokenId, symbol: listed.get(tokenId) ?? (await symbolOf(tokenId)) })));
 
     let extraction;
     try {
@@ -225,6 +227,7 @@ export const cardRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     if (charterBans(await latestCharter(db, accountId), tokenId)) {
       throw new HttpError(409, "Your Charter bans this token. Take it off the banned list first.");
     }
+    await requirePool(chain, tokenId, safeTokenSymbol(token.symbol, tokenId));
     if (isSellAction(input.action)) await requireSellingVault(vault, chain.vaultVersion);
     const allowed = await chain.isTokenAllowed(vault.address as Address, idToAddress(tokenId));
     const calls: Call[] = allowed ? [] : [setTokenAllowedCall(vault, { tokenId, symbol: safeTokenSymbol(token.symbol, tokenId) }, true)];

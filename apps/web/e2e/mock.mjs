@@ -14,6 +14,10 @@ export function createState(o = {}) {
     chatReady: o.chatReady ?? true,
     habitsDelay: o.habitsDelay ?? 0,
     habitsError: o.habitsError ?? false,
+    /** Merged into /me's vault, e.g. { canSell: false } for a vault made before selling existed. */
+    vaultExtra: o.vaultExtra ?? {},
+    /** The scheduled transaction the mirror node serves for every schedule ID. */
+    schedule: o.schedule ?? F.SCHED,
     wallet: { ...F.wallet(), ...(o.wallet ?? {}) },
     approvals: o.approvals ?? [F.approval("a1", 6)],
     decisions: o.decisions ?? F.decisions(),
@@ -41,7 +45,7 @@ export async function mock(page, state, base) {
 
   await page.route(/testnet\.mirrornode\.hedera\.com/, (route) => {
     const u = route.request().url();
-    if (u.includes("/schedules/")) return route.fulfill({ json: { transaction_body: F.SCHED, payer_account_id: F.ACC, deleted: false, executed_timestamp: null } });
+    if (u.includes("/schedules/")) return route.fulfill({ json: { transaction_body: state.schedule, payer_account_id: F.ACC, deleted: false, executed_timestamp: null } });
     if (u.includes("/tokens/")) return route.fulfill({ json: { decimals: "6" } });
     if (u.includes("/network/exchangerate"))
       return route.fulfill({
@@ -107,7 +111,33 @@ export async function mock(page, state, base) {
       state.signed = false;
       return json({ ok: true });
     }
-    if (p === "/me") return state.signed ? json(state.noVault ? { ...F.me, vault: null } : F.me) : json({ error: "not signed in" }, 401);
+    if (p === "/me") return state.signed ? json(state.noVault ? { ...F.me, vault: null } : { ...F.me, vault: { ...F.me.vault, ...state.vaultExtra } }) : json({ error: "not signed in" }, 401);
+    // Upgrading a vault made before selling: the new vault is Alter's from now on, and the old one can be signed on until done.
+    if (p === "/vault/upgrade") {
+      state.vaultExtra = {
+        contractId: F.NEW_VAULT,
+        address: F.NEW_VAULT_EVM,
+        url: `https://hashscan.io/testnet/contract/${F.NEW_VAULT}`,
+        canSell: true,
+        movingFrom: { contractId: F.VAULT, address: F.me.vault.address },
+      };
+      return json({
+        vault: { ...F.me.vault, ...state.vaultExtra },
+        calls: [
+          { contractId: F.NEW_VAULT, fn: "setTokenAllowed", args: [F.SAUCE_EVM, true], gas: 900000, label: "Allow SAUCE (0.0.1183558) in your new vault" },
+          { contractId: F.VAULT, fn: "withdraw", args: ["300000000"], gas: 100000, label: "Take 3 HBAR out of your old vault" },
+          { contractId: F.NEW_VAULT, fn: "deposit", args: [], gas: 100000, payableHbar: "3", label: "Put 3 HBAR into your new vault" },
+          { contractId: F.VAULT, fn: "withdrawToken", args: [F.SAUCE_EVM, "2000000"], gas: 200000, label: "Take 2 SAUCE out of your old vault" },
+          { contractId: F.NEW_VAULT, fn: "depositToken", args: [F.SAUCE_EVM, "2000000"], gas: 1, label: "Put 2 SAUCE into your new vault" },
+        ],
+        left: [],
+      });
+    }
+    if (p === "/vault/upgrade/done") {
+      const { movingFrom: _m, ...rest } = state.vaultExtra;
+      state.vaultExtra = rest;
+      return json({ vault: { ...F.me.vault, ...rest } });
+    }
     if (p.startsWith("/network")) return json(F.network(url.searchParams.get("range") ?? "1h"));
     if (p === "/habits" && m === "GET") {
       const acc = url.searchParams.get("account");
@@ -187,9 +217,14 @@ export async function mock(page, state, base) {
   await page.route(/\/habits\/prices\?/, (route) =>
     state.noPrices ? route.fulfill({ status: 502, json: { error: "down" } }) : route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(F.prices) }),
   );
-  await page.route(/\/tokens\/price\?/, (route) =>
-    state.noPrices ? route.fulfill({ status: 502, json: { error: "down" } }) : route.fulfill({ json: { token: F.SAUCE, symbol: "SAUCE", priceHbar: 0.4213 } }),
-  );
+  await page.route(/\/tokens\/price\?/, (route) => {
+    if (state.noPrices) return route.fulfill({ status: 502, json: { error: "down" } });
+    const token = new URL(route.request().url()).searchParams.get("token") ?? "";
+    if (token === F.NO_POOL) return route.fulfill({ status: 404, json: { error: "no pool", symbol: "NOPE", noPool: true } });
+    const pool = F.POOLS[token];
+    if (!pool) return route.fulfill({ status: 404, json: { error: `Hedera testnet has no token ${token}.` } });
+    return route.fulfill({ json: { token, decimals: 6, ...pool, at: new Date().toISOString() } });
+  });
 }
 
 /** Console errors worth failing on: resource 4xx (a signed-out /me) are expected noise. */

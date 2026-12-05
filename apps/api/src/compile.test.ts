@@ -85,6 +85,16 @@ describe("cardFromExtraction", () => {
     expect(unquoted.status).toBe("questions");
   });
 
+  it("asks which token when a symbol names more than one, and never guesses", () => {
+    const two = [...known, { tokenId: "0.0.5449", symbol: "USDC" }, { tokenId: "0.0.4385062", symbol: "USDC" }, { tokenId: "0.0.5449", symbol: "USDC" }];
+    const text = TEXT.replace("SAUCE falls", "USDC falls");
+    const r = cardFromExtraction(text, { ...full, token: "USDC", quotes: { ...full.quotes, token: "USDC" } }, two);
+    expect(r.status === "questions" && r.questions.join(" ")).toMatch(/More than one token is called USDC: 0.0.5449 or 0.0.4385062/);
+    // The same token known twice (listed and in the Charter) is still one token.
+    const once = cardFromExtraction(text, { ...full, token: "USDC", quotes: { ...full.quotes, token: "USDC" } }, [{ tokenId: "0.0.5449", symbol: "USDC" }, { tokenId: "0.0.5449", symbol: "USDC" }]);
+    expect(once.status === "ok" && once.card.action.tokenOut).toBe("0.0.5449");
+  });
+
   it("asks every missing thing at once", () => {
     const r = cardFromExtraction(TEXT, { ...full, sizeHbar: null, windowMinutes: null }, known);
     expect(r.status === "questions" && r.questions.length).toBe(2);

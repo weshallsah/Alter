@@ -28,6 +28,12 @@ export function summarize(calls: ReviewCall[], notes: { token?: string; minOut?:
   const changes: string[] = [];
   let gas = 0;
   const addSpend = (hbar: number, from: string) => (spend = { hbar: (spend?.hbar ?? 0) + hbar, from });
+  // Calls on more than one vault move funds between them (an upgrade): what leaves one vault arrives in the other,
+  // so adding it up as spent and received would double it. Each step is listed in its own words instead.
+  if (new Set(calls.map((c) => c.contractId)).size > 1) {
+    for (const c of calls) if (c.fn !== "depositToken") gas += c.gas;
+    return { spend, sell: null, get, changes: calls.map((c) => c.label), gas };
+  }
   for (const c of calls) {
     // A token deposit is a plain transfer: it has a small fixed fee and no gas.
     if (c.fn !== "depositToken") gas += c.gas;

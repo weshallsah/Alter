@@ -35,7 +35,7 @@ import { HttpError, requireAccount, requireDb, type AppDeps, type HistoryResult 
 import { BoundedCache } from "../lru.js";
 import { plainIssues } from "../compile.js";
 import { callerKey, limited, limitOf } from "../rate-limit.js";
-import { charterAllowToken, latestCharter, requireSellingVault, requireVault, setTokenAllowedCall } from "../vaults.js";
+import { charterAllowToken, latestCharter, requirePool, requireSellingVault, requireVault, setTokenAllowedCall } from "../vaults.js";
 import { armCard, assertCanArm, charterBans, tokenOutIs } from "./cards.js";
 
 const { cards } = schema;
@@ -343,6 +343,7 @@ export const habitRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
         ? { side: "sell", tokenOut: found.habit.token, sellPct: sellPct ?? draft.sellPct }
         : { tokenOut: found.habit.token, sizeAmount: sizeAmount ?? draft.sizeAmount },
     };
+    await requirePool(chain, token, found.tokenSymbol);
     if (isSellAction(card.action)) await requireSellingVault(vault, chain.vaultVersion);
     const allowed = await chain.isTokenAllowed(vault.address as Address, idToAddress(token));
     const calls: Call[] = allowed ? [] : [setTokenAllowedCall(vault, { tokenId: token, symbol: found.tokenSymbol }, true)];

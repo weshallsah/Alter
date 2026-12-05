@@ -178,26 +178,8 @@ export function HabitsPlace() {
   const readingMine = Boolean(target && target.account === mine);
   const whose = (t: Target) => (t.account === mine ? "your" : `${t.account}'s`);
 
-  return (
-    <div data-wide className="flex flex-col gap-4">
-      {opened ? null : (
-        <div className="flex flex-col gap-4 lg:grid lg:grid-cols-3 lg:items-start">
-          <AccountBar
-            key={defaultTarget ? `${defaultTarget.network}:${defaultTarget.account}` : "none"}
-            initial={defaultTarget}
-            busy={reading.phase === "reading"}
-            onRead={onRead}
-            className="lg:col-span-2"
-          >
-            {summary}
-          </AccountBar>
-          {wallet.me ? (
-            <CardsTile index={1} cards={cards} refresh={loadCards} addHref={null} onAdd={() => setMaking((m) => !m)} adding={making} />
-          ) : (
-            <SampleTile disabled={reading.phase === "reading"} onTry={() => onRead({ account: SAMPLE_ACCOUNT, network: "testnet" })} />
-          )}
-        </div>
-      )}
+  const below = (
+    <>
       <AnimatePresence initial={false}>
         {wallet.me && making && !opened ? (
           <motion.div key="make-card" exit={{ opacity: 0, transition: exitFast }}>
@@ -218,7 +200,7 @@ export function HabitsPlace() {
 
         {reading.phase === "reading" || reading.phase === "error" ? (
           <motion.div key="reading" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: exitFast }} className="flex flex-col gap-4">
-            <Tile label="Reading history" className="relative lg:w-2/3" data-testid="reading">
+            <Tile label="Reading history" className="relative" data-testid="reading">
               <Illustration name={reading.phase === "error" ? "error" : "habits-read"} size={96} className="absolute top-5 right-5 md:top-6 md:right-7" />
               <div className="flex flex-wrap items-center gap-2 pr-24">
                 <AccountChip id={reading.target.account} size="md" />
@@ -253,9 +235,9 @@ export function HabitsPlace() {
               ) : null}
             </Tile>
             {reading.phase === "reading" ? (
-              <Loading label="Looking for habits" className="flex flex-col gap-4 md:grid md:grid-cols-2 lg:grid-cols-3">
+              <Loading label="Looking for habits" className="flex flex-col gap-4 md:grid md:grid-cols-2">
                 {[0, 1, 2].map((i) => (
-                  <div key={i} className={cx("tile flex flex-col gap-4", i > 0 && "hidden md:flex", i > 1 && "md:hidden lg:flex")}>
+                  <div key={i} className={cx("tile flex flex-col gap-4", i > 0 && "hidden md:flex", i > 1 && "md:hidden")}>
                     <div className="flex items-center gap-3">
                       <Skeleton width={44} height={44} radius={22} />
                       <Skeleton width="40%" height={14} />
@@ -379,7 +361,7 @@ export function HabitsPlace() {
               />
             ) : (
               <motion.ul
-                className="flex flex-col gap-4 md:grid md:grid-cols-2 lg:grid-cols-3"
+                className="flex flex-col gap-4 md:grid md:grid-cols-2"
                 initial={dealing && !reduce ? "hidden" : false}
                 animate="shown"
                 variants={{ shown: { transition: { staggerChildren: 0.04 } } }}
@@ -387,7 +369,7 @@ export function HabitsPlace() {
                 data-testid="habit-list"
               >
                 {visible.length === 0 ? (
-                  <motion.li key="all-rejected" variants={deal} className="md:col-span-2 lg:col-span-3">
+                  <motion.li key="all-rejected" variants={deal} className="md:col-span-2">
                     <PlaceState
                       illustration="habits-read"
                       title={`You rejected ${hidden.length === 1 ? "the habit" : `all ${hidden.length} habits`} found here.`}
@@ -433,6 +415,39 @@ export function HabitsPlace() {
           </motion.div>
         ) : null}
       </AnimatePresence>
+    </>
+  );
+
+  // An open habit takes the whole width. Otherwise Your cards runs down the right, and everything else stacks
+  // under the account bar on the left, so a long list of cards leaves no gap beside it.
+  if (opened) {
+    return (
+      <div data-wide className="flex flex-col gap-4">
+        {below}
+      </div>
+    );
+  }
+  return (
+    <div data-wide className="flex flex-col gap-4 lg:grid lg:grid-cols-3 lg:grid-rows-[auto_1fr] lg:items-start">
+          <AccountBar
+            key={defaultTarget ? `${defaultTarget.network}:${defaultTarget.account}` : "none"}
+            initial={defaultTarget}
+            busy={reading.phase === "reading"}
+            onRead={onRead}
+            className="lg:col-span-2 lg:row-start-1"
+          >
+            {summary}
+          </AccountBar>
+      <div className="lg:col-start-3 lg:row-span-2 lg:row-start-1">
+          {wallet.me ? (
+            <CardsTile index={1} cards={cards} refresh={loadCards} addHref={null} onAdd={() => setMaking((m) => !m)} adding={making} />
+          ) : (
+            <SampleTile disabled={reading.phase === "reading"} onTry={() => onRead({ account: SAMPLE_ACCOUNT, network: "testnet" })} />
+          )}
+      </div>
+      <div className="flex min-w-0 flex-col gap-4 lg:col-span-2 lg:row-start-2">
+        {below}
+      </div>
     </div>
   );
 }
