@@ -1,5 +1,6 @@
 "use client";
 
+import { ArrowUp, Stop } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
 import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { cx } from "@/lib/cx";
@@ -60,7 +61,7 @@ export const Composer = forwardRef<
           submit();
         }}
         className={cx(
-          "flex items-end gap-2 rounded-[24px] bg-field py-1.5 pr-1.5 pl-[18px] transition-shadow duration-200",
+          "flex min-h-14 items-end gap-2 rounded-[28px] bg-tile py-1.5 pr-1.5 pl-6 transition-shadow duration-200",
           "has-[textarea:focus-visible]:shadow-[inset_0_0_0_1.5px_color-mix(in_srgb,var(--ink)_35%,transparent)]",
           disabled && "opacity-60",
         )}
@@ -75,11 +76,11 @@ export const Composer = forwardRef<
           placeholder="Message Alter"
           aria-label="Message Alter"
           enterKeyHint="send"
-          className="block min-h-[24px] flex-1 resize-none bg-transparent py-[9px] text-[16px] leading-6 tracking-[-0.01em] text-ink outline-none placeholder:text-grey disabled:cursor-not-allowed"
+          className="block min-h-[24px] flex-1 resize-none bg-transparent py-[11px] text-[16px] leading-6 tracking-[-0.01em] text-ink outline-none placeholder:text-sub disabled:cursor-not-allowed"
         />
         <SendStop streaming={streaming} canSend={canSend} onStop={onStop} />
       </form>
-      <div className="flex min-h-[30px] items-center justify-between gap-3 px-[18px] pt-1">
+      <div className="flex min-h-[30px] items-center justify-between gap-3 px-6 pt-1">
         <p aria-live="polite" className="flex min-w-0 items-center gap-2 text-[13px] leading-[1.35] text-refuse">
           {error ? (
             <>
@@ -99,9 +100,9 @@ export const Composer = forwardRef<
 });
 
 const iconMotion = {
-  initial: { opacity: 0, scale: 0.6, filter: "blur(3px)" },
-  animate: { opacity: 1, scale: 1, filter: "blur(0px)" },
-  exit: { opacity: 0, scale: 0.6, filter: "blur(3px)" },
+  initial: { opacity: 0, scale: 0.8 },
+  animate: { opacity: 1, scale: 1 },
+  exit: { opacity: 0, scale: 0.8 },
 };
 
 function SendStop({ streaming, canSend, onStop }: { streaming: boolean; canSend: boolean; onStop: () => void }) {
@@ -113,30 +114,19 @@ function SendStop({ streaming, canSend, onStop }: { streaming: boolean; canSend:
       disabled={!live}
       aria-label={streaming ? "Stop answering" : "Send"}
       className={cx(
-        "relative flex size-9 flex-none items-center justify-center rounded-full transition-[background-color,opacity,transform] duration-200 active:scale-[0.94]",
-        live ? "bg-primary text-on-primary hover:bg-primary-hi" : "bg-chip text-grey",
+        "relative flex size-11 flex-none items-center justify-center rounded-full bg-primary text-on-primary transition-[background-color,opacity,transform] duration-200 active:scale-[0.94]",
+        live ? "hover:bg-primary-hi" : "opacity-30",
       )}
     >
       <AnimatePresence mode="popLayout" initial={false}>
         {streaming ? (
-          <motion.svg key="stop" viewBox="0 0 24 24" className="size-[14px]" fill="currentColor" aria-hidden="true" {...iconMotion}>
-            <rect x="5" y="5" width="14" height="14" rx="3" />
-          </motion.svg>
+          <motion.span key="stop" className="flex" aria-hidden="true" {...iconMotion}>
+            <Stop size={16} weight="fill" />
+          </motion.span>
         ) : (
-          <motion.svg
-            key="send"
-            viewBox="0 0 24 24"
-            className="size-[18px]"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-            {...iconMotion}
-          >
-            <path d="M12 19V5M5.5 11.5L12 5l6.5 6.5" />
-          </motion.svg>
+          <motion.span key="send" className="flex" aria-hidden="true" {...iconMotion}>
+            <ArrowUp size={20} weight="bold" />
+          </motion.span>
         )}
       </AnimatePresence>
     </button>

@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { Wallet as WalletIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
+import { TokenMark } from "@/components/dashboard/rows";
 import { useToast } from "@/components/toast";
 import { TextMorph, Tray, TrayTrigger, useTray, type TrayStep } from "@/components/tray";
 import { claimFirst, TxError, TxReview, TxSending, TxSuccess, TxWaiting, useTxMachine } from "@/components/tx";
@@ -12,29 +13,28 @@ import { hashscanTx, useWallet } from "@/lib/wallet";
 import { cardFigures, type CompiledCard } from "./chat-lib";
 
 /** The card a chat-taught rule becomes: its sentence, its numbers and what Alter assumed. */
-export function CardPreview({
-  result,
-  armed,
-  onArmed,
-}: {
-  result: CompiledCard;
-  armed?: { cardId: string; txIds: string[] };
-  onArmed: (cardId: string, txIds: string[]) => void;
-}) {
+export function CardPreview({ result, armed, onArmed }: { result: CompiledCard; armed?: { cardId: string; txIds: string[] }; onArmed: (cardId: string, txIds: string[]) => void }) {
   const figures = cardFigures(result.card);
   return (
-    <article className="rounded-[22px] bg-tray p-5 shadow-lift" aria-label={`Draft card: ${result.sentence}`}>
-      <p className="text-[17px] leading-[1.4] tracking-[-0.015em] text-pretty text-ink">{result.sentence}</p>
+    <article className="rounded-[24px] bg-bg p-5 md:p-6" aria-label={`Draft card: ${result.sentence}`}>
+      <div className="flex items-center gap-3">
+        <TokenMark symbol={result.tokenSymbol} />
+        <div className="min-w-0 flex-1">
+          <p className="text-[16px] leading-5 font-medium text-ink">{result.tokenSymbol} card</p>
+          <p className="text-[13px] leading-[18px] text-sub">{armed ? "Armed" : "Draft, not saved"}</p>
+        </div>
+      </div>
+      <p className="mt-4 text-[20px] leading-[1.35] tracking-[-0.015em] text-pretty text-ink">{result.sentence}</p>
       <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
         {figures.map((f) => (
           <div key={f.label}>
-            <dt className="text-[13px] leading-4 text-grey">{f.label}</dt>
+            <dt className="text-[13px] leading-4 text-sub">{f.label}</dt>
             <dd className="mt-1 text-[20px] leading-6 font-medium tracking-[-0.02em] text-ink tabular-nums">{f.value}</dd>
           </div>
         ))}
       </dl>
       {result.assumptions.length ? (
-        <ul className="mt-4 flex flex-col gap-1 border-t border-hair pt-3">
+        <ul className="mt-5 flex flex-col gap-1">
           {result.assumptions.map((a) => (
             <li key={a} className="text-[13px] leading-[1.4] text-sub">
               {a}
@@ -42,7 +42,7 @@ export function CardPreview({
           ))}
         </ul>
       ) : null}
-      <div className="mt-4 flex items-center justify-between gap-4">
+      <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-[13px] leading-[1.35] text-sub">{armed ? "Armed. The agent is watching it." : "Nothing is saved until you arm it."}</p>
         <ArmTray result={result} armed={armed} onArmed={onArmed} />
       </div>
@@ -154,11 +154,7 @@ function ArmTray({ result, armed, onArmed }: { result: CompiledCard; armed?: { c
           </p>
         </div>
       ),
-      primary: !hasVault
-        ? { label: "Go to Habits", onClick: () => router.push("/habits") }
-        : busy
-          ? { label: "Arming", loading: true }
-          : { label: "Arm card", onClick: arm },
+      primary: !hasVault ? { label: "Go to Habits", onClick: () => router.push("/habits") } : busy ? { label: "Arming", loading: true } : { label: "Arm card", onClick: arm },
     },
     {
       key: `allow-${tx.phase}`,
@@ -171,15 +167,22 @@ function ArmTray({ result, armed, onArmed }: { result: CompiledCard; armed?: { c
     },
     {
       key: "armed",
-      title: "Armed",
-      content: <TxSuccess title={`The ${symbol} card is armed`} text="The agent is watching it." txIds={signed} confetti={celebrate} />,
+      title: `The ${symbol} card is armed`,
+      content: <TxSuccess text="The agent is watching it." txIds={signed} confetti={celebrate} />,
       primary: { label: "Done", onClick: tray.close },
     },
   ];
 
   return (
     <>
-      <TrayTrigger tray={tray} surfaceClassName="bg-primary group-hover:bg-primary-hi" className="btn btn-sm flex-none text-on-primary" disabled={Boolean(armed)} aria-label={armed ? "Card armed" : "Arm card"}>
+      <TrayTrigger
+        tray={tray}
+        radius={24}
+        surfaceClassName={armed ? "bg-tile" : "bg-primary group-hover:bg-primary-hi"}
+        className={armed ? "pill h-12 flex-none text-sub" : "pill h-12 flex-none text-on-primary"}
+        disabled={Boolean(armed)}
+        aria-label={armed ? "Card armed" : "Arm card"}
+      >
         <TextMorph>{armed ? "Armed" : "Arm card"}</TextMorph>
       </TrayTrigger>
       <Tray

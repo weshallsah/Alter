@@ -31,10 +31,10 @@ export function CommandBlock({ command, done, onDone }: { command: Command; done
   const n = command.calls.length;
   const note = n ? (n === 1 ? "Your wallet signs one call" : `Your wallet signs ${n} calls`) : "No signature needed";
   return (
-    <div className="flex items-center gap-4 border-y border-hair py-3">
+    <div className="flex flex-col gap-4 rounded-[24px] bg-bg p-5 sm:flex-row sm:items-center md:p-6">
       <div className="min-w-0 flex-1">
-        <p className="text-[15px] leading-5 font-medium tracking-[-0.01em] text-ink">{command.summary}</p>
-        <p className="mt-0.5 text-[13px] leading-[18px] text-sub">
+        <p className="text-[16px] leading-5 font-medium tracking-[-0.01em] text-ink">{command.summary}</p>
+        <p className="mt-1 text-[13px] leading-[18px] text-sub">
           {done ? (
             done.txIds.length ? (
               <a href={hashscanTx(done.txIds.at(-1)!)} target="_blank" rel="noreferrer" className="more">
@@ -129,13 +129,19 @@ function CommandTray({ command, done, onDone }: { command: Command; done?: { txI
     error: {
       key: "error",
       title: command.summary,
-      content: <TxError reason={tx.error ?? "Something went wrong."} txId={tx.failedTx} note={partial ? `${signed.length} of ${calls.length} signed. Try again asks only for the rest.` : undefined} />,
+      content: (
+        <TxError
+          reason={tx.error ?? "Something went wrong."}
+          txId={tx.failedTx}
+          note={partial ? `${signed.length} of ${calls.length} signed. Try again asks only for the rest.` : undefined}
+        />
+      ),
       primary: { label: "Try again", onClick: () => void go() },
     },
     success: {
       key: "success",
       title: calls.length ? "Signed" : "Done",
-      content: <TxSuccess title={calls.length ? "Signed" : "Done"} text={DONE_WORDS[command.kind] ?? "Done."} hbar={sum.spend?.hbar ?? sum.get?.hbar ?? null} txIds={shownTx} />,
+      content: <TxSuccess text={DONE_WORDS[command.kind] ?? "Done."} hbar={sum.spend?.hbar ?? sum.get?.hbar ?? null} txIds={shownTx} />,
       primary: { label: "Done", onClick: tray.close },
     },
   };
@@ -145,20 +151,15 @@ function CommandTray({ command, done, onDone }: { command: Command; done?: { txI
     <>
       <TrayTrigger
         tray={tray}
-        surfaceClassName={done ? "bg-chip" : "bg-primary group-hover:bg-primary-hi"}
-        className={done ? "btn btn-sm flex-none text-sub" : "btn btn-sm flex-none text-on-primary"}
+        radius={24}
+        surfaceClassName={done ? "bg-tile" : "bg-primary group-hover:bg-primary-hi"}
+        className={done ? "pill h-12 flex-none text-sub" : "pill h-12 flex-none text-on-primary"}
         disabled={Boolean(done)}
         aria-label={done ? `${command.summary}: done` : `Review: ${command.summary}`}
       >
         <TextMorph>{done ? (calls.length ? "Signed" : "Done") : "Review"}</TextMorph>
       </TrayTrigger>
-      <Tray
-        tray={tray}
-        steps={order.map((k) => steps[k])}
-        step={order.indexOf(tx.phase)}
-        onBack={tx.phase === "error" ? tx.review : undefined}
-        locked={tx.phase === "sending"}
-      />
+      <Tray tray={tray} steps={order.map((k) => steps[k])} step={order.indexOf(tx.phase)} onBack={tx.phase === "error" ? tx.review : undefined} locked={tx.phase === "sending"} />
     </>
   );
 }
