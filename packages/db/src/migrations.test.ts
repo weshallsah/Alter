@@ -9,16 +9,22 @@ const fixture = (name: string) => JSON.parse(readFileSync(new URL(`./__fixtures_
 const OWNER = "0.0.11722872";
 const TOKEN = "0.0.1183558";
 
-/** A copy of the migrations folder that stops before per-user vaults (0000 to 0002). */
-function folderBeforeOwners(): string {
+/** A copy of the migrations folder that stops before migration `tag` (e.g. "0003" keeps 0000 to 0002). */
+function folderBefore(tag: string): string {
   const dir = mkdtempSync(join(tmpdir(), "alter-migrations-"));
   cpSync(migrationsFolder, dir, { recursive: true });
   const journalPath = join(dir, "meta", "_journal.json");
   const journal = JSON.parse(readFileSync(journalPath, "utf8"));
-  journal.entries = journal.entries.filter((e: { tag: string }) => e.tag < "0003");
+  journal.entries = journal.entries.filter((e: { tag: string }) => e.tag < tag);
   writeFileSync(journalPath, JSON.stringify(journal));
   return dir;
 }
+const folderBeforeOwners = () => folderBefore("0003");
+
+const appliedCount = async (t: TestDatabase) =>
+  (await t.pool.query(`SELECT created_at FROM drizzle.__drizzle_migrations ORDER BY id`)).rows.length;
+const hasEvidence = async (t: TestDatabase) =>
+  (await t.pool.query(`SELECT 1 FROM information_schema.columns WHERE table_name = 'cards' AND column_name = 'evidence'`)).rowCount === 1;
 
 async function seedOldRows(t: TestDatabase) {
   await t.pool.query(
@@ -115,6 +121,38 @@ describe("migration 0003 on a database with rows from before per-user vaults", (
 
   it("rejects an owner that is not an account ID", async () => {
     await expect(runMigrations("postgres://unused", { legacyOwnerAccountId: "x -c evil=1" })).rejects.toThrow(/not a Hedera account ID/);
+  });
+});
+
+describe("migration 0004 (card evidence)", () => {
+  it("is part of a fresh migrate", async () => {
+    db = await createTestDatabase();
+    expect(await hasEvidence(db)).toBe(true);
+    expect(await appliedCount(db)).toBe(5);
+  });
+
+  it("applies alone on a database already at 0003_owners, keeping its rows", async () => {
+    db = await createTestDatabase({ folder: folderBefore("0004") });
+    expect(await appliedCount(db)).toBe(4);
+    expect(await hasEvidence(db)).toBe(false);
+    const c = await db.pool.query(`${card("0.0.1")} RETURNING id`);
+    await runMigrations(db.url);
+    expect(await appliedCount(db)).toBe(5);
+    expect(await hasEvidence(db)).toBe(true);
+    const { rows } = await db.pool.query(`SELECT id, owner_account_id, status, evidence FROM cards`);
+    expect(rows).toEqual([{ id: c.rows[0].id, owner_account_id: "0.0.1", status: "armed", evidence: null }]);
+    await db.pool.query(`UPDATE cards SET evidence = '{"supportingTrades":3}' WHERE id = $1`, [c.rows[0].id]);
+    await runMigrations(db.url);
+    expect(await appliedCount(db)).toBe(5);
+  });
+
+  it("goes from before per-user vaults straight to the latest", async () => {
+    db = await createTestDatabase({ folder: folderBeforeOwners() });
+    await seedOldRows(db);
+    await runMigrations(db.url, { legacyOwnerAccountId: OWNER });
+    expect(await hasEvidence(db)).toBe(true);
+    const { rows } = await db.pool.query(`SELECT owner_account_id, evidence FROM cards`);
+    expect(rows).toEqual([{ owner_account_id: OWNER, evidence: null }]);
   });
 });
 
