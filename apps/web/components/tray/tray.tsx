@@ -41,6 +41,9 @@ interface TrayProps {
 
 const surfaceId = (id: string) => `tray-surface-${id}`;
 
+/** The content waits for ~60% of the surface's travel, so it never hangs outside the growing surface. */
+export const CONTENT_DELAY_S = 0.18;
+
 /**
  * The button a tray grows out of. Its background is the tray's surface: on open it travels
  * from the button to the tray, and back on close.
@@ -240,7 +243,7 @@ function TrayPanel({ tray, steps, step, onBack, error, locked, stalled }: TrayPr
           <motion.div
             className="relative"
             initial={{ opacity: 0, scale: 0.96 }}
-            animate={{ opacity: 1, scale: 1, transition: { ...traySpring, delay: 0.09 } }}
+            animate={{ opacity: 1, scale: 1, transition: { ...traySpring, delay: CONTENT_DELAY_S } }}
             exit={{ opacity: 0, scale: 0.98, transition: exitFast }}
           >
             <div className="flex items-center justify-between gap-4 px-6 pt-5">
