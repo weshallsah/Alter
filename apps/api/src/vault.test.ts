@@ -4,6 +4,7 @@ import { schema } from "@alter/db";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildApp } from "./app.js";
+import { HttpError } from "./deps.js";
 import { clearHabitCache } from "./routes/habits.js";
 import { giveVault, harness, SECRET, signIn, testAccount, TOKEN, type Harness } from "./test/helpers.js";
 
@@ -92,21 +93,95 @@ describe("POST /vault", () => {
     await second.close();
   });
 
-  it("refuses with 429 once the daily deploy budget is spent, counted from the vaults table", async () => {
+  it("refuses with 429 once the daily deploy budget is spent, counting every attempt, saved or not", async () => {
     const other = testAccount("0.0.9102");
-    const h2 = await harness([user, other], { maxDeploysPerDay: 1 });
+    const h2 = await harness([user, other], { maxDeploysPerDay: 2 });
     try {
-      await giveVault(h2, other);
+      await h2.db.db.insert(schema.deployAttempts).values([
+        { accountId: other.accountId, status: "saved" },
+        { accountId: other.accountId, status: "failed" },
+      ]);
       const res = await h2.app.inject({ method: "POST", url: "/vault", headers: { cookie: await signIn(h2.app, user) }, payload: { perTradeLimit: 2, dailyCap: 10 } });
       expect(res.statusCode).toBe(429);
-      expect(res.json().error).toMatch(/already made 1 vaults in the last 24 hours/);
+      expect(res.json().error).toMatch(/already made 2 vaults in the last 24 hours/);
       expect(h2.chain.deploys).toHaveLength(0);
-      await h2.db.db.update(schema.vaults).set({ createdAt: new Date(Date.now() - 25 * 3_600_000) });
+      await h2.db.db.update(schema.deployAttempts).set({ startedAt: new Date(Date.now() - 25 * 3_600_000) });
       const later = await h2.app.inject({ method: "POST", url: "/vault", headers: { cookie: await signIn(h2.app, user) }, payload: { perTradeLimit: 2, dailyCap: 10 } });
       expect(later.statusCode).toBe(201);
     } finally {
       await h2.close();
     }
+  });
+
+  it("records each attempt: saved with its contract, or failed when the deploy failed", async () => {
+    h.chain.failNextDeploy("reverted");
+    expect((await makeVault()).statusCode).toBe(502);
+    const ok = (await makeVault()).json();
+    const attempts = await h.db.db.select().from(schema.deployAttempts).orderBy(schema.deployAttempts.startedAt);
+    expect(attempts.map((a) => [a.accountId, a.status, a.contractId])).toEqual([
+      [user.accountId, "failed", null],
+      [user.accountId, "saved", ok.vault.contractId],
+    ]);
+  });
+
+  it("deploys outside any transaction: the budget lock is free and the pool is not held while the chain call runs", async () => {
+    const deploy = h.chain.ops.deployVault!;
+    let lockFree: boolean | undefined;
+    h.chain.ops.deployVault = async (input) => {
+      const { rows } = await h.db.pool.query<{ ok: boolean }>("SELECT pg_try_advisory_xact_lock($1, 0) AS ok", [0x616c7477]);
+      lockFree = rows[0]!.ok;
+      expect(h.db.pool.totalCount - h.db.pool.idleCount).toBe(0);
+      return deploy(input);
+    };
+    expect((await makeVault()).statusCode).toBe(201);
+    expect(lockFree).toBe(true);
+  });
+
+  it("saves the vault from the address deployWallet gave when the mirror node was slow", async () => {
+    h.chain.failNextDeploy("lag");
+    const res = await makeVault();
+    expect(res.statusCode).toBe(201);
+    const [onChain] = [...h.chain.vaults.values()];
+    expect(res.json().vault).toMatchObject({ contractId: onChain!.contractId, address: onChain!.address });
+    expect((await h.db.db.select().from(schema.deployAttempts))[0]).toMatchObject({ status: "saved", contractId: onChain!.contractId });
+  });
+
+  it("keeps a deployed but unseen vault, and saves it on the next click without paying again", async () => {
+    h.chain.failNextDeploy("lag");
+    const deploy = h.chain.ops.deployVault!;
+    h.chain.ops.deployVault = async (input) => {
+      try {
+        return await deploy(input);
+      } finally {
+        for (const v of h.chain.vaults.values()) h.chain.hidden.add(v.address);
+      }
+    };
+    const first = await makeVault();
+    const [onChain] = [...h.chain.vaults.values()];
+    expect(first.statusCode).toBe(503);
+    expect(first.json().error).toContain(onChain!.address);
+    expect((await h.db.db.select().from(schema.deployAttempts))[0]).toMatchObject({ status: "deployed", address: onChain!.address });
+    expect((await makeVault()).statusCode).toBe(503);
+    h.chain.hidden.clear();
+    const again = await makeVault();
+    expect(again.statusCode).toBe(201);
+    expect(again.json().vault.contractId).toBe(onChain!.contractId);
+    expect(h.chain.deploys).toHaveLength(1);
+  });
+
+  it("does not spend the budget when the server cannot deploy at all", async () => {
+    h.chain.ops.deployVault = async () => {
+      throw new HttpError(503, "Vault deploys need DEPLOYER_KEY on the server.");
+    };
+    expect((await makeVault()).statusCode).toBe(503);
+    expect(await h.db.db.select().from(schema.deployAttempts)).toEqual([]);
+  });
+
+  it("lets a new deploy start once a pending attempt is stale", async () => {
+    await h.db.db.insert(schema.deployAttempts).values({ accountId: user.accountId, startedAt: new Date(Date.now() - 60_000) });
+    expect((await makeVault()).statusCode).toBe(409);
+    await h.db.db.update(schema.deployAttempts).set({ startedAt: new Date(Date.now() - 11 * 60_000) });
+    expect((await makeVault()).statusCode).toBe(201);
   });
 
   it("reads MAX_DEPLOYS_PER_DAY from the environment", async () => {

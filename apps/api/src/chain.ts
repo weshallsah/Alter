@@ -6,6 +6,7 @@ import {
   getToken,
   getVaultAllowlist,
   isTokenAllowed,
+  MirrorError,
   mirrorGet,
   missingDeployEnv,
   readWallet,
@@ -37,6 +38,8 @@ export interface ChainOps {
   lookupAccount(idOrAddress: string): Promise<{ accountId: string; evmAddress: Address } | null>;
   /** Null when `txId` is `ownerId`'s successful ScheduleSign of `scheduleId` on the mirror node, else what is wrong. */
   scheduleSignProblem(txId: string, scheduleId: string, ownerId: string): Promise<ScheduleSignProblem | null>;
+  /** The contract at an EVM address with the transaction that created it, or null while the mirror node does not show both. */
+  deployedContract(address: Address): Promise<{ contractId: string; txHash: string } | null>;
   /** Messages on an HCS topic so far (the newest message's sequence number), 0 when it has none. */
   topicMessageCount(topicId: string): Promise<number>;
 }
@@ -62,6 +65,19 @@ export const liveChain: ChainOps = {
       .then((a) => ({ accountId: a.account, evmAddress: a.evm_address.toLowerCase() as Address }))
       .catch(() => null),
   scheduleSignProblem: verifyScheduleSign,
+  async deployedContract(address) {
+    try {
+      const { contract_id } = await mirrorGet<{ contract_id: string }>(`/api/v1/contracts/${address}`);
+      const { results } = await mirrorGet<{ results: { hash: string; created_contract_ids?: string[] }[] }>(
+        `/api/v1/contracts/${address}/results?order=asc&limit=1`,
+      );
+      const created = results[0];
+      return created?.created_contract_ids?.includes(contract_id) ? { contractId: contract_id, txHash: created.hash } : null;
+    } catch (err) {
+      if (err instanceof MirrorError && err.status === 404) return null;
+      throw err;
+    }
+  },
   topicMessageCount: async (topicId) =>
     (await mirrorGet<{ messages: { sequence_number: number }[] }>(`/api/v1/topics/${topicId}/messages?order=desc&limit=1`)).messages[0]
       ?.sequence_number ?? 0,
