@@ -131,7 +131,7 @@ function ApprovalItem({ approval: a, now, limit }: { approval: ApprovalRow; now:
 
   function leave(label: string) {
     setGone(true);
-    if (ref.current) flyToPlace(ref.current, "/log", label);
+    if (ref.current) flyToPlace(ref.current, "/activity", label);
     vault.dropPending(a.id);
   }
 

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "@/components/toast";
 import { longZero } from "@/lib/schedule-check";
@@ -13,6 +13,8 @@ import { ApprovalsInbox } from "./approvals-inbox";
 const w = vi.hoisted(() => ({ wallet: null as unknown as Wallet, vault: null as unknown as VaultState }));
 vi.mock("@/lib/wallet", async (orig) => ({ ...(await orig<object>()), useWallet: () => w.wallet }));
 vi.mock("@/lib/vault-state", () => ({ useVaultState: () => w.vault }));
+const fly = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/fly-to-place", () => ({ flyToPlace: fly }));
 
 const SAUCE_ID = "0.0.1183558";
 const approval: ApprovalRow = {
@@ -30,6 +32,7 @@ function serve(body: string) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
+      if (url === "/api/approvals/a1") return new Response(JSON.stringify({ approval: { ...approval, status: "approved" } }));
       if (url.endsWith("/schedules/0.0.9999")) return new Response(JSON.stringify({ transaction_body: body }));
       if (url.endsWith(`/tokens/${SAUCE_ID}`)) return new Response(JSON.stringify({ decimals: "6" }));
       return new Response("{}", { status: 404 });
@@ -72,5 +75,16 @@ describe("ApprovalsInbox schedule check", () => {
     await screen.findByText("This request doesn't match what Alter showed you, so it can't be signed.");
     expect(screen.getByText("It spends a different amount.")).toBeTruthy();
     expect(hold().getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("signs a matching schedule and sends the item to Activity", async () => {
+    serve(ownerSwapBody({ token: longZero(SAUCE_ID)! }));
+    w.wallet.signSchedule = vi.fn(async () => "0.0.42@1.1");
+    mount();
+    await waitFor(() => expect(hold().getAttribute("aria-disabled")).toBe("false"));
+    fireEvent.keyDown(hold(), { key: " " });
+    await waitFor(() => expect(fly).toHaveBeenCalled(), { timeout: 4000 });
+    expect(w.wallet.signSchedule).toHaveBeenCalledWith("0.0.9999");
+    expect(fly.mock.calls[0]![1]).toBe("/activity");
   });
 });
