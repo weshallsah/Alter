@@ -5,12 +5,30 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Alter</title>
 <meta name="description" content="Alter learns how you trade. Then it trades like you, inside rules you sign. A trading agent on Hedera." />
-<link rel="icon" type="image/svg+xml" href="assets/logo/mark.svg" />
+<link rel="icon" type="image/svg+xml" href="assets/logo/icon.svg" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter+Tight:wght@400;500;600&display=swap" rel="stylesheet" />
+<meta name="theme-color" content="#fbfaf6" />
+<meta property="og:type" content="website" />
+<meta property="og:url" content="https://altrego.org/" />
+<meta property="og:site_name" content="Alter" />
+<meta property="og:title" content="Alter" />
+<meta property="og:description" content="Learns how you trade, then trades like you, inside rules you sign." />
+<meta property="og:image" content="https://altrego.org/og.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content="Alter" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="Alter" />
+<meta name="twitter:description" content="Learns how you trade, then trades like you, inside rules you sign." />
+<meta name="twitter:image" content="https://altrego.org/og.png" />
+<script>
+(() => { const t = localStorage.getItem("theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"); if (t === "dark") document.documentElement.dataset.theme = "dark"; })();
+</script>
 <style>
-:root{--bg:#fdfdfd;--ink:#141414;--grey:#8b8b8b;--hair:#d6d6d6;--coral:#d9622b}
+:root{--bg:#fbfaf6;--ink:#141414;--text2:#303030;--sub:#6d6d6d;--grey:#8b8b8b;--hair:#dedbd2;--accent:#c4532a;--on-accent:#fff;color-scheme:light}
+[data-theme=dark]{--bg:#24412e;--ink:#f1ead9;--text2:#e2dac8;--sub:#b5b19c;--grey:#8f9580;--hair:#355640;--accent:#e8743f;--on-accent:#fff;color-scheme:dark}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{background:var(--bg)}
 body{color:var(--ink);font-family:"Inter Tight",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
@@ -21,18 +39,29 @@ a{color:inherit;text-decoration:none}
 
 nav{position:fixed;inset:0 0 auto 0;z-index:40;display:flex;align-items:center;padding:26px 40px;font-size:14px;transition:background-color .3s}
 .brand{display:flex;align-items:center;gap:9px;font-weight:600;font-size:17px;letter-spacing:-.02em}
-.brand img{width:22px;height:22px;display:block}
-nav .links{margin-left:auto;display:flex;gap:28px}
+.brand{gap:0;font-size:21px;letter-spacing:-.035em}
+.brand svg{height:.52em;width:auto;margin-right:.05em;color:var(--accent);overflow:visible}
+nav .links{margin-left:auto;display:flex;gap:28px;align-items:center}
+.theme{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0;min-width:34px;text-align:left}
+::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
+::view-transition-new(root){animation:wipe-down .9s cubic-bezier(.76,0,.24,1) both}
+.to-light::view-transition-new(root){animation-name:wipe-up}
+@keyframes wipe-down{from{clip-path:inset(0 0 100% 0)}to{clip-path:inset(0 0 0 0)}}
+@keyframes wipe-up{from{clip-path:inset(100% 0 0 0)}to{clip-path:inset(0 0 0 0)}}
+.no-vt,.no-vt *{transition:background-color .5s,color .5s,border-color .5s,opacity .5s !important}
 
 #run{position:relative}
 .stage{position:sticky;top:0;height:100vh;height:100svh;overflow:hidden}
+.part img{position:absolute;inset:0;width:100%;height:100%;display:block}
+.part .dk,[data-theme=dark] .part .lt{opacity:0}
+[data-theme=dark] .part .dk{opacity:1}
 .part{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform,opacity;user-select:none;-webkit-user-drag:none;pointer-events:none}
-svg.layer{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+svg.layer{color:var(--ink);position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
 
 .lede{position:absolute;will-change:opacity,transform}
 .lede h1{font-weight:500;font-size:clamp(34px,3.7vw,54px);letter-spacing:-.03em;line-height:1.04}
 .lede .hint{margin-top:44px;font-size:13px;color:var(--grey)}
-.lede p{margin-top:16px;font-size:clamp(16px,1.3vw,19px);color:#6d6d6d;letter-spacing:-.01em;line-height:1.4}
+.lede p{margin-top:16px;font-size:clamp(16px,1.3vw,19px);color:var(--sub);letter-spacing:-.01em;line-height:1.4}
 .lede .fine{margin-top:40px;font-size:12px;color:var(--grey)}
 .lede .go{margin-top:30px;display:flex;gap:28px;font-size:15px;font-weight:500}
 
@@ -44,13 +73,14 @@ svg.layer{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;o
 .lab{position:absolute;left:0;top:0;will-change:transform,opacity}
 .lab .h{font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;display:flex;gap:12px;white-space:nowrap}
 .lab .h i{font-style:normal;color:var(--grey)}
-.lab .l{margin-top:7px;font-size:15px;line-height:1.38;letter-spacing:-.01em;max-width:330px;color:#303030}
+.lab .l{margin-top:7px;font-size:15px;line-height:1.38;letter-spacing:-.01em;max-width:330px;color:var(--text2)}
 .det{margin-top:22px;will-change:opacity}
 
 .spec{display:grid;grid-template-columns:130px 1fr;font-size:14px;border-top:1px solid var(--hair);max-width:440px}
 .spec span{padding:9px 0;border-bottom:1px solid var(--hair)}
 .spec span:nth-child(odd){font-family:"IBM Plex Mono",monospace;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--grey);padding-top:11px}
 
+.trace{color:var(--ink)}
 .trace text{font:400 10.5px "IBM Plex Mono",monospace;fill:var(--grey);letter-spacing:.04em}
 .trace .dim{font-size:11px;fill:var(--ink)}
 
@@ -66,11 +96,11 @@ svg.layer{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;o
 .figcap{margin-top:12px;font-size:11px;letter-spacing:.05em;color:var(--grey);text-transform:uppercase}
 .signrow{margin-top:18px;display:flex;align-items:center;gap:18px}
 .hold{position:relative;height:42px;width:176px;flex:none;border:1px solid var(--ink);background:transparent;font:500 14px "Inter Tight",system-ui,sans-serif;color:var(--ink);cursor:pointer;user-select:none;-webkit-user-select:none;touch-action:none;overflow:hidden}
-.hold .fill{position:absolute;inset:0;background:var(--ink);transform-origin:0 50%;transform:scaleX(0)}
+.hold .fill{position:absolute;inset:0;background:var(--accent);transform-origin:0 50%;transform:scaleX(0)}
 .hold .lb{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
-.hold .lb.inv{color:#fff;clip-path:inset(0 100% 0 0)}
-.hold:focus-visible{outline:2px solid var(--coral);outline-offset:3px}
-.hold.done{border-color:var(--grey);cursor:default}
+.hold .lb.inv{color:var(--on-accent);clip-path:inset(0 100% 0 0)}
+.hold:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.hold.done{border-color:var(--accent);cursor:default}
 .signrow .note{font-size:13px;color:var(--grey);line-height:1.4}
 
 .log{border-top:1px solid var(--ink);max-width:520px}
@@ -106,18 +136,18 @@ svg.layer{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;o
 </head>
 <body>
 <nav>
-  <a class="brand" href="#" aria-label="Alter"><img src="assets/logo/mark.svg" alt="" />Alter</a>
-  <div class="links"><a class="u" href="https://github.com/weshallsah/Alter">GitHub</a><a class="u" href="#">Launch app</a></div>
+  <a class="brand" href="#" aria-label="Alter"><svg viewBox="4.8 5.9 15.6 14.2" aria-hidden="true"><circle cx="13.9" cy="13" r="5.6" fill="none" stroke="currentColor" stroke-width="2.4"/><rect x="4.8" y="5.9" width="2.4" height="14.2" fill="currentColor"/></svg>lter</a>
+  <div class="links"><a class="u" href="https://github.com/weshallsah/Alter">GitHub</a><a class="u" href="#">Launch app</a><button class="theme u" id="theme" type="button"></button></div>
 </nav>
 
 <section id="run">
   <div class="stage" id="stage">
-    <svg class="layer" id="axis" aria-hidden="true"><line id="axl" stroke="#141414" stroke-width="1" stroke-dasharray="5 5"/></svg>
-    <img class="part" data-k="0" src="parts/wallet.png" alt="Wallet" width="223" height="159" />
-    <img class="part" data-k="1" src="parts/book.png" alt="Rule book with a padlock" width="506" height="230" />
-    <img class="part" data-k="2" src="parts/envelope.png" alt="Sealed envelope with a clock" width="409" height="182" />
-    <img class="part" data-k="3" src="parts/tablet.png" alt="Stone tablet with tally marks" width="479" height="217" />
-    <img class="part" data-k="4" src="parts/pool.png" alt="Swap pool basin" width="727" height="223" />
+    <svg class="layer" id="axis" aria-hidden="true"><line id="axl" stroke="currentColor" stroke-width="1" stroke-dasharray="5 5"/></svg>
+    <div class="part" data-k="0" role="img" aria-label="Wallet" style="width:223px;height:159px"><img class="lt" src="parts/light/wallet.png" alt="" /><img class="dk" src="parts/dark/wallet.png" alt="" /></div>
+    <div class="part" data-k="1" role="img" aria-label="Rule book with a padlock" style="width:506px;height:230px"><img class="lt" src="parts/light/book.png" alt="" /><img class="dk" src="parts/dark/book.png" alt="" /></div>
+    <div class="part" data-k="2" role="img" aria-label="Sealed envelope with a clock" style="width:409px;height:182px"><img class="lt" src="parts/light/envelope.png" alt="" /><img class="dk" src="parts/dark/envelope.png" alt="" /></div>
+    <div class="part" data-k="3" role="img" aria-label="Stone tablet with tally marks" style="width:479px;height:217px"><img class="lt" src="parts/light/tablet.png" alt="" /><img class="dk" src="parts/dark/tablet.png" alt="" /></div>
+    <div class="part" data-k="4" role="img" aria-label="Swap pool basin" style="width:727px;height:223px"><img class="lt" src="parts/light/pool.png" alt="" /><img class="dk" src="parts/dark/pool.png" alt="" /></div>
     <svg class="layer" id="leaders" aria-hidden="true"></svg>
 
     <div class="lede" id="lede">
@@ -191,7 +221,7 @@ svg.layer{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;o
       <div class="h mono"><i>05</i>Swap pool</div>
       <p class="l">It swaps on SaucerSwap.</p>
       <div class="det">
-        <div class="marks"><span><img src="assets/sauce.png" alt="" />SaucerSwap</span><span><img src="assets/hedera-dark.svg" alt="" />Hedera</span></div>
+        <div class="marks"><span><img src="assets/sauce.png" alt="" />SaucerSwap</span><span><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M12 0a12 12 0 1 0 0 24 12 12 0 0 0 0-24Zm4.9571 17.3963h-1.5812V14.01H8.6224v3.3777H7.0498V6.6037H8.631v3.3845h6.7535V6.6037h1.5812zm-1.5812-6.2592H8.6224v1.7241h6.7535Z"/></svg>Hedera</span></div>
       </div>
     </div>
   </div>
@@ -226,17 +256,17 @@ function drawTrace(w) {
   const first = [...mine].sort((a, b) => a.i - b.i)[0];
   let hiI = first.i; for (let j = Math.max(0, first.i - 24); j <= first.i; j++) if (P[j] > P[hiI]) hiI = j;
   const dx = X(first.i) + 16, y1 = Y(P[hiI]), y2 = Y(P[first.i]);
-  const tri = (x, y, fill) => `<path d="M${x - 4} ${y + 9} L${x + 4} ${y + 9} L${x} ${y + 3} Z" fill="${fill}" stroke="#141414" stroke-width="1"/>`;
-  const marks = dips.map((c) => tri(X(c.i), Y(P[c.i]), c === passed ? "#fdfdfd" : "#141414")).join("");
+  const tri = (x, y, fill) => `<path d="M${x - 4} ${y + 9} L${x + 4} ${y + 9} L${x} ${y + 3} Z" style="fill:${fill}" stroke="currentColor" stroke-width="1"/>`;
+  const marks = dips.map((c) => tri(X(c.i), Y(P[c.i]), c === passed ? "var(--bg)" : "var(--accent)")).join("");
   svg.innerHTML = `
-    <line x1="0" x2="${w}" y1="${h - 14}" y2="${h - 14}" stroke="#d6d6d6"/>
-    <path d="${d}" fill="none" stroke="#141414" stroke-width="1"/>
+    <line x1="0" x2="${w}" y1="${h - 14}" y2="${h - 14}" style="stroke:var(--hair)"/>
+    <path d="${d}" fill="none" stroke="currentColor" stroke-width="1"/>
     ${marks}
-    <line x1="${X(hiI)}" x2="${dx + 6}" y1="${y1}" y2="${y1}" stroke="#141414" stroke-width=".7"/>
-    <line x1="${X(first.i)}" x2="${dx + 6}" y1="${y2}" y2="${y2}" stroke="#141414" stroke-width=".7"/>
-    <line x1="${dx}" x2="${dx}" y1="${y1}" y2="${y2}" stroke="#141414" stroke-width="1"/>
-    <path d="M${dx - 3} ${y1 + 6} L${dx} ${y1} L${dx + 3} ${y1 + 6}M${dx - 3} ${y2 - 6} L${dx} ${y2} L${dx + 3} ${y2 - 6}" fill="none" stroke="#141414"/>
-    <polyline points="${dx},${(y1 + y2) / 2} ${dx + 22},12 ${dx + 30},12" fill="none" stroke="#141414" stroke-width=".7"/><text class="dim" x="${dx + 34}" y="15">${day(first.i)}: fell ${pct(first.d)}${w > 400 ? " in 24h" : ""}, you bought</text>
+    <line x1="${X(hiI)}" x2="${dx + 6}" y1="${y1}" y2="${y1}" stroke="currentColor" stroke-width=".7"/>
+    <line x1="${X(first.i)}" x2="${dx + 6}" y1="${y2}" y2="${y2}" stroke="currentColor" stroke-width=".7"/>
+    <line x1="${dx}" x2="${dx}" y1="${y1}" y2="${y2}" stroke="currentColor" stroke-width="1"/>
+    <path d="M${dx - 3} ${y1 + 6} L${dx} ${y1} L${dx + 3} ${y1 + 6}M${dx - 3} ${y2 - 6} L${dx} ${y2} L${dx + 3} ${y2 - 6}" fill="none" stroke="currentColor"/>
+    <polyline points="${dx},${(y1 + y2) / 2} ${dx + 22},12 ${dx + 30},12" fill="none" stroke="currentColor" stroke-width=".7"/><text class="dim" x="${dx + 34}" y="15">${day(first.i)}: fell ${pct(first.d)}${w > 400 ? " in 24h" : ""}, you bought</text>
     <text x="0" y="${h - 2}">${day(0)}</text>
     <text x="${w}" y="${h - 2}" text-anchor="end">${day(N - 1)}</text>
     <text class="wide" x="${w / 2}" y="${h - 2}" text-anchor="middle">SAUCE, hourly · ▲ you bought · △ you passed</text>`;
@@ -304,7 +334,7 @@ function at(u) {
 
 // ---------- render ----------
 const leaders = $("leaders"), axl = $("axl"), lede = $("lede"), close = $("close"), tblock = $("tblock"), bom = $("bom");
-leaders.innerHTML = META.map((_, k) => `<g id="ld${k}"><polyline fill="none" stroke="#141414" stroke-width="1"/><circle r="2.6" fill="#141414"/><text font-family="IBM Plex Mono, monospace" font-size="10.5" fill="#141414">0${k + 1}</text></g>`).join("");
+leaders.innerHTML = META.map((_, k) => `<g id="ld${k}"><polyline fill="none" stroke="currentColor" stroke-width="1"/><circle r="2.6" style="fill:var(--accent)"/><text font-family="IBM Plex Mono, monospace" font-size="10.5" fill="currentColor">0${k + 1}</text></g>`).join("");
 const LD = META.map((_, k) => ({ t: leaders.querySelector(`#ld${k} text`), pl: leaders.querySelector(`#ld${k} polyline`), c: leaders.querySelector(`#ld${k} circle`), g: leaders.querySelector(`#ld${k}`) }));
 const logRows = [...document.querySelectorAll(".log div")];
 
@@ -445,6 +475,20 @@ function doSign() {
   try { ask.currentTime = 2.8; ask.play().catch(() => {}); } catch (e) {}
 }
 ask.addEventListener("timeupdate", () => { if (!signed && ask.currentTime > 2.7) ask.currentTime = 0.05; });
+
+// ---------- light / dark ----------
+const themeBtn = $("theme"), root = document.documentElement, meta = document.querySelector('meta[name="theme-color"]');
+const isDark = () => root.dataset.theme === "dark";
+const paintBtn = () => { themeBtn.textContent = isDark() ? "Light" : "Dark"; themeBtn.setAttribute("aria-label", isDark() ? "Switch to light mode" : "Switch to dark mode"); meta.content = isDark() ? "#24412e" : "#fbfaf6"; };
+const apply = (dark) => { if (dark) root.dataset.theme = "dark"; else delete root.dataset.theme; localStorage.setItem("theme", dark ? "dark" : "light"); paintBtn(); render(); };
+themeBtn.addEventListener("click", () => {
+  const dark = !isDark();
+  if (reduce) return apply(dark);
+  if (!document.startViewTransition) { root.classList.add("no-vt"); apply(dark); return setTimeout(() => root.classList.remove("no-vt"), 600); }
+  root.classList.toggle("to-light", !dark);
+  document.startViewTransition(() => apply(dark)).finished.finally(() => root.classList.remove("to-light"));
+});
+paintBtn();
 
 measure();
 addEventListener("resize", () => { measure(); render(); });
