@@ -11,7 +11,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "pnpm --filter @alter/core build && vitest run"
   },
   "dependencies": {
     "@alter/core": "workspace:*",

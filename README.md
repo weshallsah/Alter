@@ -237,9 +237,11 @@ ALTER_DEMO=1
 ### Tests
 
 ```sh
-pnpm --filter "!@alter/contracts" -r test    # unit tests for core, chain, api, worker and web
+pnpm --filter "!@alter/contracts" -r --workspace-concurrency=1 test    # unit tests for core, chain, api, worker and web
 sh contracts/docker.sh test                  # 27 Solidity tests, one per revert path and more
 ```
+
+The api and worker test scripts build `@alter/core`, `@alter/chain` and `@alter/db` first (and chain's builds core), because the apps import those packages from their built `dist`: tests cannot pass against a stale build. Run the packages one at a time, as above, so two builds of the same package do not overlap.
 
 Hardhat runs in a Linux container (`contracts/docker.sh`) because Hardhat's native binary is blocked by Windows Application Control on the development machine. On a machine without that restriction, `pnpm --filter @alter/contracts test` works directly.
 
