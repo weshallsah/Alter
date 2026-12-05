@@ -1,16 +1,17 @@
 "use client";
 
+import { Wallet as WalletIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Art } from "@/components/art";
-import { CallReview } from "@/components/call-review";
 import { HoldButton } from "@/components/hold-button";
-import { SkeletonText } from "@/components/skeleton";
 import { useToast } from "@/components/toast";
 import { Tray, type TrayHandle, type TrayStep } from "@/components/tray";
+import { Skeleton } from "@/components/ui/skeleton";
+import { claimFirst, summarize, TxError, TxReview, TxSending, TxSuccess, TxWaiting, type FirstMoment } from "@/components/tx";
 import { readSession, writeSession } from "@/lib/hooks";
 import type { Call } from "@/lib/types";
 import { txUrl } from "@/lib/vault-calls";
 import { useWallet } from "@/lib/wallet";
+import { plainWalletError } from "@/lib/wallet/errors";
 
 export interface SignTrayProps {
   tray: TrayHandle;
@@ -29,9 +30,13 @@ export interface SignTrayProps {
   done: { title: string; text: string; toast: string };
   /** Error line in the form step, owned by the caller (inline validation). */
   formError?: string | null;
+  /** A first-time moment for this account: success throws confetti once. */
+  firstTime?: FirstMoment;
+  /** Can't be undone: an alertdialog with a red-label confirm. On by itself with `hold`. */
+  danger?: boolean;
 }
 
-type Phase = "form" | "review" | "signing" | "done";
+type Phase = "form" | "review" | "waiting" | "sending" | "done" | "error";
 
 // Signatures per plan outlive the tray (and a reload) until the commit lands, so no call is signed twice.
 const signedByPlan = new Map<string, string[]>();
@@ -49,8 +54,8 @@ function saveSigned(planKey: string, ids: string[]) {
   writeSession(storeKey(planKey), ids.length ? ids : null);
 }
 
-/** form → review the exact calls → sign in the wallet → done, in one tray. */
-export function SignTray({ tray, form, reviewTitle, reviewNote, emptyNote, plan, hold, commit, done, formError }: SignTrayProps) {
+/** form → review → waiting for wallet → sending → success or error, in one modal. */
+export function SignTray({ tray, form, reviewTitle, reviewNote, emptyNote, plan, hold, commit, done, formError, firstTime, danger }: SignTrayProps) {
   const wallet = useWallet();
   const toast = useToast();
   const first: Phase = form ? "form" : "review";
@@ -60,6 +65,8 @@ export function SignTray({ tray, form, reviewTitle, reviewNote, emptyNote, plan,
   const [txIds, setTxIds] = useState<string[]>([]);
   const [commitFailed, setCommitFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [failedTx, setFailedTx] = useState<string | null>(null);
+  const [celebrate, setCelebrate] = useState(false);
   // Bumped on close or back, so a late answer from an abandoned step is dropped.
   const run = useRef(0);
   const planKey = useRef("");
@@ -77,6 +84,8 @@ export function SignTray({ tray, form, reviewTitle, reviewNote, emptyNote, plan,
       setTxIds([]);
       setCommitFailed(false);
       setError(null);
+      setFailedTx(null);
+      setCelebrate(false);
       planKey.current = "";
     }, 300);
     return () => clearTimeout(t);
@@ -112,39 +121,49 @@ export function SignTray({ tray, form, reviewTitle, reviewNote, emptyNote, plan,
     const id = run.current;
     const key = planKey.current;
     const ids = [...txIds];
+    const live = () => id === run.current;
     setError(null);
+    setFailedTx(null);
     setCommitFailed(false);
-    if (!hold) setPhase("signing");
+    setPhase(ids.length < calls.length ? "waiting" : "sending");
     try {
       for (const call of calls.slice(ids.length)) {
+        if (live()) setPhase("waiting");
         ids.push(await wallet.signCall(call, { onLate: signedLate(key, calls, ids.length) }));
         saveSigned(key, [...ids]);
-        if (id === run.current) setTxIds([...ids]);
+        if (live()) {
+          setTxIds([...ids]);
+          setPhase("sending");
+        }
       }
     } catch (err) {
-      const words = (err as Error).message;
-      const failedTx = (err as { txId?: string }).txId ?? ids.at(-1);
-      toast({ title: words, tone: "error", view: failedTx ? { href: txUrl(failedTx), label: "View" } : undefined });
-      if (id === run.current) {
+      const words = plainWalletError(err);
+      const failed = (err as { txId?: string }).txId ?? ids.at(-1);
+      toast({ title: words, tone: "error", view: failed ? { href: txUrl(failed), label: "View" } : undefined });
+      if (live()) {
         setError(words);
-        setPhase("review");
+        setFailedTx((err as { txId?: string }).txId ?? null);
+        setPhase("error");
       }
       if (hold) throw err;
       return;
     }
+    if (live()) setPhase("sending");
     try {
       await commit(ids);
       saveSigned(key, []);
-      if (id !== run.current) return;
+      if (!live()) return;
+      setCelebrate(firstTime ? claimFirst(wallet.me?.accountId, firstTime) : false);
       setPhase("done");
       toast({ title: done.toast, view: ids.length ? { href: txUrl(ids[ids.length - 1]) } : undefined });
     } catch (err) {
       const words = ids.length ? `Your signatures are done, but Alter could not save them: ${(err as Error).message}` : (err as Error).message;
       toast({ title: words, tone: "error", view: ids.length ? { href: txUrl(ids[ids.length - 1]), label: "View" } : undefined });
-      if (id === run.current) {
+      if (live()) {
         setError(words);
+        setFailedTx(ids.at(-1) ?? null);
         setCommitFailed(true);
-        setPhase("review");
+        setPhase("error");
       }
       if (hold) throw err;
     }
@@ -193,26 +212,31 @@ export function SignTray({ tray, form, reviewTitle, reviewNote, emptyNote, plan,
       primary: { label: form.label ?? "Review", onClick: submit },
     });
   }
+  const alert = Boolean(danger || hold);
   steps.push({
     key: "review",
     title: reviewTitle,
     content: (
       <div>
-        {reviewNote ? <div className="mb-4 text-[15px] leading-[1.4] tracking-[-0.01em] text-sub">{reviewNote}</div> : null}
         {calls === null ? (
-          <div aria-busy="true" className="rounded-[14px] bg-field px-4 py-3">
-            <SkeletonText size={15} width="70%" />
-            <SkeletonText size={13} width="90%" />
-            <SkeletonText size={13} width="50%" />
-            <SkeletonText size={13} width="40%" />
+          <div aria-busy="true" className="flex flex-col gap-5">
+            {reviewNote ? <div className="text-[15px] leading-[1.4] text-[var(--tx-sub)]">{reviewNote}</div> : null}
+            <div className="flex flex-col gap-2">
+              <Skeleton width={90} height={12} />
+              <Skeleton width={150} height={36} radius={10} />
+            </div>
+            <Skeleton height={132} radius={20} />
           </div>
         ) : calls.length === 0 ? (
-          <p className="rounded-[14px] bg-field px-4 py-3 text-[15px] leading-[1.4] text-ink">{emptyNote ?? "Nothing to sign."}</p>
+          <div className="flex flex-col gap-4">
+            {reviewNote ? <div className="text-[15px] leading-[1.4] text-[var(--tx-sub)]">{reviewNote}</div> : null}
+            <p className="rounded-[20px] bg-[var(--tx-tile)] px-5 py-4 text-[15px] leading-[1.4] text-[var(--tx-ink)]">{emptyNote ?? "Nothing to sign."}</p>
+          </div>
         ) : (
-          <CallReview calls={calls} payer={payer} txIds={txIds} />
+          <TxReview calls={calls} payer={payer} txIds={txIds} note={reviewNote} />
         )}
         {hold && !allSigned ? (
-          <div className="mt-5 flex justify-center pb-1">
+          <div className="mt-6 flex justify-center pb-1">
             <HoldButton {...hold} disabled={!calls || calls.length === 0} onComplete={execute} className="w-full" />
           </div>
         ) : null}
@@ -221,47 +245,42 @@ export function SignTray({ tray, form, reviewTitle, reviewNote, emptyNote, plan,
     primary: allSigned
       ? { label: "Try again", onClick: () => void execute() }
       : hold
-      ? undefined
-      : calls === null
-        ? error
-          ? { label: "Try again", onClick: () => void openReview() }
-          : { label: "Preparing", disabled: true }
-        : { label: signLabel, onClick: () => void execute() },
+        ? undefined
+        : calls === null
+          ? error
+            ? { label: "Try again", onClick: () => void openReview() }
+            : { label: "Preparing", loading: true }
+          : { label: signLabel, onClick: () => void execute(), icon: count > 0 ? <WalletIcon weight="bold" /> : undefined, danger: alert },
   });
-  if (!hold) {
-    steps.push({
-      key: "signing",
-      title: "Confirm in your wallet",
-      content: (
-        <div className="flex items-center gap-5 pb-1">
-          <Art name="hourglass" height={80} className="flex-none" />
-          <div>
-            <p className="text-[15px] leading-[1.4] tracking-[-0.01em] text-ink">
-              {count === 0 ? "Saving your Charter." : signed >= count ? "Signed. Saving what you signed." : `Signing ${signed + 1} of ${count}.`}
-            </p>
-            <p className="mt-1.5 text-[13px] leading-[1.4] text-sub">Each call waits for Hedera to confirm it, a few seconds each.</p>
-          </div>
-        </div>
-      ),
-      primary: { label: "Signing", disabled: true },
-    });
-  }
+  steps.push({
+    key: "waiting",
+    title: reviewTitle,
+    content: <TxWaiting step={signed + 1} total={count} />,
+  });
+  steps.push({
+    key: "sending",
+    title: reviewTitle,
+    content: <TxSending text={count === 0 ? "Saving your change." : undefined} />,
+  });
+  const partial = signed > 0 && signed < count;
+  steps.push({
+    key: "error",
+    title: reviewTitle,
+    content: <TxError reason={error ?? "Something went wrong."} txId={failedTx} note={partial ? `${signed} of ${count} signed. Try again asks only for the rest.` : undefined} />,
+    primary: {
+      label: "Try again",
+      // A hold flow holds again for any new signature; a retry that only saves runs straight away.
+      onClick: () => (hold && !allSigned ? (setError(null), setPhase("review")) : void execute()),
+    },
+  });
+  const amount = calls ? (() => {
+    const sum = summarize(calls);
+    return sum.spend?.hbar ?? sum.get?.hbar ?? null;
+  })() : null;
   steps.push({
     key: "done",
     title: done.title,
-    content: (
-      <div className="flex items-start gap-5 pb-1">
-        <Art name="seal" height={72} className="flex-none" />
-        <div className="min-w-0">
-          <p className="text-[15px] leading-[1.4] tracking-[-0.01em] text-ink">{done.text}</p>
-          {txIds.map((tx) => (
-            <a key={tx} href={txUrl(tx)} target="_blank" rel="noreferrer" className="more mt-1.5 block truncate font-mono !text-[12.5px]">
-              {tx} <span aria-hidden="true">›</span>
-            </a>
-          ))}
-        </div>
-      </div>
-    ),
+    content: <TxSuccess title={done.title} text={done.text} hbar={amount} txIds={txIds} confetti={celebrate} />,
     primary: { label: "Done", onClick: tray.close },
   });
 
@@ -273,5 +292,15 @@ export function SignTray({ tray, form, reviewTitle, reviewNote, emptyNote, plan,
     setPhase(first);
   };
 
-  return <Tray tray={tray} steps={steps} step={index} onBack={back} error={phase === "form" ? (formError ?? null) : error} />;
+  return (
+    <Tray
+      tray={tray}
+      steps={steps}
+      step={index}
+      onBack={phase === "waiting" || phase === "sending" ? undefined : back}
+      locked={phase === "sending"}
+      alert={alert}
+      error={phase === "form" ? (formError ?? null) : phase === "review" ? error : null}
+    />
+  );
 }

@@ -85,7 +85,8 @@ describe("SignTray", () => {
     fireEvent.click(await button("Sign 2 calls"));
     const view = await screen.findByRole("link", { name: "View" });
     expect(view.getAttribute("href")).toBe("https://hashscan.io/testnet/transaction/0.0.42-2-2");
-    fireEvent.click(await button("Sign the rest"));
+    expect(screen.getByText("1 of 2 signed. Try again asks only for the rest.")).toBeTruthy();
+    fireEvent.click(await button("Try again"));
     await screen.findByText("Saved.");
     expect(signCall).toHaveBeenCalledTimes(3);
     expect(signCall.mock.calls[2]![0]).toBe(calls[1]);
@@ -125,7 +126,7 @@ describe("SignTray", () => {
     );
     fireEvent.click(screen.getByText("Open"));
     fireEvent.click(await button("Sign 2 calls"));
-    await button("Sign the rest");
+    await button("Try again");
     await closeAndReopen();
     fireEvent.click(await button("Sign the rest"));
     await screen.findByText("Saved.");
@@ -165,12 +166,47 @@ describe("SignTray", () => {
     );
     fireEvent.click(screen.getByText("Open"));
     fireEvent.click(await button("Sign"));
-    await button("Sign");
+    await button("Try again");
     await act(async () => {
       await late("0.0.42@8.8");
     });
     expect(commit).toHaveBeenCalledWith(["0.0.42@8.8"]);
     await screen.findByText("Saved.");
     expect(sessionStorage.length).toBe(0);
+  });
+
+  it("walks review, waiting for the wallet, sending and success", async () => {
+    const plan = own("states").slice(0, 1);
+    let answer!: (txId: string) => void;
+    w.current.signCall = vi.fn(() => new Promise<string>((r) => (answer = r)));
+    let saved!: () => void;
+    const commit = vi.fn(() => new Promise<void>((r) => (saved = r)));
+    render(
+      <ToastProvider>
+        <Harness commit={commit} plan={plan} />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByText("Open"));
+    expect(await screen.findByText("Network fee")).toBeTruthy();
+    fireEvent.click(await button("Sign"));
+    await screen.findByText("Confirm in HashPack");
+    await act(async () => answer("0.0.42@9.9"));
+    await screen.findByText("Sending to Hedera");
+    await act(async () => saved());
+    await screen.findByText("Saved.");
+    expect(screen.getByRole("link", { name: /View on HashScan/ }).getAttribute("href")).toBe("https://hashscan.io/testnet/transaction/0.0.42-9-9");
+  });
+
+  it("shows the step count when there are several calls", async () => {
+    const plan = own("steps");
+    w.current.signCall = vi.fn(() => new Promise<string>(() => {}));
+    render(
+      <ToastProvider>
+        <Harness commit={vi.fn(async () => {})} plan={plan} />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByText("Open"));
+    fireEvent.click(await button("Sign 2 calls"));
+    expect(await screen.findByText("Step 1 of 2")).toBeTruthy();
   });
 });
