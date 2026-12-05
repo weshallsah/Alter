@@ -64,7 +64,9 @@ const CARD = {
 const teach = sse([
   ["tool", { name: "step", payload: { tool: "compile_card", label: "Writing the card" } }],
   ["tool", { name: "card_preview", payload: CARD }],
-  ...words("Here is your card: it buys 2 HBAR of SAUCE after an 8% drop in a day, at most twice a week. I assumed no exposure limit. Nothing is saved until you arm it."),
+  ...words(
+    "Here is your card: it buys 2 HBAR of SAUCE after an 8% drop in a day, at most twice a week. I assumed no exposure limit. Nothing is saved until you arm it.",
+  ),
   ["done", { stopReason: "end_turn" }],
 ]);
 const ask = sse([
@@ -79,7 +81,9 @@ const ask = sse([
       ],
     },
   ],
-  ...words("Your SAUCE card did fire yesterday, but the buy was refused [[decision:41]]: 3 HBAR is over your per-trade limit of 2 HBAR [[charter:v3]]. Raise the limit or lower the card's size and it will go through next time."),
+  ...words(
+    "Your SAUCE card did fire yesterday, but the buy was refused [[decision:41]]: 3 HBAR is over your per-trade limit of 2 HBAR [[charter:v3]]. Raise the limit or lower the card's size and it will go through next time.",
+  ),
   ["done", { stopReason: "end_turn" }],
 ]);
 const pauseCall = (paused) => ({
@@ -92,8 +96,16 @@ const pauseCall = (paused) => ({
 const command = (paused) =>
   sse([
     ["tool", { name: "step", payload: { tool: "prepare_command", label: "Preparing it for your wallet" } }],
-    ["tool", { name: "command", payload: { kind: paused ? "pause_agent" : "resume_agent", summary: paused ? "Pause your vault" : "Resume your vault", calls: [pauseCall(paused)] } }],
-    ...words(paused ? "Review it below and sign in your wallet. Until then nothing changes." : "Review it below and sign in your wallet to let the agent trade again."),
+    [
+      "tool",
+      {
+        name: "command",
+        payload: { kind: paused ? "pause_agent" : "resume_agent", summary: paused ? "Pause your vault" : "Resume your vault", calls: [pauseCall(paused)] },
+      },
+    ],
+    ...words(
+      paused ? "Review it below and sign in your wallet. Until then nothing changes." : "Review it below and sign in your wallet to let the agent trade again.",
+    ),
     ["done", { stopReason: "end_turn" }],
   ]);
 
@@ -143,7 +155,10 @@ async function phaseFlows({ viewport = VIEWPORTS.desktop, theme = "light", reduc
   const { ctx, page } = await open({ viewport, theme, reducedMotion });
   const seen = await stubChat(page, [teach, ask, command(true)]);
   await page.goto(`${BASE}/chat`);
-  await page.getByRole("button", { name: "New chat" }).click({ timeout: 3000 }).catch(() => {});
+  await page
+    .getByRole("button", { name: "New chat" })
+    .click({ timeout: 3000 })
+    .catch(() => {});
   const starters = page.getByRole("list", { name: "Try asking" }).getByRole("button");
   await starters.first().waitFor();
   assert.equal(await starters.count(), 3);
@@ -178,7 +193,10 @@ async function phaseFlows({ viewport = VIEWPORTS.desktop, theme = "light", reduc
   assert.equal(await page.getByRole("link", { name: /Charter v3/ }).getAttribute("href"), "/charter");
   assert.equal(await page.getByText("[[decision:41]]").count(), 0);
   ok("ask: every number carries a source chip linking to HashScan or the card");
-  assert.ok(seen[1].messages.some((m) => m.role === "assistant" && /\(Showed a draft card/.test(m.content)), "history notes the card");
+  assert.ok(
+    seen[1].messages.some((m) => m.role === "assistant" && /\(Showed a draft card/.test(m.content)),
+    "history notes the card",
+  );
   ok("history sent as plain text with block notes");
 
   // Command
@@ -215,7 +233,10 @@ async function phaseLive() {
   const { ctx, page } = await open();
   await stubChat(page, [command(true), command(false)]);
   await page.goto(`${BASE}/chat`);
-  await page.getByRole("button", { name: "New chat" }).click({ timeout: 3000 }).catch(() => {});
+  await page
+    .getByRole("button", { name: "New chat" })
+    .click({ timeout: 3000 })
+    .catch(() => {});
   const txs = [];
   for (const [ask, summary] of [
     ["Pause everything", "Pause your vault"],
@@ -226,7 +247,10 @@ async function phaseLive() {
     const tray = page.getByRole("dialog");
     await tray.getByRole("button", { name: "Sign in wallet" }).click();
     await tray.getByText("Signed", { exact: true }).waitFor({ timeout: 90_000 });
-    const href = await tray.getByRole("link", { name: /View on HashScan/ }).first().getAttribute("href");
+    const href = await tray
+      .getByRole("link", { name: /View on HashScan/ })
+      .first()
+      .getAttribute("href");
     const toast = page.getByRole("status").filter({ hasText: summary.startsWith("Pause") ? "Pause your vault" : "Resume your vault" });
     await toast.first().waitFor();
     txs.push(href);
@@ -248,6 +272,73 @@ async function phaseLive() {
   return txs;
 }
 
+/** No stubs at all: the real model answers through the api. Costs a few model turns. */
+async function phaseReal() {
+  const { ctx, page } = await open();
+  await page.goto(`${BASE}/chat`);
+  await page.getByRole("textbox", { name: "Message Alter" }).waitFor();
+  await page
+    .getByRole("button", { name: "New chat" })
+    .click({ timeout: 3000 })
+    .catch(() => {});
+  const answered = async () => {
+    await page
+      .getByRole("button", { name: "Stop answering" })
+      .waitFor({ timeout: 10_000 })
+      .catch(() => {});
+    await page.getByRole("button", { name: "Stop answering" }).waitFor({ state: "detached", timeout: 180_000 });
+  };
+  const lastAnswer = () => page.locator("[aria-busy]").last().innerText();
+  // REAL_FLOWS=ask runs one paid turn instead of all four.
+  const flows = (process.env.REAL_FLOWS ?? "teach,ask,command").split(",");
+
+  if (flows.includes("teach")) {
+    await send(page, RULE);
+    await answered();
+    const card = page.getByRole("article", { name: /Draft card/ });
+    console.log("      teach →", (await lastAnswer()).replace(/\s+/g, " ").slice(0, 400));
+    assert.ok((await card.count()) > 0, "the live model drafted a card");
+    ok("real: teach drafted a card preview");
+  }
+
+  if (flows.includes("ask")) {
+    await send(page, "Why didn't the agent buy anything in the last day?");
+    await answered();
+    console.log("      ask →", (await lastAnswer()).replace(/\s+/g, " ").slice(0, 600));
+    ok("real: ask answered");
+    await page.screenshot({ path: `${OUT}real-ask-desktop-light.png` });
+  }
+
+  if (flows.includes("command")) {
+    const txs = [];
+    for (const [ask, summary] of [
+      ["Pause my vault", "Pause your vault"],
+      ["Now resume it", "Resume your vault"],
+    ]) {
+      await send(page, ask);
+      await answered();
+      console.log(`      ${ask} →`, (await lastAnswer()).replace(/\s+/g, " ").slice(0, 300));
+      await page.getByRole("button", { name: `Review: ${summary}` }).click();
+      const tray = page.getByRole("dialog");
+      await tray.getByText(/setPaused\((true|false)\)/).waitFor();
+      await tray.getByRole("button", { name: "Sign in wallet" }).click();
+      await tray.getByText("Signed", { exact: true }).waitFor({ timeout: 90_000 });
+      txs.push(
+        await tray
+          .getByRole("link", { name: /View on HashScan/ })
+          .first()
+          .getAttribute("href"),
+      );
+      await tray.getByRole("button", { name: "Done" }).click();
+      await tray.waitFor({ state: "detached" });
+    }
+    console.log(`      ${txs.join("\n      ")}`);
+    ok("real: command prepared by the model, reviewed and signed (pause, then resume)");
+    await page.screenshot({ path: `${OUT}real-conversation-full-desktop-light.png`, fullPage: true });
+  }
+  await ctx.close();
+}
+
 async function phaseShots() {
   for (const [vp, viewport] of Object.entries(VIEWPORTS)) {
     for (const theme of ["light", "dark"]) await phaseFlows({ viewport, theme, shot: `${vp}-${theme}` });
@@ -264,6 +355,7 @@ try {
   }
   if (phase === "live") await phaseLive();
   if (phase === "shots") await phaseShots();
+  if (phase === "real") await phaseReal();
   console.log(`${phase}: ${results.length} checks passed`);
 } finally {
   await browser.close();

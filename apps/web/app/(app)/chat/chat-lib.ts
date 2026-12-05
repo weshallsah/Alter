@@ -112,13 +112,35 @@ export function parseRich(text: string, streaming = false): Para[] {
   let src = text;
   if (streaming) src = src.replace(/\[\[[^\]]*\]?$|\*\*[^*]*$/, "");
   const paras: Para[] = [];
+  const UL = /^\s*[-•*]\s+/;
+  const OL = /^\s*\d+[.)]\s+/;
   for (const block of src.split(/\n{2,}/)) {
-    const lines = block.split("\n").filter((l) => l.trim());
-    if (!lines.length) continue;
-    const ul = lines.every((l) => /^\s*[-•*]\s+/.test(l));
-    const ol = lines.every((l) => /^\s*\d+[.)]\s+/.test(l));
-    if (ul || ol) paras.push({ t: ul ? "ul" : "ol", items: lines.map((l) => inline(l.replace(/^\s*(?:[-•*]|\d+[.)])\s+/, ""))) });
-    else paras.push({ t: "p", inline: inline(lines.join("\n")) });
+    // A block can mix a lead-in line and list items: each run of lines becomes its own paragraph or list.
+    let text: string[] = [];
+    let list: { t: "ul" | "ol"; items: Inline[][] } | null = null;
+    const flushText = () => {
+      if (text.length) paras.push({ t: "p", inline: inline(text.join("\n")) });
+      text = [];
+    };
+    const flushList = () => {
+      if (list) paras.push(list);
+      list = null;
+    };
+    for (const line of block.split("\n")) {
+      if (!line.trim()) continue;
+      const kind = UL.test(line) ? "ul" : OL.test(line) ? "ol" : null;
+      if (!kind) {
+        flushList();
+        text.push(line);
+        continue;
+      }
+      flushText();
+      if (list && (list as { t: string }).t !== kind) flushList();
+      list ??= { t: kind, items: [] };
+      list.items.push(inline(line.replace(kind === "ul" ? UL : OL, "")));
+    }
+    flushText();
+    flushList();
   }
   return paras;
 }

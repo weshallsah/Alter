@@ -24,6 +24,10 @@ describe("parseRich", () => {
     ]);
   });
 
+  it("splits a lead-in line from the list under it", () => {
+    expect(parseRich("What I checked:\n- vault [[vault:0.0.1]]\n- cards\nThat is all.").map((p) => p.t)).toEqual(["p", "ul", "p"]);
+  });
+
   it("holds back a half-written citation while streaming", () => {
     expect(parseRich("Over your limit [[charter:v", true)).toEqual([{ t: "p", inline: [{ t: "text", v: "Over your limit " }] }]);
   });

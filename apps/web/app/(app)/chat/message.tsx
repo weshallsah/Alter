@@ -115,7 +115,7 @@ function SourceChip({ source }: { source?: Source }) {
     </>
   );
   const cls =
-    "source-chip mx-0.5 inline-flex h-5 max-w-[220px] translate-y-[-1px] items-center gap-1.5 rounded-full bg-chip px-2 align-middle text-[12px] leading-none tracking-normal text-sub no-underline transition-colors duration-150 hover:bg-chip-hi hover:text-ink";
+    "source-chip ml-0.5 inline-flex h-5 max-w-[220px] translate-y-[-1px] items-center gap-1.5 rounded-full bg-chip px-2 align-middle text-[12px] leading-none tracking-normal text-sub no-underline transition-colors duration-150 hover:bg-chip-hi hover:text-ink";
   if (!source.url) return <span className={cls}>{inner}</span>;
   if (source.url.startsWith("/")) {
     return (
