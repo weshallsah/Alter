@@ -66,18 +66,18 @@ export function MapRail() {
           {PLACES.map((p, i) => {
             const on = i === current;
             const [w, h] = ART[p.part];
-            const fit = Math.min(54 / w, 24 / h);
+            const fit = Math.min(58 / w, 30 / h);
             return (
               <li key={p.href} className="flex">
                 <Link
                   href={p.href}
                   aria-current={on ? "page" : undefined}
-                  className="flex flex-1 flex-col items-center justify-center gap-[5px]"
+                  className="flex flex-1 flex-col items-center justify-center gap-1"
                 >
                   <span
                     className={cx(
-                      "flex h-6 items-end transition-opacity duration-300 ease-out",
-                      on ? "opacity-100" : "opacity-[var(--rail-faded)]",
+                      "flex h-[30px] items-end transition-opacity duration-300 ease-out",
+                      on ? "opacity-100" : "opacity-45",
                     )}
                   >
                     <Art name={p.part} width={Math.round(w * fit)} label={p.alt} priority />

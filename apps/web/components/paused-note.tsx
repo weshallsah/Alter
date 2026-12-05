@@ -22,7 +22,7 @@ export function PausedNote() {
           exit={{ height: 0, opacity: 0, transition: exitFast }}
           className="overflow-hidden"
         >
-          <div role="status" className="mb-10 flex min-h-[48px] items-center gap-3 rounded-[14px] bg-field px-4 py-2.5 md:mb-12">
+          <div role="status" className="mb-10 flex min-h-[48px] items-center gap-3 border-b border-hair pb-3 md:mb-12">
             <svg viewBox="0 0 16 16" aria-hidden="true" className="size-4 flex-none text-sub" fill="currentColor">
               <rect x="3.5" y="2.5" width="3" height="11" rx="1" />
               <rect x="9.5" y="2.5" width="3" height="11" rx="1" />

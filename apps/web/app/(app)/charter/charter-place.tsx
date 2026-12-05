@@ -9,6 +9,7 @@ import { Skeleton, SkeletonRow } from "@/components/skeleton";
 import { TrayTrigger, useTray } from "@/components/tray";
 import { VaultGate } from "@/components/vault-gate";
 import { api } from "@/lib/client";
+import { useAdvanced } from "@/lib/advanced";
 import { cx } from "@/lib/cx";
 import { exitFast, spring } from "@/lib/motion";
 import type { Call, Charter, VaultView } from "@/lib/types";
@@ -29,7 +30,9 @@ const inputOf = (c: Charter): CharterInput => ({
 export function CharterPlace() {
   return (
     <VaultGate
-      art="scale"
+      art="pool"
+      artWidth={260}
+      signedOut={{ title: "Connect your wallet to set the rules Alter trades by." }}
       noVault={{ title: "Your charter is written when you arm your first habit.", hint: "Every change is a call your wallet signs." }}
       skeleton={<CharterSkeleton />}
     >
@@ -54,13 +57,14 @@ function CharterLoader({ view }: { view: VaultView }) {
   }, [load]);
 
   if (charter === undefined) {
-    return error ? <PlaceState art="scale" title="Your charter could not be read just now." hint={error} /> : <CharterSkeleton />;
+    return error ? <PlaceState art="pool" artWidth={260} title="Your charter could not be read just now." hint={error} /> : <CharterSkeleton />;
   }
-  if (charter === null) return <PlaceState art="scale" title="No charter saved for this vault yet." hint="It is written when you arm your first habit." />;
+  if (charter === null) return <PlaceState art="pool" artWidth={260} title="No charter saved for this vault yet." hint="It is written when you arm your first habit." />;
   return <CharterBody view={view} charter={charter} reload={load} />;
 }
 
 function CharterBody({ view, charter, reload }: { view: VaultView; charter: Charter; reload: () => Promise<void> }) {
+  const advanced = useAdvanced();
   const symbols = new Map(view.allowlist.map((t) => [t.tokenId, t.symbol]));
   const drift = view.perTradeLimit !== charter.maxTradeAmount || view.dailyCap !== charter.dailyCapAmount;
 
@@ -68,10 +72,9 @@ function CharterBody({ view, charter, reload }: { view: VaultView; charter: Char
     <div>
       <PauseRow view={view} />
 
-      <ul className="mt-10">
+      <ul className="mt-8">
         <EditRow
           label="Per-trade limit"
-          sub="Above this, Alter asks you first"
           value={`${hbarText(charter.maxTradeAmount)} HBAR`}
           charter={charter}
           reload={reload}
@@ -79,18 +82,10 @@ function CharterBody({ view, charter, reload }: { view: VaultView; charter: Char
         />
         <EditRow
           label="Daily cap"
-          sub="Most Alter spends alone in a day"
           value={`${hbarText(charter.dailyCapAmount)} HBAR`}
           charter={charter}
           reload={reload}
           editor={(draft) => <AmountEditor draft={draft} field="dailyCapAmount" label="Daily cap" />}
-        />
-        <EditRow
-          label="Max slippage"
-          value={`${charter.maxSlippageBps / 100}%`}
-          charter={charter}
-          reload={reload}
-          editor={(draft) => <SlippageEditor draft={draft} />}
         />
         <EditRow
           label="Allowed tokens"
@@ -99,29 +94,57 @@ function CharterBody({ view, charter, reload }: { view: VaultView; charter: Char
           reload={reload}
           editor={(draft) => <TokenEditor draft={draft} field="allowedTokens" other="bannedTokens" symbols={symbols} />}
         />
-        <EditRow
-          label="Banned tokens"
-          value={tokenList(charter.bannedTokens, symbols)}
-          charter={charter}
-          reload={reload}
-          editor={(draft) => <TokenEditor draft={draft} field="bannedTokens" other="allowedTokens" symbols={symbols} />}
-        />
-        <EditRow
-          label="In your words"
-          value={<span className="line-clamp-2 text-left">{charter.statement}</span>}
-          stack
-          charter={charter}
-          reload={reload}
-          editor={(draft) => <StatementEditor draft={draft} />}
-        />
+        {advanced ? (
+          <>
+            <EditRow
+              label="Max slippage"
+              value={`${charter.maxSlippageBps / 100}%`}
+              charter={charter}
+              reload={reload}
+              editor={(draft) => <SlippageEditor draft={draft} />}
+            />
+            <EditRow
+              label="Banned tokens"
+              value={tokenList(charter.bannedTokens, symbols)}
+              charter={charter}
+              reload={reload}
+              editor={(draft) => <TokenEditor draft={draft} field="bannedTokens" other="allowedTokens" symbols={symbols} />}
+            />
+            <EditRow
+              label="Statement"
+              value={<span className="line-clamp-2 text-left">{charter.statement}</span>}
+              stack
+              charter={charter}
+              reload={reload}
+              editor={(draft) => <StatementEditor draft={draft} />}
+            />
+          </>
+        ) : null}
+        <li className="flex min-h-[64px] flex-col justify-center gap-1 border-b border-hair py-3 last:border-b-0">
+          <span className="text-[15px] leading-5 tracking-[-0.01em] text-ink">In your words</span>
+          <span className="text-[15px] leading-[1.4] tracking-[-0.01em] text-pretty text-sub">{charterWords(charter, symbols)}</span>
+        </li>
       </ul>
 
-      <p className="mt-6 text-[13px] leading-[1.4] text-sub">
-        Version {charter.version}
-        {drift ? ` · your vault enforces ${hbarText(view.perTradeLimit)} HBAR per trade and ${hbarText(view.dailyCap)} HBAR a day` : null}
-      </p>
+      {advanced || drift ? (
+        <p className="mt-6 text-[13px] leading-[1.4] text-sub">
+          {advanced ? `Version ${charter.version}` : null}
+          {advanced && drift ? " · " : null}
+          {drift ? `Your vault enforces ${hbarText(view.perTradeLimit)} HBAR per trade and ${hbarText(view.dailyCap)} HBAR a day` : null}
+        </p>
+      ) : null}
     </div>
   );
+}
+
+/** The Charter in one plain sentence, from its live numbers, so it can never go stale. */
+function charterWords(c: Pick<Charter, "maxTradeAmount" | "dailyCapAmount" | "allowedTokens" | "bannedTokens">, symbols: Map<string, string>): string {
+  const name = (id: string) => symbols.get(id) ?? id;
+  const list = (ids: string[]) => (ids.length < 2 ? ids.map(name).join("") : `${ids.slice(0, -1).map(name).join(", ")} and ${name(ids[ids.length - 1]!)}`);
+  const per = hbarText(c.maxTradeAmount);
+  const tokens = c.allowedTokens.length ? `, only ${list(c.allowedTokens)}` : ", but no token is allowed yet";
+  const banned = c.bannedTokens.length ? ` Never ${list(c.bannedTokens)}.` : "";
+  return `Alter buys up to ${per} HBAR a trade and ${hbarText(c.dailyCapAmount)} HBAR a day${tokens}. Anything over ${per} HBAR waits for you to sign.${banned}`;
 }
 
 function tokenList(ids: string[], symbols: Map<string, string>): ReactNode {
@@ -143,7 +166,6 @@ type Editor = (draft: Draft) => ReactNode;
 /** One Charter field as a row; tapping it grows a tray: edit → review the calls → sign → saved. */
 function EditRow({
   label,
-  sub,
   value: shown,
   stack,
   charter,
@@ -151,7 +173,6 @@ function EditRow({
   editor,
 }: {
   label: string;
-  sub?: string;
   value: ReactNode;
   stack?: boolean;
   charter: Charter;
@@ -220,7 +241,6 @@ function EditRow({
         <span className={cx("flex min-h-[64px] gap-x-6 gap-y-1 px-3 py-3", stack ? "flex-col justify-center" : "items-center justify-between")}>
           <span className="min-w-0">
             <span className="block text-[15px] leading-5 tracking-[-0.01em] text-ink">{label}</span>
-            {sub ? <span className="block text-[13px] leading-[18px] text-sub">{sub}</span> : null}
           </span>
           <span className={cx("flex min-w-0 items-center gap-2 text-[15px] leading-5 text-ink tabular-nums", !stack && "justify-end text-right")}>
             <span className="min-w-0">{shown}</span>
@@ -254,7 +274,7 @@ function initialText(label: string, c: Charter): string {
   if (label === "Per-trade limit") return hbarText(c.maxTradeAmount);
   if (label === "Daily cap") return hbarText(c.dailyCapAmount);
   if (label === "Max slippage") return String(c.maxSlippageBps / 100);
-  if (label === "In your words") return c.statement;
+  if (label === "Statement") return c.statement;
   return "";
 }
 
@@ -275,7 +295,7 @@ function readDraft(label: string, v: CharterInput, text: string): CharterInput |
     if (bps < 0 || bps > 10_000) return "Between 0 and 100%.";
     return { ...v, maxSlippageBps: bps };
   }
-  if (label === "In your words") {
+  if (label === "Statement") {
     const s = text.trim();
     if (!s) return "Write at least a few words.";
     if (s.length > 2000) return "Keep it under 2,000 characters.";
@@ -408,17 +428,13 @@ function PauseRow({ view }: { view: VaultView }) {
   }
 
   return (
-    <section aria-label="Trading" className="flex items-center justify-between gap-6">
-      <div className="min-w-0">
-        <p className="text-[28px] leading-[34px] font-medium tracking-[-0.025em] text-ink">{paused ? "Paused" : "Trading"}</p>
-        {paused ? <p className="mt-1 text-[13px] leading-[18px] text-sub">The vault refuses every trade until you resume.</p> : null}
-      </div>
-      <TrayTrigger
-        tray={tray}
-        radius={20}
-        className={cx("btn flex-none", paused ? "text-on-accent" : "text-ink")}
-        surfaceClassName={paused ? "bg-accent group-hover:bg-accent-hi" : "bg-chip group-hover:bg-chip-hi"}
-      >
+    <section aria-label="Trading" className="flex min-h-[40px] items-center gap-2.5 text-[17px] leading-6 tracking-[-0.01em]">
+      <span aria-hidden="true" className={cx("size-2 flex-none rounded-full", paused ? "bg-grey" : "bg-allow")} />
+      <p className="text-ink">{paused ? "Alter is paused" : "Alter is trading"}</p>
+      <span aria-hidden="true" className="text-grey">
+        ·
+      </span>
+      <TrayTrigger tray={tray} radius={8} className="more -mx-1 rounded px-1" surfaceClassName="bg-transparent">
         {paused ? "Resume" : "Pause"}
       </TrayTrigger>
       <SignTray
@@ -443,17 +459,11 @@ function PauseRow({ view }: { view: VaultView }) {
 function CharterSkeleton() {
   return (
     <div role="status" aria-label="Loading your charter">
-      <div className="flex items-center justify-between">
-        <div>
-          <span className="flex h-[34px] items-center">
-            <Skeleton className="h-[24px] w-[120px]" radius={6} />
-          </span>
-          <Skeleton className="mt-2 h-[12px] w-[220px]" radius={4} />
-        </div>
-        <Skeleton className="h-10 w-[88px]" radius={20} />
+      <div className="flex h-[40px] items-center">
+        <Skeleton className="h-[14px] w-[200px]" radius={5} />
       </div>
-      <div className="mt-10">
-        {Array.from({ length: 5 }, (_, i) => (
+      <div className="mt-8">
+        {Array.from({ length: 4 }, (_, i) => (
           <SkeletonRow key={i} />
         ))}
       </div>

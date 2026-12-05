@@ -7,7 +7,7 @@ import { TextMorph } from "@/components/tray";
 import { cx } from "@/lib/cx";
 import { spring } from "@/lib/motion";
 import { CardPreview } from "./card-preview";
-import { parseRich, type Block, type ChatMessage, type Inline, type Source } from "./chat-lib";
+import { parseRich, type Block, type ChatMessage, type Inline, type Para, type Source } from "./chat-lib";
 import { CommandBlock } from "./command-block";
 
 const enter = { initial: { opacity: 0, scale: 0.96, y: 6 }, animate: { opacity: 1, scale: 1, y: 0 }, transition: spring };
@@ -63,7 +63,7 @@ function Step({ label }: { label: string }) {
 }
 
 function RichText({ text, streaming, sources }: { text: string; streaming: boolean; sources: Record<string, Source> }) {
-  const paras = parseRich(text, streaming);
+  const paras = onceEach(parseRich(text, streaming));
   return (
     <div className="flex flex-col gap-3 text-[16px] leading-[1.55] tracking-[-0.01em] text-pretty text-ink [overflow-wrap:anywhere]">
       {paras.map((p, i) =>
@@ -83,6 +83,19 @@ function RichText({ text, streaming, sources }: { text: string; streaming: boole
       )}
     </div>
   );
+}
+
+/** Each source shows once per answer: later repeats of a ref are dropped. */
+function onceEach(paras: Para[]): Para[] {
+  const seen = new Set<string>();
+  const keep = (parts: Inline[]) =>
+    parts.filter((x) => {
+      if (x.t !== "ref") return true;
+      if (seen.has(x.ref)) return false;
+      seen.add(x.ref);
+      return true;
+    });
+  return paras.map((p) => (p.t === "p" ? { ...p, inline: keep(p.inline) } : { ...p, items: p.items.map(keep) }));
 }
 
 function List({ ordered, children }: { ordered: boolean; children: ReactNode }) {

@@ -114,8 +114,8 @@ export function ReplayChart({
       </div>
       <figcaption className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-[12px] leading-[16px] text-sub">
         <span>Price in HBAR per {tokenSymbol}</span>
-        <Legend shape="fire" label="Card fires" />
-        <Legend shape="fire-extra" label="Extra fire" />
+        <Legend shape="fire" label="Alter would have bought" />
+        <Legend shape="fire-extra" label="Only Alter would have bought" />
         <Legend shape="buy" label="Your buy" />
         <Legend shape="buy-missed" label="Missed buy" />
       </figcaption>
@@ -183,5 +183,5 @@ function axisTime(from: string, to: string, end: "from" | "to"): string {
 }
 
 function chartLabel(r: ReplayReport, symbol: string): string {
-  return `${symbol} price over the period with your ${r.realTrades} buys and the card's ${r.fired} fires: ${r.coincided} matched, ${r.extra} extra, ${r.missed} missed.`;
+  return `${symbol} price over the period with your ${r.realTrades} buys and the ${r.fired} times Alter would have bought: ${r.coincided} matched, ${r.extra} extra, ${r.missed} missed.`;
 }

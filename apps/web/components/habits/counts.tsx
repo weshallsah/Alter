@@ -47,9 +47,9 @@ export function RollingNumber({ value, className }: { value: number; className?:
 /** Matched, extra, missed: the replay's three counts, large. */
 export function ReplayCounts({ matched, extra, missed, realTrades }: { matched: number; extra: number; missed: number; realTrades: number }) {
   const items = [
-    { key: "matched", label: "Matched", value: matched, hint: "fires you also bought on" },
-    { key: "extra", label: "Extra", value: extra, hint: "fires with no buy of yours" },
-    { key: "missed", label: "Missed", value: missed, hint: `of your ${realTrades} buys` },
+    { key: "matched", label: "Matched", value: matched, hint: "You bought then too" },
+    { key: "extra", label: "Extra", value: extra, hint: "Only Alter would have bought" },
+    { key: "missed", label: "Missed", value: missed, hint: `Of your ${realTrades} buys` },
   ];
   return (
     <dl className="grid grid-cols-3 gap-4" data-testid="replay-counts">

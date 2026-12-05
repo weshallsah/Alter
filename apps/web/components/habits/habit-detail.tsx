@@ -2,6 +2,7 @@
 
 import { motion } from "motion/react";
 import { useMemo, useState, type ReactNode } from "react";
+import { useAdvanced } from "@/lib/advanced";
 import { replayTimeline } from "@/lib/habits";
 import type { CardDraft, FoundHabit, ReplayReport } from "@/lib/types";
 import { Disclosure } from "./bits";
@@ -38,6 +39,7 @@ export function HabitDetail({
   const period = useMemo(() => replayPeriod(found), [found]);
   const [counts, setCounts] = useState<Counts | null>(null);
   const shown = counts ?? (replay ? { matched: replay.coincided, extra: replay.extra, missed: replay.missed } : null);
+  const advanced = useAdvanced();
   const canDraw = Boolean(prices && !prices.error && prices.points.length > 1 && replay && period);
 
   return (
@@ -76,13 +78,15 @@ export function HabitDetail({
           {shown && replay ? (
             <div className="mt-6">
               <ReplayCounts matched={shown.matched} extra={shown.extra} missed={shown.missed} realTrades={replay.realTrades} />
-              <p className="mt-3 text-[13px] leading-[1.4] text-sub" data-testid="replay-source">
-                {edited
-                  ? "Replayed with your numbers on the same prices."
-                  : prices?.agrees === false
-                    ? "The line may sit a little off the fires; the counts above are exact."
-                    : `A fire counts as matched when you bought within ${replay.toleranceMin} min of it.`}
-              </p>
+              {edited || advanced ? (
+                <p className="mt-3 text-[13px] leading-[1.4] text-sub" data-testid="replay-source">
+                  {edited
+                    ? "Replayed with your numbers on the same prices."
+                    : prices?.agrees === false
+                      ? "The line may sit a little off the marks; the counts above are exact."
+                      : `Matched means you bought within ${replay.toleranceMin} min of when Alter would have.`}
+                </p>
+              ) : null}
             </div>
           ) : null}
 
@@ -90,8 +94,8 @@ export function HabitDetail({
 
           {slot}
 
-          {replay ? (
-            <Disclosure label="Each trade and fire" className="mt-6">
+          {replay && advanced ? (
+            <Disclosure label="Each buy, yours and Alter's" className="mt-6">
               <Timeline found={found} replay={replay} />
             </Disclosure>
           ) : null}
@@ -104,7 +108,7 @@ export function HabitDetail({
   );
 }
 
-const KIND_WORDS = { both: "Matched", "card only": "Extra fire", "you only": "Missed" } as const;
+const KIND_WORDS = { both: "Matched", "card only": "Extra", "you only": "Missed" } as const;
 
 function Timeline({ found, replay }: { found: FoundHabit; replay: ReplayReport }) {
   const rows = replayTimeline(replay.fires, found.buys);
@@ -117,7 +121,7 @@ function Timeline({ found, replay }: { found: FoundHabit; replay: ReplayReport }
           </span>
           <span className="w-[84px] flex-none text-ink">{KIND_WORDS[r.kind]}</span>
           <span className="min-w-0 flex-1 truncate text-sub">
-            {r.buy ? `You bought with ${r.buy.amountIn} HBAR` : "The card fires"}
+            {r.buy ? `You bought with ${r.buy.amountIn} HBAR` : "Alter would have bought"}
           </span>
           {r.buy ? (
             <a href={r.buy.url} target="_blank" rel="noreferrer" className="flex-none font-mono text-[12px] text-sub underline-offset-2 hover:text-ink hover:underline">

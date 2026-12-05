@@ -3,7 +3,6 @@
 import { Skeleton } from "@/components/skeleton";
 import { TimeChart, type Geometry } from "./chart";
 import { verdictColor } from "./decisions-panel";
-import { NumberMorph } from "./number-morph";
 import { Panel, PanelEmpty } from "./panel";
 import { count, price, spanTicks, valueAt } from "./scale";
 import { RANGES, VERDICTS, type Frame, type PriceSeries, type Range } from "./types";
@@ -24,8 +23,7 @@ export function PricesPanel({
   return (
     <Panel
       id="prices"
-      title="Prices and fires"
-      hint="Price in HBAR for each armed card's token. Dots mark when the card fired."
+      title="Prices and decisions"
       aside={
         data?.length ? (
           <ul className="hidden gap-3 sm:flex" aria-label="Dot colours">
@@ -47,7 +45,6 @@ export function PricesPanel({
         <PanelEmpty
           className="min-h-[196px]"
           title="No armed cards."
-          hint="Arm a habit card and its token's price shows here, with a dot each time the card fires."
         />
       ) : (
         <div className="mt-2 flex flex-col divide-y divide-hair">
@@ -78,13 +75,13 @@ function TokenChart({ series, frame, range }: { series: PriceSeries; frame: Fram
         <span className="ml-auto text-[15px] text-ink tabular-nums">
           {lastPrice !== undefined ? (
             <>
-              <NumberMorph value={price(lastPrice)} /> <span className="text-[13px] text-sub">HBAR</span>
+              {price(lastPrice)} <span className="text-[13px] text-sub">HBAR</span>
             </>
           ) : null}
         </span>
       </div>
       {pts.length === 0 ? (
-        <PanelEmpty className="min-h-[150px]" title={`No ${series.symbol} prices in ${spoken}.`} hint="The agent records a price on every check while the card is armed." />
+        <PanelEmpty className="min-h-[150px]" title={`No ${series.symbol} prices in ${spoken}.`} />
       ) : (
         <TimeChart
           frame={frame}
@@ -92,7 +89,7 @@ function TokenChart({ series, frame, range }: { series: PriceSeries; frame: Fram
           height={168}
           yTicks={ticks}
           yFormat={price}
-          label={`${series.symbol} price in HBAR over ${spoken}, with ${count(fires.length)} fires marked`}
+          label={`${series.symbol} price in HBAR over ${spoken}, with ${count(fires.length)} decisions marked`}
           tip={(i) => {
             const t = frame.from + (i + 0.5) * frame.bucketMs;
             const v = valueAt(pts, t);
@@ -103,7 +100,7 @@ function TokenChart({ series, frame, range }: { series: PriceSeries; frame: Fram
                 ...(v !== null ? [{ key: "var(--viz-line)", label: "HBAR", value: price(v) }] : []),
                 ...VERDICTS.filter((vd) => inBucket.some((f) => f.verdict === vd.id)).map((vd) => ({
                   key: verdictColor(vd.id),
-                  label: inBucket.filter((f) => f.verdict === vd.id).length === 1 ? `fire, ${vd.word}` : `fires, ${vd.word}`,
+                  label: vd.label,
                   value: count(inBucket.filter((f) => f.verdict === vd.id).length),
                 })),
               ],
@@ -123,7 +120,7 @@ function TokenChart({ series, frame, range }: { series: PriceSeries; frame: Fram
                     cy={v === null ? g.height - g.bottom - 6 : g.y(v)}
                     r={4.5}
                     fill={verdictColor(f.verdict)}
-                    stroke="var(--tray)"
+                    stroke="var(--bg)"
                     strokeWidth={2}
                   />
                 );

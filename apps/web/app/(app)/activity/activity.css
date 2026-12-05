@@ -40,8 +40,7 @@
   display: inline-block;
   height: 1.25em;
   overflow: hidden;
-  -webkit-mask-image: linear-gradient(transparent, #000 14%, #000 86%, transparent);
-  mask-image: linear-gradient(transparent, #000 14%, #000 86%, transparent);
+  clip-path: inset(0);
 }
 .odo-strip {
   position: absolute;
@@ -55,6 +54,14 @@
 .odo-ghost {
   display: block;
   height: 1.25em;
+}
+/* Only the shown digit is opaque, so a still frame never carries its neighbours. */
+.odo-strip > span {
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+.odo-strip > span[data-on] {
+  opacity: 1;
 }
 .odo-ghost {
   visibility: hidden;
@@ -76,7 +83,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .odo-strip {
+  .odo-strip,
+  .odo-strip > span {
     transition: none;
   }
   .live-dot {

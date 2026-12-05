@@ -23,6 +23,7 @@ import { ReadingStages } from "./reading";
 import { CardMetricsSlot, TeachCardSlot } from "./slots";
 import { useHabitReading, type Target } from "./use-habits";
 import { useLocal } from "./use-local";
+import { YourCards } from "./your-cards";
 
 type ByTarget = Record<string, string[]>;
 
@@ -154,13 +155,14 @@ export function HabitsPlace() {
 
   return (
     <LayoutGroup>
+      {wallet.me ? <YourCards cards={cards} onChanged={loadCards} /> : null}
       <AccountBar key={defaultTarget ? `${defaultTarget.network}:${defaultTarget.account}` : "none"} initial={defaultTarget} busy={reading.phase === "reading"} onRead={onRead} />
       <TeachCardSlot />
 
       <AnimatePresence mode="popLayout" initial={false}>
         {reading.phase === "idle" ? (
           <motion.div key="idle" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: exitFast }} className="pt-10">
-            {wallet.checked ? <PlaceState art="ledger" artWidth={220} title="Type any Hedera account to read its trading habits." /> : null}
+            {wallet.checked ? <PlaceState art="book" artWidth={220} title="Type any Hedera account to read its trading habits." /> : null}
           </motion.div>
         ) : null}
 
@@ -182,19 +184,21 @@ export function HabitsPlace() {
 
         {data && target ? (
           <motion.div key={`done-${prefix}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: exitFast }}>
-            <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 pt-1 pb-6 text-[14px] leading-[1.4] text-sub" data-testid="read-summary">
-              <span>
-                <span className="font-mono text-[13px] text-ink">{data.account}</span> on {data.network}: {data.tradeCount} swap{data.tradeCount === 1 ? "" : "s"}
-                {data.seededTradeCount > 0 ? `, ${data.seededTradeCount === data.tradeCount ? "all" : data.seededTradeCount} made by Alter's seed script` : ""}.
-              </span>
-              <button type="button" className="more rounded" onClick={() => onRead(target, true)}>
-                Read again <span aria-hidden="true">›</span>
-              </button>
-            </p>
+            {habits.length > 0 ? (
+              <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 pt-1 pb-6 text-[14px] leading-[1.4] text-sub" data-testid="read-summary">
+                <span>
+                  <span className="font-mono text-[13px] text-ink">{data.account}</span> on {networkName(data.network)}: {data.tradeCount} swap{data.tradeCount === 1 ? "" : "s"}
+                  {data.seededTradeCount > 0 ? `, ${data.seededTradeCount === data.tradeCount ? "all" : data.seededTradeCount} made by Alter's seed script` : ""}.
+                </span>
+                <button type="button" className="more rounded" onClick={() => onRead(target, true)}>
+                  Read again <span aria-hidden="true">›</span>
+                </button>
+              </p>
+            ) : null}
 
             {habits.length === 0 ? (
               <PlaceState
-                art="ledger"
+                art="book"
                 artWidth={220}
                 title={habitsHeading(0, data.tradeCount)}
                 hint={emptyReason(data.tradeCount, data.account, data.network)}
@@ -289,7 +293,7 @@ export function HabitsPlace() {
               >
                 {visible.length === 0 ? (
                   <motion.li key="all-rejected" variants={deal} className="pt-6">
-                    <PlaceState art="envelope-empty" artWidth={180} title={`You rejected ${hidden.length === 1 ? "the habit" : `all ${hidden.length} habits`} found here.`} />
+                    <PlaceState art="book" artWidth={180} title={`You rejected ${hidden.length === 1 ? "the habit" : `all ${hidden.length} habits`} found here.`} />
                   </motion.li>
                 ) : null}
                 <AnimatePresence initial={dealing && !reduce} mode="popLayout">
@@ -351,7 +355,9 @@ function sameConditions(a: CardRow["conditions"], b: CardRow["conditions"]): boo
   );
 }
 
+const networkName = (n: Network) => (n === "mainnet" ? "Mainnet" : "Testnet");
+
 function emptyReason(tradeCount: number, account: string, network: Network): string {
-  if (tradeCount === 0) return `${account} made no direct SaucerSwap swaps on ${network} in the last year.`;
+  if (tradeCount === 0) return `${account} made no direct SaucerSwap swaps on ${networkName(network)} in the last year.`;
   return "No token was bought at least 5 times after a drop of 0.2% or more, so there is no habit to make a card from.";
 }

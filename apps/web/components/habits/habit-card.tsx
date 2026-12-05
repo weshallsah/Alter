@@ -2,6 +2,7 @@
 
 import { motion } from "motion/react";
 import type { ReactNode } from "react";
+import { useAdvanced } from "@/lib/advanced";
 import { durationParts } from "@/lib/habits";
 import type { FoundHabit } from "@/lib/types";
 import { Disclosure, Figure, TokenLogo } from "./bits";
@@ -20,11 +21,12 @@ export const surfaceId = (hash: string) => `habit-surface-${hash}`;
 export const headId = (hash: string) => `habit-head-${hash}`;
 
 export function HabitHead({ found, state, edited }: { found: FoundHabit; state: CardState; edited: boolean }) {
+  const advanced = useAdvanced();
   return (
     <motion.div layoutId={headId(found.evidenceHash)} layout="position" className="flex items-center gap-3">
       <TokenLogo symbol={found.tokenSymbol} />
       <span className="text-[17px] leading-6 font-medium tracking-[-0.015em] text-ink">{found.tokenSymbol}</span>
-      <span className="font-mono text-[12px] text-grey">{found.habit.token}</span>
+      {advanced ? <span className="font-mono text-[12px] text-grey">{found.habit.token}</span> : null}
       <span className="ml-auto flex items-center gap-3 text-[13px] text-sub">
         {edited ? <span>Edited</span> : null}
         {state ? (
@@ -60,9 +62,11 @@ export function HabitFigures({ found }: { found: FoundHabit }) {
   );
 }
 
-/** The trades the habit rests on, each linked to HashScan. */
+/** The trades the habit rests on, each linked to HashScan. Advanced only. */
 export function Evidence({ found }: { found: FoundHabit }) {
+  const advanced = useAdvanced();
   const n = found.evidence.length;
+  if (!advanced) return null;
   return (
     <Disclosure label={`${n} evidence trade${n === 1 ? "" : "s"}`}>
       <ul className="flex flex-col" data-testid="evidence">
@@ -110,7 +114,7 @@ export function HabitCard({
           <HabitFigures found={found} />
         </div>
       </button>
-      <div className="relative mt-5 border-t border-hair pt-3">
+      <div className="relative mt-5 min-h-[33px] border-t border-hair pt-3">
         <Evidence found={found} />
         <div className="absolute top-3 right-0 flex items-center gap-4">
           {actions}

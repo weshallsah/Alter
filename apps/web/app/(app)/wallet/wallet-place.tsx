@@ -2,13 +2,15 @@
 
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { TokenLogo } from "@/components/habits/bits";
 import { NumberField } from "@/components/number-field";
 import { SignTray } from "@/components/sign-tray";
 import { Skeleton, SkeletonRow, SkeletonText } from "@/components/skeleton";
 import { TrayTrigger, useTray } from "@/components/tray";
 import { VaultGate } from "@/components/vault-gate";
 import { api } from "@/lib/client";
+import { useAdvanced } from "@/lib/advanced";
 import { cx } from "@/lib/cx";
 import { exitFast, spring } from "@/lib/motion";
 import type { AgentPlan, Call, Status, VaultView } from "@/lib/types";
@@ -18,7 +20,7 @@ import { useVaultState } from "@/lib/vault-state";
 export function WalletPlace() {
   return (
     <VaultGate
-      art="pouch"
+      art="wallet"
       artWidth={170}
       noVault={{ title: "Your vault appears when you arm your first habit.", hint: "It is yours: Alter holds a key you can revoke at any time." }}
       skeleton={<WalletSkeleton />}
@@ -30,17 +32,33 @@ export function WalletPlace() {
 
 function WalletBody({ view }: { view: VaultView }) {
   const used = Math.min(1, view.dailyCap > 0 ? view.spentToday / view.dailyCap : 0);
+  const advanced = useAdvanced();
+  const prices = useTokenPrices(view.tokens.map((t) => t.tokenId));
+  const valued = view.tokens.map((t) => ({ ...t, price: prices[t.tokenId] ?? null }));
+  const unpriced = valued.filter((t) => t.price === null && t.amount > 0);
+  const total = view.balanceHbar + valued.reduce((sum, t) => sum + (t.price === null ? 0 : t.amount * t.price), 0);
+  const parts = [`${hbarBig(view.balanceHbar)} HBAR`, ...valued.filter((t) => t.amount > 0).map((t) => `${hbarBig(t.amount)} ${t.symbol}`)];
+
   return (
     <div>
-      <section aria-label="Balance">
-        <BigHbar value={view.balanceHbar} />
-        <p className="mt-3 text-[13px] leading-4 text-sub">
-          In your vault{" "}
-          <a href={view.url} target="_blank" rel="noreferrer" className="font-mono text-ink underline-offset-2 hover:underline">
-            {view.vaultId}
-          </a>
+      <section aria-label="Total value">
+        <BigHbar value={total} />
+        <p className="mt-2 text-[15px] leading-5 tracking-[-0.01em] text-sub">
+          {unpriced.length === valued.filter((t) => t.amount > 0).length && unpriced.length > 0
+            ? `and ${listWords(unpriced.map((t) => `${hbarBig(t.amount)} ${t.symbol}`))}`
+            : parts.length > 1
+              ? listWords(parts)
+              : "In your vault"}
+          {advanced ? (
+            <>
+              {" · "}
+              <a href={view.url} target="_blank" rel="noreferrer" className="font-mono text-[13px] text-ink underline-offset-2 hover:underline">
+                {view.vaultId}
+              </a>
+            </>
+          ) : null}
         </p>
-        <div className="mt-8 flex flex-wrap items-center gap-3">
+        <div className="mt-6 flex flex-wrap items-center gap-3">
           <DepositTray view={view} />
           <WithdrawTray view={view} />
         </div>
@@ -70,17 +88,19 @@ function WalletBody({ view }: { view: VaultView }) {
         </p>
       </Group>
 
-      {view.tokens.length > 0 ? (
-        <Group label="Tokens">
-          <ul>
-            {view.tokens.map((t) => (
-              <Row key={t.tokenId} label={t.symbol} sub={<span className="font-mono">{t.tokenId}</span>}>
-                <span className="text-[15px] text-ink tabular-nums">{hbarBig(t.amount)}</span>
-              </Row>
-            ))}
-          </ul>
-        </Group>
-      ) : null}
+      <Group label="Holdings">
+        <ul>
+          <Row label="HBAR" logo="HBAR">
+            <Amount value={view.balanceHbar} unit="HBAR" />
+          </Row>
+          {valued.map((t) => (
+            <Row key={t.tokenId} label={t.symbol} logo={t.symbol} sub={advanced ? <span className="font-mono">{t.tokenId}</span> : undefined}>
+              <Amount value={t.amount} unit={t.symbol} />
+              <p className="text-[13px] leading-[18px] text-sub tabular-nums">{t.price === null ? "Price unknown" : `≈ ${hbarBig(round2(t.amount * t.price))} HBAR`}</p>
+            </Row>
+          ))}
+        </ul>
+      </Group>
 
       <Group label="Keys">
         <ul>
@@ -93,28 +113,89 @@ function WalletBody({ view }: { view: VaultView }) {
           >
             {view.agent ? <IdLink id={view.agent.accountId ?? view.agent.address} href={view.agent.url} /> : <span className="text-[15px] text-sub">None</span>}
           </Row>
-          <Row label="Allowed tokens">
-            <span className="text-[15px] text-ink">{view.allowlist.length ? view.allowlist.map((t) => t.symbol).join(", ") : "None yet"}</span>
-          </Row>
+          {advanced ? (
+            <Row label="Allowed tokens">
+              <span className="text-[15px] text-ink">{view.allowlist.length ? view.allowlist.map((t) => t.symbol).join(", ") : "None yet"}</span>
+            </Row>
+          ) : null}
         </ul>
-        <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2">
-          <RevokeTray agentSet={view.agent !== null} />
-          <RestoreAgentTray agentSet={view.agent !== null} />
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
           <Link href="/charter" className="more rounded text-[15px]">
             Limits and tokens <span aria-hidden="true">›</span>
           </Link>
+          <RevokeTray agentSet={view.agent !== null} />
+          <RestoreAgentTray agentSet={view.agent !== null} />
         </div>
       </Group>
     </div>
   );
 }
 
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** "a", "a and b", "a, b and c". */
+function listWords(items: string[]): string {
+  if (items.length < 2) return items[0] ?? "";
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+function Amount({ value, unit }: { value: number; unit: string }) {
+  return (
+    <p className="text-[15px] leading-5 text-ink tabular-nums">
+      {hbarBig(value)} <span className="text-sub">{unit}</span>
+    </p>
+  );
+}
+
+/**
+ * HBAR per token for the vault's tokens: the api's /status prices first, else the last pool price of the
+ * past week from /habits/prices. Unknown stays null; it is never guessed.
+ */
+function useTokenPrices(tokenIds: string[]): Record<string, number | null> {
+  const key = [...tokenIds].sort().join(",");
+  const [prices, setPrices] = useState<Record<string, number | null>>({});
+  useEffect(() => {
+    if (!key) return;
+    let alive = true;
+    const ids = key.split(",");
+    (async () => {
+      const found: Record<string, number | null> = {};
+      try {
+        const status = await api<Status>("/status");
+        for (const t of status.wallet?.tokens ?? []) if (t.priceHbar !== null && t.priceHbar > 0) found[t.tokenId] = t.priceHbar;
+      } catch {}
+      await Promise.all(
+        ids
+          .filter((id) => !(id in found))
+          .map(async (id) => {
+            const to = new Date();
+            const from = new Date(to.getTime() - 7 * 86_400_000 + 60_000);
+            const q = new URLSearchParams({ token: id, network: "testnet", from: from.toISOString(), to: to.toISOString() });
+            try {
+              const res = await fetch(`/habits/prices?${q}`, { cache: "no-store" });
+              const body = (await res.json()) as { points?: { price: number }[] };
+              const last = body.points?.[body.points.length - 1];
+              found[id] = res.ok && last ? last.price : null;
+            } catch {
+              found[id] = null;
+            }
+          }),
+      );
+      if (alive) setPrices(found);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [key]);
+  return prices;
+}
+
 /** The balance, large; a new value crossfades in with a small lift. */
 function BigHbar({ value }: { value: number }) {
-  const text = hbarBig(value);
+  const text = value.toLocaleString("en-US", { maximumFractionDigits: 2 });
   const reduce = useReducedMotion();
   return (
-    <p className="flex items-baseline gap-2.5 text-ink" aria-label={`${text} HBAR`}>
+    <p className="flex items-baseline gap-2.5 text-ink" aria-label={`${text} HBAR in all`}>
       <span className="relative inline-flex overflow-hidden text-[64px] leading-[72px] font-medium tracking-[-0.045em] tabular-nums md:text-[76px] md:leading-[84px]">
         <AnimatePresence mode="popLayout" initial={false}>
           <motion.span
@@ -137,19 +218,22 @@ function BigHbar({ value }: { value: number }) {
 
 function Group({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <section className="mt-14" aria-label={label}>
+    <section className="mt-9" aria-label={label}>
       <h2 className="mb-3 text-[13px] leading-4 text-sub">{label}</h2>
       {children}
     </section>
   );
 }
 
-function Row({ label, sub, children }: { label: string; sub?: ReactNode; children: ReactNode }) {
+function Row({ label, sub, logo, children }: { label: string; sub?: ReactNode; logo?: string; children: ReactNode }) {
   return (
-    <li className="flex min-h-[60px] items-center justify-between gap-6 border-b border-hair py-2.5 last:border-b-0">
-      <div className="min-w-0">
-        <p className="text-[15px] leading-5 tracking-[-0.01em] text-ink">{label}</p>
-        {sub ? <p className="text-[13px] leading-[18px] text-sub">{sub}</p> : null}
+    <li className="flex min-h-[56px] items-center justify-between gap-6 border-b border-hair py-2 last:border-b-0">
+      <div className="flex min-w-0 items-center gap-3">
+        {logo ? <TokenLogo symbol={logo} size={28} /> : null}
+        <div className="min-w-0">
+          <p className="text-[15px] leading-5 tracking-[-0.01em] text-ink">{label}</p>
+          {sub ? <p className="text-[13px] leading-[18px] text-sub">{sub}</p> : null}
+        </div>
       </div>
       <div className="min-w-0 flex-none text-right">{children}</div>
     </li>
@@ -308,8 +392,8 @@ function RevokeTray({ agentSet }: { agentSet: boolean }) {
   return (
     <>
       {agentSet || tray.open ? (
-        <TrayTrigger tray={tray} className="more rounded text-[15px]" surfaceClassName="bg-transparent" radius={6}>
-          Revoke agent <span aria-hidden="true">›</span>
+        <TrayTrigger tray={tray} className="btn btn-sm text-refuse" surfaceClassName="bg-chip group-hover:bg-chip-hi" radius={15}>
+          Revoke agent
         </TrayTrigger>
       ) : null}
       <SignTray
@@ -372,14 +456,14 @@ function WalletSkeleton() {
         <Skeleton className="h-10 w-[104px]" radius={20} />
         <Skeleton className="h-10 w-[112px]" radius={20} />
       </div>
-      <div className="mt-14">
+      <div className="mt-9">
         <SkeletonText size={13} lineHeight={16 / 13} width={44} />
         <div className="mt-3">
           <SkeletonText size={17} width="44%" />
         </div>
         <Skeleton className="mt-3 h-1.5 w-full" radius={3} />
       </div>
-      <div className="mt-14">
+      <div className="mt-9">
         <SkeletonRow />
         <SkeletonRow />
       </div>
