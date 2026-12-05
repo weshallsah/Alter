@@ -5,7 +5,10 @@ import { useEffect, useRef, useState } from "react";
 import { useToast } from "@/components/toast";
 import { TextMorph, Tray, TrayTrigger, useTray, type TrayStep } from "@/components/tray";
 import { summarize, TxError, TxReview, TxSending, TxSuccess, TxWaiting, useTxMachine, type TxPhase } from "@/components/tx";
+import { Illustration, type IllustrationName } from "@/components/illustration";
 import { api } from "@/lib/client";
+import { usdOf } from "@/lib/money";
+import { useUsdRate } from "@/lib/usd";
 import { hashscanTx, useWallet } from "@/lib/wallet";
 import type { Command } from "./chat-lib";
 
@@ -26,27 +29,47 @@ const DONE_WORDS: Record<string, string> = {
   arm_card: "The card is armed.",
 };
 
-/** A change Alter prepared: one row in the answer, a review tray with the exact values, then your wallet signs. */
+const ART: Record<string, IllustrationName> = {
+  deposit: "deposit",
+  withdraw: "withdraw",
+  set_limits: "charter",
+  allow_token: "charter",
+  disallow_token: "charter",
+  pause_agent: "revoke-key",
+  resume_agent: "revoke-key",
+  pause_card: "card-armed",
+  arm_card: "card-armed",
+};
+
+/** A change Alter prepared, as a tile: what it does, what it costs and how many signatures, then a review your wallet signs. */
 export function CommandBlock({ command, done, onDone }: { command: Command; done?: { txIds: string[] }; onDone: (txIds: string[]) => void }) {
+  const rate = useUsdRate();
   const n = command.calls.length;
-  const note = n ? (n === 1 ? "Your wallet signs one call" : `Your wallet signs ${n} calls`) : "No signature needed";
+  const sum = summarize(command.calls);
+  const hbar = sum.spend?.hbar ?? sum.get?.hbar ?? null;
+  const usd = hbar !== null ? usdOf(hbar, rate) : null;
+  const signs = n ? (n === 1 ? "your wallet signs once" : `your wallet signs ${n} times`) : "nothing to sign";
+  const line = [usd, usd ? signs : signs.charAt(0).toUpperCase() + signs.slice(1)].filter(Boolean).join(" · ");
   return (
-    <div className="flex items-center gap-4 border-y border-hair py-3">
-      <div className="min-w-0 flex-1">
-        <p className="text-[15px] leading-5 font-medium tracking-[-0.01em] text-ink">{command.summary}</p>
-        <p className="mt-0.5 text-[13px] leading-[18px] text-sub">
-          {done ? (
-            done.txIds.length ? (
-              <a href={hashscanTx(done.txIds.at(-1)!)} target="_blank" rel="noreferrer" className="more">
-                Signed · View <span aria-hidden="true">›</span>
-              </a>
+    <div className="tile flex flex-col gap-4 p-5 md:p-5">
+      <div className="flex min-w-0 flex-1 items-center gap-4">
+        <Illustration name={ART[command.kind] ?? "ask"} size={56} className="flex-none" />
+        <div className="min-w-0">
+          <p className="text-[17px] leading-6 font-medium tracking-[-0.01em] text-ink">{command.summary}</p>
+          <p className="mt-0.5 text-[14px] leading-5 text-sub tabular-nums">
+            {done ? (
+              done.txIds.length ? (
+                <a href={hashscanTx(done.txIds.at(-1)!)} target="_blank" rel="noreferrer" className="more">
+                  Signed · View <span aria-hidden="true">›</span>
+                </a>
+              ) : (
+                "Confirmed, nothing signed"
+              )
             ) : (
-              "Confirmed, nothing signed"
-            )
-          ) : (
-            note
-          )}
-        </p>
+              line
+            )}
+          </p>
+        </div>
       </div>
       <CommandTray command={command} done={done} onDone={onDone} />
     </div>
@@ -112,6 +135,7 @@ function CommandTray({ command, done, onDone }: { command: Command; done?: { txI
     review: {
       key: "review",
       title: command.summary,
+      illustration: command.kind === "deposit" ? "deposit" : command.kind === "withdraw" ? "withdraw" : command.kind === "set_limits" ? "charter" : undefined,
       content: calls.length ? (
         <TxReview
           calls={calls}
@@ -129,13 +153,19 @@ function CommandTray({ command, done, onDone }: { command: Command; done?: { txI
     error: {
       key: "error",
       title: command.summary,
-      content: <TxError reason={tx.error ?? "Something went wrong."} txId={tx.failedTx} note={partial ? `${signed.length} of ${calls.length} signed. Try again asks only for the rest.` : undefined} />,
+      content: (
+        <TxError
+          reason={tx.error ?? "Something went wrong."}
+          txId={tx.failedTx}
+          note={partial ? `${signed.length} of ${calls.length} signed. Try again asks only for the rest.` : undefined}
+        />
+      ),
       primary: { label: "Try again", onClick: () => void go() },
     },
     success: {
       key: "success",
       title: calls.length ? "Signed" : "Done",
-      content: <TxSuccess title={calls.length ? "Signed" : "Done"} text={DONE_WORDS[command.kind] ?? "Done."} hbar={sum.spend?.hbar ?? sum.get?.hbar ?? null} txIds={shownTx} />,
+      content: <TxSuccess text={DONE_WORDS[command.kind] ?? "Done."} hbar={sum.spend?.hbar ?? sum.get?.hbar ?? null} txIds={shownTx} />,
       primary: { label: "Done", onClick: tray.close },
     },
   };
@@ -145,20 +175,15 @@ function CommandTray({ command, done, onDone }: { command: Command; done?: { txI
     <>
       <TrayTrigger
         tray={tray}
-        surfaceClassName={done ? "bg-chip" : "bg-primary group-hover:bg-primary-hi"}
-        className={done ? "btn btn-sm flex-none text-sub" : "btn btn-sm flex-none text-on-primary"}
+        radius={999}
+        surfaceClassName={done ? "bg-tile-hi" : "bg-primary group-hover:bg-primary-hi"}
+        className={done ? "pill h-12 w-full px-6 text-sub" : "pill h-12 w-full px-6 text-on-primary"}
         disabled={Boolean(done)}
         aria-label={done ? `${command.summary}: done` : `Review: ${command.summary}`}
       >
         <TextMorph>{done ? (calls.length ? "Signed" : "Done") : "Review"}</TextMorph>
       </TrayTrigger>
-      <Tray
-        tray={tray}
-        steps={order.map((k) => steps[k])}
-        step={order.indexOf(tx.phase)}
-        onBack={tx.phase === "error" ? tx.review : undefined}
-        locked={tx.phase === "sending"}
-      />
+      <Tray tray={tray} steps={order.map((k) => steps[k])} step={order.indexOf(tx.phase)} onBack={tx.phase === "error" ? tx.review : undefined} locked={tx.phase === "sending"} />
     </>
   );
 }

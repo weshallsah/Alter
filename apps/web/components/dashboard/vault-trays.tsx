@@ -56,6 +56,7 @@ export function DepositTray({ view }: { view: VaultView }) {
         }}
         formError={error}
         reviewTitle="Review deposit"
+        illustration="deposit"
         plan={async () => [depositCall(view.vaultId, amount.current)]}
         commit={async () => {
           await afterSign();
@@ -76,6 +77,8 @@ export function WithdrawTray({ view }: { view: VaultView }) {
   const amount = useRef("");
   // State as well as the ref: the done text must re-render the tray with the amount.
   const [shown, setShown] = useState("");
+  // Taking out everything leaves the agent nothing to trade with: confirm it like a danger.
+  const [all, setAll] = useState(false);
   const empty = view.balanceHbar <= 0;
 
   return (
@@ -128,12 +131,19 @@ export function WithdrawTray({ view }: { view: VaultView }) {
             }
             amount.current = p.hbar;
             setShown(p.hbar);
+            setAll(p.value >= view.balanceHbar);
             return null;
           },
         }}
         formError={error}
-        reviewTitle="Review withdrawal"
-        reviewNote="The amount is in tinybar: 1 HBAR is 100,000,000."
+        danger={all}
+        illustration="withdraw"
+        reviewTitle={all ? "Withdraw everything" : "Review withdrawal"}
+        reviewNote={
+          all
+            ? "This empties your vault, so Alter can't trade until you deposit again. The amount is in tinybar: 1 HBAR is 100,000,000."
+            : "The amount is in tinybar: 1 HBAR is 100,000,000."
+        }
         plan={async () => [withdrawCall(view.vaultId, amount.current)]}
         commit={async () => {
           await afterSign();
@@ -160,6 +170,7 @@ export function RevokeTray({ agentSet }: { agentSet: boolean }) {
       <SignTray
         tray={tray}
         reviewTitle="Revoke the agent"
+        illustration="revoke-key"
         reviewNote="The agent can no longer trade from your vault. Funds and limits stay, and you can hand the key back later."
         plan={async () => (await api<AgentPlan>("/wallet/agent/revoke", "POST", { confirm: "revoke" })).calls}
         hold={{ label: "Hold to revoke", busyLabel: "Revoking", doneLabel: "Revoked", description: "Press and hold to take the agent's key away from your vault." }}
@@ -187,6 +198,7 @@ export function RestoreAgentTray({ agentSet }: { agentSet: boolean }) {
       <SignTray
         tray={tray}
         reviewTitle="Hand the key back"
+        illustration="revoke-key"
         plan={async (): Promise<Call[]> => {
           const status = await api<Status>("/status");
           if (!status.agent) throw new Error("This server has no agent account set up.");

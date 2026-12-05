@@ -30,23 +30,24 @@ export function VaultGate({
   const v = useVaultState();
   if (!v.checked) return <>{skeleton}</>;
   if (!v.signedIn) {
-    return <PlaceState art={art} artWidth={artWidth} title={signedOut.title} hint={signedOut.hint} action={<ConnectTray />} />;
+    return <PlaceState illustration="welcome" title={signedOut.title} hint={signedOut.hint} action={<ConnectTray />} />;
   }
   if (!v.hasVault) {
-    return <PlaceState
-        art={art}
-        artWidth={artWidth}
+    return (
+      <PlaceState
+        illustration="no-vault"
         title={noVault.title}
         hint={noVault.hint}
         action={
-          <Link href="/habits" className="more text-[15px]">
-            Find a habit <span aria-hidden="true">›</span>
+          <Link href="/habits" className="pill pill-primary">
+            Find a habit
           </Link>
         }
-      />;
+      />
+    );
   }
   if (!v.view) {
-    if (v.viewError) return <PlaceState art={art} artWidth={artWidth} title="Your vault could not be read just now." hint={v.viewError} />;
+    if (v.viewError) return <PlaceState illustration="error" title="Your vault could not be read just now." hint={v.viewError} />;
     return <>{skeleton}</>;
   }
   return <>{children(v.view)}</>;

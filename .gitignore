@@ -14,3 +14,7 @@ next-env.d.ts
 .DS_Store
 pgdata/
 .vercel
+
+# Playwright
+test-results/
+playwright-report/

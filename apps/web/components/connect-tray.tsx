@@ -1,6 +1,5 @@
 "use client";
 
-import { Check, Wallet as WalletIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { AccountMenu, SettingsMenu } from "@/components/account-menu";
 import { Skeleton, SkeletonText } from "@/components/skeleton";
@@ -150,6 +149,7 @@ function ConnectFlow({ tray }: { tray: TrayHandle }) {
     {
       key: "choose",
       title: "Connect wallet",
+      illustration: "welcome",
       content: (
         <div>
           <p className="text-[15px] leading-[1.4] tracking-[-0.01em] text-sub">
@@ -168,7 +168,7 @@ function ConnectFlow({ tray }: { tray: TrayHandle }) {
                   data-choice={c.id}
                   onClick={() => setChoice(c.id)}
                   className={cx(
-                    "group flex h-[60px] items-center justify-between gap-3 border-b border-hair text-left last:border-b-0",
+                    "group flex h-[60px] items-center justify-between gap-3 text-left",
                   )}
                 >
                   <span className="flex flex-col">
@@ -199,11 +199,9 @@ function ConnectFlow({ tray }: { tray: TrayHandle }) {
     {
       key: "connecting",
       title: choice === "hashpack" ? "Approve in HashPack" : "Approve in your wallet",
+      illustration: "wallet-wait",
       content: (
-        <div className="flex items-center gap-5 pb-1">
-          <span aria-hidden="true" className="flex size-16 flex-none items-center justify-center rounded-full bg-tile text-ink">
-            <WalletIcon size={28} />
-          </span>
+        <div className="pb-1 text-center">
           <div>
             <p className="text-[15px] leading-[1.4] tracking-[-0.01em] text-ink">Open {walletName} and approve the connection.</p>
             <p className="mt-1.5 text-[13px] leading-[1.4] text-sub">Alter sees your account ID. Nothing is signed yet.</p>
@@ -215,6 +213,7 @@ function ConnectFlow({ tray }: { tray: TrayHandle }) {
     {
       key: "sign-in",
       title: "Sign in",
+      illustration: "wallet-wait",
       content: (
         <div>
           <p className="text-[15px] leading-[1.4] tracking-[-0.01em] text-sub">
@@ -233,11 +232,9 @@ function ConnectFlow({ tray }: { tray: TrayHandle }) {
     {
       key: "done",
       title: "Signed in",
+      illustration: "success",
       content: (
-        <div className="flex items-center gap-5 pb-1">
-          <span aria-hidden="true" className="flex size-16 flex-none items-center justify-center rounded-full bg-lime text-on-pastel">
-            <Check size={28} weight="bold" />
-          </span>
+        <div className="pb-1 text-center">
           <div className="min-w-0">
             <p className="font-mono text-[15px] leading-[1.4] text-ink">{account}</p>
             <p className="mt-1.5 text-[13px] leading-[1.4] text-sub">Alter can now ask your wallet to sign. Your keys stay in your wallet.</p>

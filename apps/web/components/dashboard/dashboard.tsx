@@ -1,31 +1,33 @@
 "use client";
 
-import { ArrowRight, Coin, Plus, ShieldCheck } from "@phosphor-icons/react";
+import { ArrowRight, ShieldCheck } from "@phosphor-icons/react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { useLive, useNow } from "@/components/activity/use-live";
-import { shownVerdict, type ActivityResponse } from "@/components/activity/types";
+import type { ActivityResponse } from "@/components/activity/types";
+import { AccountChip } from "@/components/account-chip";
 import { Avatar } from "@/components/avatar";
 import { ConnectTray } from "@/components/connect-tray";
-import { useCardToggle } from "@/components/habits/your-cards";
-import { Switch } from "@/components/switch";
+import { Illustration } from "@/components/illustration";
+import { RollingNumber } from "@/components/rolling-number";
 import { Loading, Skeleton } from "@/components/ui/skeleton";
 import { useAdvanced } from "@/lib/advanced";
 import { timeAgo, usePoll } from "@/lib/client";
 import { cx } from "@/lib/cx";
 import { useTokenPrices, type TokenPrice } from "@/lib/prices";
 import type { CardRow, DecisionRow, VaultView } from "@/lib/types";
-import { formatUsd, usdOf } from "@/lib/money";
+import { usdOf } from "@/lib/money";
 import { useUsdRate } from "@/lib/usd";
 import { hbarBig, hbarText } from "@/lib/vault-calls";
 import { useVaultState } from "@/lib/vault-state";
 import { useWallet } from "@/lib/wallet";
 import { AreaChart, MiniBars, StackedBars, Stripes } from "./charts";
 import { Chip, Money, Tile, TileHead } from "./tile";
+import { DecisionTradeRow, RowSkeleton, TokenMark } from "./rows";
 import { DepositTray, RestoreAgentTray, RevokeTray, WithdrawTray } from "./vault-trays";
+import { CardsTile } from "./your-cards";
 
 const SAMPLE_ACCOUNT = "0.0.11722872";
-const LOGOS: Record<string, string> = { SAUCE: "/tokens/sauce.png", WBTC: "/tokens/wbtc.png", HBAR: "/tokens/hbar.png" };
 const HOUR = 3_600_000;
 
 export function Dashboard() {
@@ -37,8 +39,9 @@ export function Dashboard() {
     if (v.viewError) {
       return (
         <Grid>
-          <Tile className="lg:col-span-3" label="Vault">
-            <TileHead title="Your vault could not be read just now." serif />
+          <Tile className="flex flex-col items-center py-12 text-center lg:col-span-3" label="Vault">
+            <Illustration name="error" size={160} className="mb-6" />
+            <h2 className="serif-title text-ink">Your vault could not be read just now.</h2>
             <p className="mt-3 text-[15px] text-sub">{v.viewError}</p>
           </Tile>
         </Grid>
@@ -106,26 +109,6 @@ function Body({ view, pending }: { view: VaultView; pending: number }) {
 
 const priceOf = (p: TokenPrice | undefined): number | null | undefined => (p === undefined ? undefined : p.priceHbar);
 
-function TokenMark({ symbol, size = 40, agent }: { symbol: string; size?: number; agent?: boolean }) {
-  const src = LOGOS[symbol.toUpperCase()];
-  return (
-    <span className="relative flex-none" style={{ width: size, height: size }}>
-      {src ? (
-        <img src={src} alt="" width={size} height={size} className="size-full rounded-full object-cover" />
-      ) : (
-        <span className="flex size-full items-center justify-center rounded-full bg-[#0a0a0a] text-white">
-          <Coin size={Math.round(size * 0.5)} />
-        </span>
-      )}
-      {agent ? (
-        <span className="absolute -right-1 -bottom-1 rounded-full ring-2 ring-tile">
-          <Avatar agent size={16} />
-        </span>
-      ) : null}
-    </span>
-  );
-}
-
 /* ---------- Vault value ---------- */
 
 function ValueTile({
@@ -149,19 +132,14 @@ function ValueTile({
   const loading = held.some((h) => h.price === undefined);
   const unpriced = held.filter((h) => h.price === null);
   const series = valueSeries(view, held, activity);
-  const first = series?.values[0];
-  const last = series?.values[series.values.length - 1];
-  const change = series && first && last !== undefined && first > 0 ? ((last - first) / first) * 100 : null;
   const scale = rate ?? 1;
+  // Spec C4: no profit or loss anywhere, so the chip counts what the vault holds instead.
+  const tokens = 1 + held.length;
 
   return (
     <Tile index={index} label="Vault value" className={className}>
       <TileHead title="Vault value">
-        {change !== null && Math.abs(change) >= 0.01 ? (
-          <Chip label={`${change > 0 ? "Up" : "Down"} ${Math.abs(change).toFixed(1)}% in 24 hours at today's holdings`}>
-            {change > 0 ? "+" : "−"} {Math.abs(change).toFixed(1)}%
-          </Chip>
-        ) : null}
+        <Chip>{tokens === 1 ? "1 token" : `${tokens} tokens`}</Chip>
       </TileHead>
       <Money
         className="mt-5"
@@ -257,9 +235,7 @@ function TodayTile({ index, view, rate, activity, className }: { index: number; 
         <Chip>{Math.round(used * 100)}% of cap</Chip>
       </TileHead>
       <Money className="mt-5" usd={usdOf(view.spentToday, rate)} hbar={`${hbarText(view.spentToday)} of ${hbarText(view.dailyCap)} HBAR spent`} />
-      <div className="mt-6">
-        {bars ? <MiniBars values={bars.values} labels={bars.labels} /> : <MiniBars values={Array(12).fill(0)} labels={["12 hours ago", "Now"]} />}
-      </div>
+      <div className="mt-6">{bars ? <MiniBars values={bars.values} labels={bars.labels} /> : <MiniBars values={Array(12).fill(0)} labels={["12 hours ago", "Now"]} />}</div>
     </Tile>
   );
 }
@@ -310,11 +286,12 @@ function WaitsTile({ index, pending, view, lastTickAt, className }: { index: num
   return (
     <Tile index={index} label={pending ? "Waits for you" : "Alter is watching"} className={cx("overflow-hidden !bg-pink-tile text-on-pastel", className)}>
       <Circles />
+      <Illustration name={pending ? "ask" : "watching"} size={96} className="absolute top-4 right-4 md:top-5 md:right-5" />
       <div className="relative">
         {pending ? (
           <>
-            <h2 className="serif-title">Waits for you</h2>
-            <p className="mt-2 max-w-[300px] text-[15px] leading-[1.4]">
+            <h2 className="serif-title pr-24">Waits for you</h2>
+            <p className="mt-2 max-w-[300px] pr-24 text-[15px] leading-[1.4] sm:pr-0 lg:pr-20 xl:pr-0">
               {pending === 1 ? "One trade is" : `${pending} trades are`} over your per-trade limit. Alter asked first; it needs your signature.
             </p>
             <Link href="/approvals" className="pill pill-ink mt-6 w-full">
@@ -323,11 +300,8 @@ function WaitsTile({ index, pending, view, lastTickAt, className }: { index: num
           </>
         ) : (
           <>
-            <div className="flex items-center gap-3">
-              <Avatar agent size={44} />
-              <h2 className="serif-title">{view.paused ? "Alter is paused" : view.agent ? "Alter is watching" : "Alter has no key"}</h2>
-            </div>
-            <p className="mt-3 max-w-[300px] text-[15px] leading-[1.4]">
+            <h2 className="serif-title pr-24">{view.paused ? "Alter is paused" : view.agent ? "Alter is watching" : "Alter has no key"}</h2>
+            <p className="mt-2 max-w-[300px] pr-24 text-[15px] leading-[1.4] sm:pr-0 lg:pr-20 xl:pr-0">
               {view.paused
                 ? "Nothing trades from your vault until you resume."
                 : view.agent
@@ -380,7 +354,9 @@ function VaultCardTile({
         </div>
         <div className="flex items-end justify-between">
           <div>
-            <p className="money text-[40px] leading-[44px]">{(known && usdOf(totalHbar, rate)) || "$–"}</p>
+            <p className="money text-[40px] leading-[44px]">
+              <RollingNumber value={(known && usdOf(totalHbar, rate)) || "$–"} />
+            </p>
             <p className="text-[13px] leading-[18px] tabular-nums opacity-70">
               {known ? `${hbarBig(totalHbar)} HBAR${unpriced.length ? `, without ${unpriced.join(", ")}` : ""}` : `${unpriced.join(", ")} price unavailable`}
             </p>
@@ -416,15 +392,19 @@ function VaultCard({ children, className }: { children: ReactNode; className?: s
 
 /* ---------- Recent trades ---------- */
 
-function tradeTitle(d: DecisionRow): string {
-  const sym = d.intent.tokenOutSymbol ?? d.intent.tokenOut;
-  if (d.event === "approved") return `Bought ${sym}`;
-  if (d.event === "rejected") return "You declined";
-  const v = shownVerdict(d).verdict;
-  return v === "allow" ? `Bought ${sym}` : v === "ask" ? "Asked you" : v === "pending" ? "Confirming" : "Refused";
-}
-
-function TradesTile({ index, decisions, error, rate, className }: { index: number; decisions: DecisionRow[] | null; error: string | null; rate: number | null; className?: string }) {
+function TradesTile({
+  index,
+  decisions,
+  error,
+  rate,
+  className,
+}: {
+  index: number;
+  decisions: DecisionRow[] | null;
+  error: string | null;
+  rate: number | null;
+  className?: string;
+}) {
   const rows = decisions?.slice(0, 6) ?? null;
   return (
     <Tile index={index} label="Recent trades" className={className}>
@@ -447,55 +427,14 @@ function TradesTile({ index, decisions, error, rate, className }: { index: numbe
         <p className="mt-6 text-[15px] leading-[1.4] text-sub">No trades yet. When a card fires, what Alter did shows up here.</p>
       ) : (
         <ul className="mt-6 flex flex-col gap-5">
-          {rows.map((d) => {
-            const done = d.event === "approved" || (d.event === "evaluated" && shownVerdict(d).verdict === "allow");
-            const href = d.txUrl ?? d.hcsMessageUrl ?? d.hcsUrl;
-            const inner = (
-              <>
-                <TokenMark symbol={d.intent.tokenOutSymbol ?? ""} agent />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[16px] leading-5 font-medium text-ink">{tradeTitle(d)}</p>
-                  <p className="text-[13px] leading-[18px] text-sub">{when(d.createdAt)}</p>
-                </div>
-                <div className="text-right">
-                  <p className={cx("text-[16px] leading-5 font-medium tabular-nums", done ? "text-ink" : "text-sub")}>
-                    {rate === null ? "$–" : `${done ? "-" : ""}${formatUsd(d.intent.amountIn * rate)}`}
-                  </p>
-                  <p className="text-[13px] leading-[18px] text-sub tabular-nums">{hbarText(d.intent.amountIn)} HBAR</p>
-                </div>
-              </>
-            );
-            return (
-              <li key={d.id}>
-                {href ? (
-                  <a href={href} target="_blank" rel="noreferrer" className="-m-1 flex items-center gap-3 rounded-[16px] p-1 transition-colors hover:bg-tile-hi">
-                    {inner}
-                  </a>
-                ) : (
-                  <div className="flex items-center gap-3">{inner}</div>
-                )}
-              </li>
-            );
-          })}
+          {rows.map((d) => (
+            <li key={d.id}>
+              <DecisionTradeRow d={d} rate={rate} />
+            </li>
+          ))}
         </ul>
       )}
     </Tile>
-  );
-}
-
-const when = (iso: string) =>
-  new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).replace(",", " ·");
-
-function RowSkeleton() {
-  return (
-    <div className="flex items-center gap-3">
-      <Skeleton width={40} height={40} radius="50%" />
-      <div className="flex flex-1 flex-col gap-1.5">
-        <Skeleton width="50%" height={12} radius={4} />
-        <Skeleton width="30%" height={10} radius={4} />
-      </div>
-      <Skeleton width={56} height={12} radius={4} />
-    </div>
   );
 }
 
@@ -555,51 +494,6 @@ function hourlyDecisions(activity: ActivityResponse) {
 
 /* ---------- Your cards ---------- */
 
-function CardsTile({ index, cards, error, refresh, className }: { index: number; cards: CardRow[] | null; error: string | null; refresh: () => void; className?: string }) {
-  const toggle = useCardToggle(refresh);
-  const shown = cards?.filter((c) => c.status === "armed" || c.status === "paused") ?? null;
-  return (
-    <Tile index={index} label="Your cards" className={className}>
-      <TileHead title="Your cards">
-        <Link href="/habits" aria-label="Add a card from a habit" className="flex size-12 items-center justify-center rounded-full bg-primary text-on-primary transition-colors hover:bg-primary-hi">
-          <Plus size={20} weight="bold" />
-        </Link>
-      </TileHead>
-      {shown === null ? (
-        error ? (
-          <p className="mt-4 text-[15px] text-sub">{error}</p>
-        ) : (
-          <Loading label="Loading cards" className="mt-4 flex flex-col gap-4">
-            <RowSkeleton />
-            <RowSkeleton />
-          </Loading>
-        )
-      ) : shown.length === 0 ? (
-        <p className="mt-4 text-[15px] leading-[1.4] text-sub">No cards armed. Find a habit and arm it to start.</p>
-      ) : (
-        <ul className="mt-4 flex flex-col gap-4">
-          {shown.map((c) => {
-            const on = toggle.isOn(c);
-            return (
-              <li key={c.id} className="flex items-center gap-3">
-                <TokenMark symbol={c.tokenSymbol} />
-                <div className="min-w-0 flex-1">
-                  <p className="line-clamp-2 text-[15px] leading-5 text-ink">{c.sentence}</p>
-                  <p className="text-[13px] leading-[18px] text-sub">{on ? "On" : "Paused"}</p>
-                </div>
-                <Switch checked={on} onChange={(next) => void toggle.set(c, next)} disabled={toggle.isBusy(c)} label={`${c.sentence} ${on ? "is on" : "is paused"}`} />
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      <p aria-live="polite" className="min-h-[18px] pt-2 text-[13px] leading-[18px] text-refuse">
-        {toggle.error ?? ""}
-      </p>
-    </Tile>
-  );
-}
-
 /* ---------- Keys ---------- */
 
 function KeysTile({ index, view, className }: { index: number; view: VaultView; className?: string }) {
@@ -610,13 +504,12 @@ function KeysTile({ index, view, className }: { index: number; view: VaultView; 
     <Tile index={index} label="Keys" className={className}>
       <TileHead title="Keys" />
       <ul className="mt-4 flex flex-col gap-4">
-        <KeyRow avatar={<Avatar accountId={view.owner.accountId ?? view.owner.address} size={40} />} title="You" sub="Owner · can withdraw and change limits" id={ownerId} href={view.owner.url} />
+        <KeyRow id={ownerId} kind="account" href={view.owner.url} role="Owner · can withdraw and change limits" />
         <KeyRow
-          avatar={<Avatar agent size={40} />}
-          title="Alter"
-          sub={view.agent ? (view.agent.isWorkerAgent ? "Agent · trades inside your limits" : "Agent · not Alter's") : "Agent · key revoked"}
           id={agentId}
+          kind="agent"
           href={view.agent?.url ?? null}
+          role={view.agent ? (view.agent.isWorkerAgent ? "Agent · trades inside your limits" : "Agent · not Alter's") : "Agent · key revoked"}
         />
       </ul>
       {advanced ? (
@@ -630,42 +523,34 @@ function KeysTile({ index, view, className }: { index: number; view: VaultView; 
   );
 }
 
-function KeyRow({ avatar, title, sub, id, href }: { avatar: ReactNode; title: string; sub: string; id: string | null; href: string | null }) {
+/** A key holder as an account chip, with what the key may do. */
+function KeyRow({ id, kind, href, role }: { id: string | null; kind: "account" | "agent"; href: string | null; role: string }) {
   return (
-    <li className="flex items-center gap-3">
-      {avatar}
-      <div className="min-w-0 flex-1">
-        <p className="text-[16px] leading-5 font-medium text-ink">{title}</p>
-        <p className="truncate text-[13px] leading-[18px] text-sub">{sub}</p>
-      </div>
+    <li className="flex flex-col gap-1">
       {id ? (
-        href ? (
-          <a href={href} target="_blank" rel="noreferrer" className="flex-none text-[13px] text-ink tabular-nums hover:underline">
-            {shortId(id)}
-          </a>
-        ) : (
-          <span className="flex-none text-[13px] text-ink tabular-nums">{shortId(id)}</span>
-        )
+        <AccountChip id={id} kind={kind} size="md" href={href ?? undefined} />
       ) : (
-        <span className="flex-none text-[13px] text-sub">None</span>
+        <span className="inline-flex items-center gap-2">
+          <Avatar agent size={32} className="opacity-50" />
+          <span className="text-[16px] leading-5 font-medium text-sub">Alter agent</span>
+        </span>
       )}
+      <p className="pl-10 text-[13px] leading-[18px] text-sub">{role}</p>
     </li>
   );
 }
-
-const shortId = (id: string) => (id.startsWith("0x") ? `${id.slice(0, 6)}…${id.slice(-4)}` : id);
 
 /* ---------- Signed out and no vault ---------- */
 
 function SignedOut() {
   return (
     <Grid>
-      <Tile className="lg:col-span-2" label="What Alter does">
-        <div className="flex max-w-[560px] flex-col">
+      <Tile className="flex flex-col-reverse gap-6 sm:flex-row sm:items-start lg:col-span-2" label="What Alter does">
+        <div className="flex max-w-[560px] flex-1 flex-col">
           <h2 className="money text-[40px] leading-[46px] text-ink md:text-[56px] md:leading-[62px]">Your habit, run for you.</h2>
           <p className="mt-5 text-[17px] leading-[1.45] text-sub">
-            Alter reads your SaucerSwap trades, finds a habit, proves it on your own history, and runs it from a vault only you own. Its agent trades inside limits you sign, and every
-            decision is written to Hedera.
+            Alter reads your SaucerSwap trades, finds a habit, proves it on your own history, and runs it from a vault only you own. Its agent trades inside limits you sign, and
+            every decision is written to Hedera.
           </p>
           <div className="mt-8 flex flex-col gap-3 sm:flex-row">
             <div className="sm:w-[220px]">
@@ -676,6 +561,7 @@ function SignedOut() {
             </Link>
           </div>
         </div>
+        <Illustration name="welcome" size={160} className="sm:ml-auto" />
       </Tile>
       <Tile index={1} className="hidden !bg-transparent !p-0 lg:block" label="">
         <VaultCard className="mt-6">
@@ -695,10 +581,7 @@ function NoVault() {
   return (
     <Grid>
       <Tile className="lg:col-span-2" label="Start">
-        <div className="flex items-center gap-3">
-          <Avatar accountId={wallet.me?.accountId} size={44} />
-          <p className="text-[15px] text-sub tabular-nums">{wallet.me?.accountId}</p>
-        </div>
+        {wallet.me ? <AccountChip id={wallet.me.accountId} size="md" /> : null}
         <h2 className="money mt-6 text-[40px] leading-[46px] text-ink md:text-[48px] md:leading-[54px]">Find a habit to start.</h2>
         <p className="mt-4 max-w-[520px] text-[17px] leading-[1.45] text-sub">
           Alter reads your SaucerSwap history and shows the habits it finds. Your vault is made when you arm the first one, and it is yours: Alter only holds a key you can revoke.
@@ -714,7 +597,10 @@ function NoVault() {
             <p className="text-[15px] leading-5 font-medium">Your vault</p>
             <img src="/tokens/hedera.svg" alt="" width={28} height={28} className="size-7" />
           </div>
-          <p className="money text-[32px] leading-[38px]">No vault yet</p>
+          <div className="flex items-end justify-between">
+            <p className="money text-[32px] leading-[38px]">No vault yet</p>
+            <Illustration name="no-vault" size={96} className="-mr-2 -mb-2" />
+          </div>
         </VaultCard>
         <Link href="/habits" className="pill pill-primary mt-5 w-full">
           Find a habit

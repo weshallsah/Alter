@@ -1,5 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { citedRefs, createSseParser, describeCall, loadHistory, parseRich, starterPrompts, toWire, type ChatEvent, type ChatMessage } from "./chat-lib";
+import {
+  citedRefs,
+  createSseParser,
+  describeCall,
+  loadHistory,
+  parseRich,
+  refPhrase,
+  sourceLine,
+  starterPrompts,
+  toWire,
+  type ChatEvent,
+  type ChatMessage,
+  type Source,
+} from "./chat-lib";
 
 describe("createSseParser", () => {
   it("joins frames split across chunks and skips bad ones", () => {
@@ -19,7 +32,16 @@ describe("createSseParser", () => {
 describe("parseRich", () => {
   it("reads paragraphs, lists, bold and citations", () => {
     expect(parseRich("It refused **two** buys [[decision:4]].\n\n- one\n- two")).toEqual([
-      { t: "p", inline: [{ t: "text", v: "It refused " }, { t: "bold", v: "two" }, { t: "text", v: " buys " }, { t: "ref", ref: "decision:4" }, { t: "text", v: "." }] },
+      {
+        t: "p",
+        inline: [
+          { t: "text", v: "It refused " },
+          { t: "bold", v: "two" },
+          { t: "text", v: " buys " },
+          { t: "ref", ref: "decision:4" },
+          { t: "text", v: "." },
+        ],
+      },
       { t: "ul", items: [[{ t: "text", v: "one" }], [{ t: "text", v: "two" }]] },
     ]);
   });
@@ -73,7 +95,12 @@ describe("describeCall", () => {
 
 describe("starterPrompts", () => {
   it("draws on an armed card, then any card, then teaching one", () => {
-    expect(starterPrompts([{ status: "paused", tokenSymbol: "HBARX" }, { status: "armed", tokenSymbol: "SAUCE" }])[0]).toBe("Why didn't the SAUCE card buy the last dip?");
+    expect(
+      starterPrompts([
+        { status: "paused", tokenSymbol: "HBARX" },
+        { status: "armed", tokenSymbol: "SAUCE" },
+      ])[0],
+    ).toBe("Why didn't the SAUCE card buy the last dip?");
     expect(starterPrompts([{ status: "paused", tokenSymbol: "HBARX" }])[1]).toBe("Arm the HBARX card");
     expect(starterPrompts([])[0]).toMatch(/^Buy SAUCE when it drops 8% in a day/);
   });
@@ -84,5 +111,22 @@ describe("loadHistory", () => {
     expect(loadHistory("nope")).toEqual([]);
     const [m] = loadHistory(JSON.stringify([msg({ status: "streaming", step: "Reading" })]));
     expect(m).toMatchObject({ status: "stopped", step: undefined });
+  });
+});
+
+describe("citations in the sentence", () => {
+  const decision: Source = { ref: "decision:41", kind: "decision", id: "41", url: null, label: "Refused · 4 Dec 14:02" };
+  const charter: Source = { ref: "charter:v3", kind: "charter", id: "3", url: "/charter", label: "Charter v3" };
+
+  it("reads a decision as its time and the Charter as yours", () => {
+    expect(refPhrase(decision)).toEqual({ lead: "on ", link: "4 Dec at 14:02" });
+    expect(refPhrase(decision, false)).toEqual({ lead: "", link: "4 Dec at 14:02" });
+    expect(refPhrase(charter)).toEqual({ lead: "in ", link: "your Charter" });
+  });
+
+  it("names what the answer came from, once each, and nothing a tool did not give", () => {
+    const sources = { "decision:41": decision, "charter:v3": charter };
+    expect(sourceLine("refused [[decision:41]] over [[charter:v3]] and [[decision:41]] [[card:x]]", sources)).toBe("From decision #41 · Charter v3");
+    expect(sourceLine("no refs", sources)).toBeNull();
   });
 });

@@ -2,6 +2,7 @@
 
 import { motion } from "motion/react";
 import type { ReactNode } from "react";
+import { RollingNumber } from "@/components/rolling-number";
 import { cx } from "@/lib/cx";
 import { spring } from "@/lib/motion";
 
@@ -11,14 +12,17 @@ export function Tile({
   className,
   label,
   children,
+  ...rest
 }: {
   index?: number;
   className?: string;
   label?: string;
   children: ReactNode;
+  "data-testid"?: string;
 }) {
   return (
     <motion.section
+      {...rest}
       aria-label={label}
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0, transition: { ...spring, delay: index * 0.04 } }}
@@ -52,7 +56,7 @@ export function Money({ usd, hbar, size = 44, className }: { usd: string | null;
   return (
     <div className={className}>
       <p className="money text-ink" style={{ fontSize: size, lineHeight: `${Math.round(size * 1.12)}px` }}>
-        {usd ?? <span className="text-sub">$–</span>}
+        {usd ? <RollingNumber value={usd} /> : <span className="text-sub">$–</span>}
       </p>
       <p className="mt-1 text-[15px] leading-5 text-sub tabular-nums">{hbar}</p>
     </div>
