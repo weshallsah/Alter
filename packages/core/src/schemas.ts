@@ -39,7 +39,7 @@ export type CharterInput = z.infer<typeof CharterInputSchema>;
 // ---------- Card ----------
 
 /** "rejected": the owner turned the habit down; it is kept so it is not offered again. */
-export const CardStatusSchema = z.enum(["draft", "armed", "paused", "rejected"]);
+export const CardStatusSchema = z.enum(["draft", "armed", "paused", "rejected", "pending_allow"]);
 export type CardStatus = z.infer<typeof CardStatusSchema>;
 
 export const CardConditionsSchema = z.object({
@@ -139,6 +139,8 @@ export type Decision = z.infer<typeof DecisionSchema>;
 /** The owner's answer to a decision whose verdict was "ask". */
 export const ApprovalInputSchema = z.object({
   approved: z.boolean(),
+  /** ScheduleSign transaction the browser already executed, for approvals. */
+  txId: z.string().min(1).max(100).optional(),
   note: z.string().max(500).optional(),
 });
 export type ApprovalInput = z.infer<typeof ApprovalInputSchema>;

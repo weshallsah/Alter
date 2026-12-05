@@ -11,7 +11,7 @@ const { approvals, cards, intents } = schema;
 const ParamsSchema = z.object({ id: z.uuid() });
 const QuerySchema = z.object({ status: z.enum(["pending", "approved", "rejected", "all"]).default("pending") });
 /** `txId`: the ScheduleSign transaction the browser already sent. */
-const AnswerSchema = ApprovalInputSchema.extend({ txId: z.string().min(1).max(100).optional() });
+
 /** The worker fills in the real result from the mirror node once the scheduled swap has run (apps/worker agent.ts). */
 const SIGNED_NOT_YET_EXECUTED = "SIGNED_NOT_YET_EXECUTED";
 
@@ -53,7 +53,7 @@ export const approvalRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => 
   app.post("/approvals/:id", async (req) => {
     const accountId = requireAccount(deps, req);
     const { id } = ParamsSchema.parse(req.params);
-    const { approved, note, txId } = AnswerSchema.parse(req.body);
+    const { approved, note, txId } = ApprovalInputSchema.parse(req.body);
     const db = requireDb(deps);
 
     const mine = and(eq(approvals.id, id), eq(approvals.ownerAccountId, accountId));
