@@ -1,4 +1,4 @@
-# alter
+![alter](brand/banner.png)
 
 alter reads how you already trade on saucerswap, finds the habit you keep repeating, and runs it for you. it trades from a vault you own, inside limits you set, and checks with you first when a trade is bigger than you allowed. built for ethglobal agentic markets, hedera track.
 
@@ -137,4 +137,4 @@ the numbers are small, dips around half a percent and trades of 1 to 2 HBAR, bec
 
 an approved ask can still fail. the scheduled trade fixes its minimum output at the price the agent saw, so if the price bounced back before you approved, the swap reverts and nothing trades.
 
-more in `DEMO.md` (the demo click by click) and `AI_USAGE.md` (which parts were written with ai).
+more in `DEMO.md` (the demo click by click) and `AI_USAGE.md` (which parts were written with ai). the logo, wordmark and app icon (svg, and png from 128 to 1024) are in `brand/`.
