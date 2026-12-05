@@ -16,17 +16,38 @@ export type Vault = z.infer<typeof VaultSchema>;
 export const CallFnSchema = z.enum(["setLimits", "setTokenAllowed", "setPaused", "deposit", "withdraw", "setAgent"]);
 export type CallFn = z.infer<typeof CallFnSchema>;
 
+/**
+ * Highest gas limit the owner signs for each call. Hedera bills at least 80% of the limit, so a
+ * padded limit spends the owner's HBAR. From the measured costs in docs/app/contract.md.
+ */
+export const CALL_GAS_CAPS: Readonly<Record<CallFn, number>> = {
+  setTokenAllowed: 1_000_000,
+  setLimits: 300_000,
+  deposit: 150_000,
+  withdraw: 150_000,
+  setPaused: 150_000,
+  setAgent: 150_000,
+};
+
+/** Highest gas limit of an agent swap the owner co-signs through a scheduled transaction. */
+export const OWNER_SWAP_MAX_GAS = 500_000;
+
 /** One owner-signed contract call the api asks the browser wallet to sign. */
-export const CallSchema = z.object({
-  contractId: z.string(),
-  fn: CallFnSchema,
-  args: z.array(z.union([z.string(), z.boolean()])),
-  gas: z.number().int().positive(),
-  /** HBAR sent with a payable call, as a decimal string. */
-  payableHbar: z.string().optional(),
-  /** Plain words shown in the review tray before signing. */
-  label: z.string(),
-});
+export const CallSchema = z
+  .object({
+    contractId: z.string(),
+    fn: CallFnSchema,
+    args: z.array(z.union([z.string(), z.boolean()])),
+    gas: z.number().int().positive(),
+    /** HBAR sent with a payable call, as a decimal string. */
+    payableHbar: z.string().optional(),
+    /** Plain words shown in the review tray before signing. */
+    label: z.string(),
+  })
+  .refine((c) => c.gas <= CALL_GAS_CAPS[c.fn], {
+    path: ["gas"],
+    message: "The gas limit is higher than this call ever needs.",
+  });
 export type Call = z.infer<typeof CallSchema>;
 
 export const AuthNonceInputSchema = z.object({ accountId: AccountIdSchema });

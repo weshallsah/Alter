@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AccountIdSchema, CallSchema, MeSchema, VaultInputSchema, isSignInMessageFor, signInMessage } from "./app.js";
+import { AccountIdSchema, CALL_GAS_CAPS, CallSchema, OWNER_SWAP_MAX_GAS, MeSchema, VaultInputSchema, isSignInMessageFor, signInMessage } from "./app.js";
 
 describe("app schemas", () => {
   it("lowercases EVM addresses", () => {
@@ -13,6 +13,16 @@ describe("app schemas", () => {
   it("accepts a payable call and rejects unknown functions", () => {
     expect(CallSchema.safeParse({ contractId: "0.0.1", fn: "deposit", args: [], gas: 100000, payableHbar: "5", label: "Fund your vault" }).success).toBe(true);
     expect(CallSchema.safeParse({ contractId: "0.0.1", fn: "selfdestruct", args: [], gas: 1, label: "x" }).success).toBe(false);
+  });
+  it("caps the gas of each owner call at its measured cost", () => {
+    const call = (fn: string, gas: number) => CallSchema.safeParse({ contractId: "0.0.1", fn, args: [], gas, label: "x" }).success;
+    expect(CALL_GAS_CAPS).toEqual({ setTokenAllowed: 1_000_000, setLimits: 300_000, deposit: 150_000, withdraw: 150_000, setPaused: 150_000, setAgent: 150_000 });
+    for (const [fn, cap] of Object.entries(CALL_GAS_CAPS)) {
+      expect(call(fn, cap)).toBe(true);
+      expect(call(fn, cap + 1)).toBe(false);
+    }
+    expect(call("deposit", 15_000_000)).toBe(false);
+    expect(OWNER_SWAP_MAX_GAS).toBe(500_000);
   });
   it("accepts only canonical account IDs", () => {
     for (const ok of ["0.0.0", "0.0.7", "0.0.1234567"]) expect(AccountIdSchema.safeParse(ok).success).toBe(true);
