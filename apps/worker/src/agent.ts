@@ -184,6 +184,21 @@ async function act(deps: AgentDeps, ctx: VaultCtx, decision: Decision, intent: I
   return { tx };
 }
 
+const ZERO_ADDRESS = /^0x0{40}$/i;
+const REVOKED_DETAIL = "You revoked the agent's key on your vault, so it no longer trades or asks.";
+
+/** The owner revoked the agent: the vault's agent is the zero address. */
+export const agentRevoked = (wallet: WalletState) => ZERO_ADDRESS.test(wallet.agent);
+
+/** Core has no revoke check, so a revoked agent is refused on the "paused" check with its own wording. */
+function refusedRevoked(decision: Decision): Decision {
+  return {
+    ...decision,
+    checks: decision.checks.map((c) => (c.name === "paused" ? { ...c, detail: REVOKED_DETAIL } : c)),
+    explanation: `Refused. ${REVOKED_DETAIL}`,
+  };
+}
+
 async function runCard(
   deps: AgentDeps,
   ctx: VaultCtx,
@@ -224,6 +239,10 @@ async function runCard(
   if (backingOff(refusalBackoff(recent, card.conditions.minMinutesSinceLastTrade), now)) return;
 
   const windowStart = new Date(now.getTime() - card.conditions.windowMin * 60_000);
+  const revoked = agentRevoked(wallet);
+  // A revoked agent refuses once per dip: the move behind the last refusal is still inside the card's window.
+  const [newest] = recent;
+  if (revoked && newest?.verdict === "refuse" && newest.failedCheck === "paused" && newest.createdAt >= windowStart) return;
   const history = await db
     .select({ at: pricePoints.at, price: pricePoints.price })
     .from(pricePoints)
@@ -257,7 +276,8 @@ async function runCard(
     agent: cardState,
     slippageBps: expectedSlippageBps(spot, quoted),
   });
-  const decision = evaluate(intent, charter, state);
+  // No trade and no ask while revoked: an ownerSwap schedule needs no agent role, so the vault alone would not stop it.
+  const decision = revoked ? refusedRevoked(evaluate(intent, charter, { ...state, paused: true })) : evaluate(intent, charter, state);
   const minOut = minOutFor(spot, charter.maxSlippageBps);
   deps.log(`card ${card.id.slice(0, 8)} matched -> ${decision.verdict}${decision.failedCheck ? ` (${decision.failedCheck})` : ""}`);
 

@@ -447,6 +447,77 @@ describe("worker tick with per-user vaults", () => {
     expect(logged[0]!.explanation).toMatch(/schedule is gone \(expired\).*nothing was bought/);
   });
 
+  it("neither trades nor asks for a vault whose agent was revoked, and says so", async () => {
+    const ZERO = "0x0000000000000000000000000000000000000000" as Address;
+    await addVault(A);
+    await addVault(B);
+    await addCharter(A.owner, 2);
+    await addCharter(B.owner, 0.5); // would be an ask
+    const cardA = await addCard(A.owner);
+    const cardB = await addCard(B.owner);
+    await seedRise();
+    const { ops, calls } = fakeChain(new Map([[A.vault, wallet(A.vault, { agent: ZERO })], [B.vault, wallet(B.vault, { agent: ZERO })]]));
+
+    await tick(deps(ops));
+
+    expect(calls.swaps).toEqual([]);
+    expect(calls.schedules).toEqual([]);
+    expect(await db.db.select().from(schema.approvals)).toEqual([]);
+    const byCard = await decisionsByCard();
+    for (const id of [cardA.id, cardB.id]) {
+      expect(byCard.get(id)).toMatchObject({ verdict: "refuse", failedCheck: "paused" });
+      expect(JSON.stringify(byCard.get(id)!.checks)).toContain("You revoked the agent's key");
+    }
+    const refused = calls.hcs.filter((m) => m.type === "decision");
+    expect(refused).toHaveLength(2);
+    expect(refused.every((m) => m.type === "decision" && m.verdict === "refuse" && m.failedCheck === "paused")).toBe(true);
+  });
+
+  it("refuses a revoked agent at most once per dip", async () => {
+    const ZERO = "0x0000000000000000000000000000000000000000" as Address;
+    for (const o of [A, B]) {
+      await addVault(o);
+      await addCharter(o.owner, 2);
+    }
+    await seedRise();
+    // No cooldown, so only the backoff (2 minutes after one refusal) and the 5-minute window apply.
+    const refusedCard = async (owner: string, minutesAgo: number) => {
+      const [card] = await db.db
+        .insert(schema.cards)
+        .values({
+          ownerAccountId: owner,
+          sourceText: `refused ${minutesAgo} min ago`,
+          conditions: { priceChangePct: 0.5, windowMin: 5, minMinutesSinceLastTrade: 0, maxExposurePct: 60 },
+          action: { tokenOut: SAUCE, sizeAmount: 1 },
+          status: "armed",
+        })
+        .returning();
+      const at = new Date(Date.now() - minutesAgo * 60_000);
+      const [intent] = await db.db
+        .insert(schema.intents)
+        .values({ cardId: card!.id, tokenIn: "HBAR", tokenOut: SAUCE, amountIn: 1, expectedSlippageBps: 1, hash: `r${minutesAgo}`, reason: "r", createdAt: at })
+        .returning();
+      await db.db
+        .insert(schema.decisions)
+        .values({ intentId: intent!.id, verdict: "refuse", failedCheck: "paused", checks: [], charterHash: "h", explanation: "e", createdAt: at });
+      return card!;
+    };
+    const sameDip = await refusedCard(A.owner, 3);
+    const newDip = await refusedCard(B.owner, 6);
+    const { ops, calls } = fakeChain(new Map([[A.vault, wallet(A.vault, { agent: ZERO })], [B.vault, wallet(B.vault, { agent: ZERO })]]));
+
+    await tick(deps(ops));
+
+    const rows = await db.db
+      .select({ cardId: schema.intents.cardId })
+      .from(schema.decisions)
+      .innerJoin(schema.intents, eq(schema.decisions.intentId, schema.intents.id));
+    expect(rows.filter((r) => r.cardId === sameDip.id)).toHaveLength(1);
+    expect(rows.filter((r) => r.cardId === newDip.id)).toHaveLength(2);
+    expect(calls.swaps).toEqual([]);
+    expect(calls.hcs.filter((m) => m.type === "decision")).toEqual([expect.objectContaining({ cardId: newDip.id, verdict: "refuse", failedCheck: "paused" })]);
+  });
+
   it("reconciles each owner's asks from the mirror node and logs them with owner and vault", async () => {
     await addVault(A);
     await addVault(B);
