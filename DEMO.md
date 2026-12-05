@@ -1,96 +1,47 @@
-# Demo script: one unedited take, about 3 minutes
+# demo
 
-Everything happens on Hedera **testnet**. Say two things in the recording, in these words or your own:
+the recorded demo is https://youtu.be/HTQevTmA6UE. everything in it is a real testnet transaction on the live app, https://app.altrego.org.
 
-- "This wallet's history was seeded: a script made about 20 real testnet swaps to stage it. The dashboard marks them."
-- "The price moves you will see are made on purpose by a second account I control."
+two things are staged, and the video says so. the demo owner's history was seeded with real testnet swaps, each with the memo `alter:seeded-demo-data`, and the app marks habits built on them. the price dips are made by a second account we control with `scripts/market-mover.ts`. the agent isn't told when that runs, it only sees the price move.
 
-You need two windows side by side: the dashboard (http://localhost:3000) and a terminal in the repo root.
+## try it yourself
 
-## Before you record (not part of the take)
+1. open https://app.altrego.org and connect hashpack on testnet.
+2. habits shows what alter found in your trades. a new wallet has none, so paste another account in the account chip to read its habits, or make your own card.
+3. arm a card. the first time, alter walks you through deploying your vault, allowing the token and depositing a little HBAR.
+4. wait for the market to move, or move it yourself if you run the stack locally (below). the dashboard shows the agent's trade as it happens.
+5. set the per trade limit below the card's size and move the price again. this time the trade waits in approvals as a scheduled transaction until you approve it in hashpack.
+6. open chat and ask "why did you buy?". the answer cites the decision log. ask it to deposit, withdraw or change a limit and the step opens right there.
 
-1. Start everything and wait until the header says "Agent running":
+## staging a dip
 
-   ```sh
-   docker compose up -d --build
-   ```
-
-2. Check the read-only gates. All lines should say PASS:
-
-   ```sh
-   pnpm --filter @alter/scripts gate all
-   ```
-
-3. Check balances. The market mover needs about **20,000 SAUCE** to make the two drops and about **50 HBAR** for fees (it gets the HBAR to buy back from its own sale); the wallet needs at least 6 HBAR.
-
-   ```sh
-   pnpm --filter @alter/scripts check-env
-   pnpm --filter @alter/scripts market-mover 0.4      # only if the mover is short of SAUCE: buys some, moves the price up
-   ```
-
-   If you ran that last command, wait two minutes before recording so the move is outside every card's window.
-
-4. In the dashboard, set a clean start:
-   - **Habits:** no card is armed (Pause any that is). The panel shows "1 habit found" with the "Seeded demo data" badge.
-   - **Wallet, Edit limits (Charter):** Allowed tokens `0.0.1183558`, Banned tokens empty, Per trade `2`, Per day `10`, Max slippage `1`. Save.
-   - **Wallet:** "Agent spent today" leaves at least 2 HBAR of the daily cap (it resets at 00:00 UTC).
-   - **Activity:** the agent is active (the button says Pause).
-
-5. Type this in the terminal, but do not press Enter:
-
-   ```sh
-   pnpm --filter @alter/scripts market-mover -0.6
-   ```
-
-## The take
-
-| Time | Do | Say / what appears |
-|---|---|---|
-| 0:00 | Show the dashboard, Habits panel. | "Every trading agent asks you to write rules. Alter reads how I actually trade. This is my SaucerSwap history, read from the Hedera mirror node." |
-| 0:15 | **Learn.** Point at "1 habit found" and the sentence. Open **Evidence**. Click one HashScan link. | "Code, not a model, found a habit: 16 times I bought SAUCE within a minute of a drop of about half a percent, 1 HBAR each time. Every trade behind it is a real transaction. This history was seeded for the demo, and the page says so." |
-| 0:40 | **Prove.** Point at "What this card would have done" and the side-by-side table. | "Before I arm anything, Alter replays the card over the same period. It would have fired 16 times, each time just before one of my 16 dip buys, and not for the 4 buys I made with no drop before them. The card was fitted to this history, so this shows it is consistent with me, not that it predicts anything." |
-| 1:00 | **Propose.** Click **Arm**. | "I can edit any number or reject it. I arm it. The card now carries a hash of those evidence trades." |
-| 1:10 | **Act.** Press Enter in the terminal (market-mover -0.6). | "A second account I control now drops the price 0.6% with a real swap. The agent is not told." |
-| 1:30 | Watch **Activity**. Click **Transaction**, then **HCS entry**. | **Allowed**: "The agent bought 1 HBAR of SAUCE through my wallet contract, inside my limits. The log entry on Hedera Consensus Service includes the evidence hash, so the decision is tied to the trades it learned from." |
-| 1:50 | **Ask.** In Habits click **Edit**, set Size to `3` and Trigger to `-0.7`, click **Arm**. | "Now the same habit, but 3 HBAR, above my 2 HBAR limit." (At least 70 seconds must have passed since the first drop.) |
-| 2:10 | Terminal: `pnpm --filter @alter/scripts market-mover -0.9`. | "A bigger drop." |
-| 2:30 | **Activity, Waiting for you.** Click the schedule link, then **Approve** straight away. | **Asked owner**: "The agent did not trade. It created a Hedera scheduled transaction. It runs only when I sign, here or in any Hedera wallet." After a few seconds: **Owner approved**, SUCCESS. |
-| 2:50 | Point at a **Refused** entry in the feed (it is from the earlier gate run; say so). | "And when a trade breaks my Charter, the agent refuses and names the rule. Every decision, including refusals, is on HCS." |
-
-Timing notes:
-
-- The armed card looks back **1 minute** and waits **1 minute** between trades. Leave at least 70 seconds between two price moves, or the second one will not read as a fresh drop.
-- A market-mover run takes about 10 seconds; the agent checks the pool every 5 seconds.
-- **Approve promptly.** The scheduled trade fixes its smallest acceptable output at the price the agent saw. If you return the price first and then sign, the swap can revert.
-- To sign on a phone: import the owner's testnet key into a Hedera wallet, open the schedule from the "Waiting for you" link, and sign there. The worker reads the schedule's state from Hedera and the dashboard shows "Owner approved" within a few seconds. This path was not rehearsed in this build; the Approve button was.
-
-## After the take
+with the stack running locally and the market mover funded (see "run it" in the readme):
 
 ```sh
-pnpm --filter @alter/scripts market-mover 0.9      # returns the pool price
+pnpm --filter @alter/scripts market-mover -0.7    # pool down about 0.7%, one real swap
+pnpm --filter @alter/scripts market-mover 0.7     # puts it back
 ```
 
-Then pause the card in Habits and restore the Charter if you changed it.
+leave about 70 seconds between two moves, the agent checks the pool every 5 seconds and a card waits between its own trades. approve a scheduled trade quickly, its minimum output is fixed at the price the agent saw, so if the price bounces back first the swap reverts and nothing trades.
 
-## The same run from the command line
+## the whole run from the command line
 
 ```sh
 pnpm --filter @alter/scripts gate-run
 ```
 
-It does all of the above against the running stack with real testnet transactions (history, habits, replay, arm, a real swap, a scheduled transaction signed by the owner, a banned-token refusal), prints PASS or FAIL per step with links, restores the Charter and the price, and appends the result to [docs/gate_run.md](docs/gate_run.md).
+it runs the flow against the local stack with real testnet transactions (history, habits, replay, arm, a real swap, a scheduled trade signed by the owner, a banned token refusal), prints pass or fail per step with links, puts the price and the charter back, and appends the result to `docs/gate_run.md`.
 
-To look at any other account, read only:
-
-```sh
-curl -s "http://127.0.0.1:3001/habits?account=0.0.2007985&network=mainnet"      # 124 swaps, 0 habits: nothing is forced
-pnpm --filter @alter/chain exec tsx src/history-cli.ts 0.0.2007985 mainnet
-```
-
-## Seeding a history on a fresh account
+to read any other account's habits, read only:
 
 ```sh
-pnpm --filter @alter/scripts seed-history          # 16 dip rounds, 1 HBAR per buy, 4 buys with no drop; about 35 minutes
+pnpm --filter @alter/chain exec tsx src/history-cli.ts 0.0.2007985 mainnet    # 124 swaps, 0 habits, nothing is forced
 ```
 
-Every owner swap it makes carries the memo `alter:seeded-demo-data`. The run that seeded this repo's owner account is listed in [docs/seed_run.md](docs/seed_run.md).
+## seeding a fresh account
+
+```sh
+pnpm --filter @alter/scripts seed-history
+```
+
+it makes real testnet swaps that show one habit, about 35 minutes. every swap carries the memo `alter:seeded-demo-data`. the run behind the demo owner is in `docs/seed_run.md`.
