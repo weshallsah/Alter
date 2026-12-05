@@ -27,6 +27,10 @@ export async function createWalletConnectBackend(projectId: string): Promise<Wal
   await connector.init();
   // init() logs and swallows its own failures, so check it actually reached the relay.
   if (!connector.walletConnectClient) throw new Error("Could not reach WalletConnect. Check your connection and try again.");
+  // Our dialogs step aside while WalletConnect's QR picker is open (see components/ui/dialog.tsx)
+  connector.walletConnectModal?.subscribeModal((state: { open: boolean }) =>
+    window.dispatchEvent(new CustomEvent("alter:wallet-modal", { detail: state.open })),
+  );
 
   const current = () => {
     // Drop signers whose session the wallet ended.
