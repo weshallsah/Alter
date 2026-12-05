@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { schema } from "@alter/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { errorCategory, RANGES, windowFor } from "./routes/activity.js";
@@ -5,6 +6,7 @@ import { giveVault, harness, signIn, testAccount, TOKEN, type Harness, type Test
 
 const alice = testAccount("0.0.8101", "ED25519");
 const bob = testAccount("0.0.8102", "ECDSA");
+const carol = testAccount("0.0.8103", "ED25519");
 const OTHER = "0.0.4242";
 
 interface Seeded {
@@ -16,10 +18,10 @@ interface Seeded {
 }
 
 let h: Harness;
-const seeded: Record<"alice" | "bob", Seeded> = {} as never;
+const seeded: Record<"alice" | "bob" | "carol", Seeded> = {} as never;
 const minsAgo = (m: number) => new Date(Date.now() - m * 60_000);
 
-async function seed(account: TestAccount, label: "alice" | "bob", verdicts: { verdict: "allow" | "ask" | "refuse"; mins: number; tx?: string; rule?: string }[]) {
+async function seed(account: TestAccount, label: "alice" | "bob" | "carol", verdicts: { verdict: "allow" | "ask" | "refuse"; mins: number; tx?: string; rule?: string }[]) {
   const db = h.db.db;
   const vault = await giveVault(h, account);
   await db.insert(schema.charters).values({
@@ -70,7 +72,7 @@ async function seed(account: TestAccount, label: "alice" | "bob", verdicts: { ve
 beforeAll(async () => {
   process.env.AGENT_ACCOUNT_ID = "0.0.7777";
   process.env.HCS_TOPIC_ID = "0.0.6666";
-  h = await harness([alice, bob]);
+  h = await harness([alice, bob, carol]);
   h.chain.ops.topicMessageCount = async () => 321;
   const readWallet = h.chain.ops.readWallet!;
   h.chain.ops.readWallet = async (address) => ({ ...(await readWallet(address)), spentToday: 150_000_000n });
@@ -106,7 +108,7 @@ afterAll(async () => {
   delete process.env.HCS_TOPIC_ID;
 });
 
-const get = (url: string, who?: "alice" | "bob") =>
+const get = (url: string, who?: "alice" | "bob" | "carol") =>
   h.app.inject({ method: "GET", url, headers: who ? { cookie: seeded[who].cookie } : {} });
 
 const identities = () => [
@@ -257,5 +259,43 @@ describe("helpers", () => {
     expect(errorCategory("vault 0xabc of 0.0.81 failed: CONTRACT_REVERT_EXECUTED")).toBe("swap");
     expect(errorCategory("ownerSwap slippage too high")).toBe("swap");
     expect(errorCategory("vault 0xabc of 0.0.81 failed: owner wrote something odd")).toBe("other");
+  });
+});
+
+describe("GET /activity with trades whose receipt was lost", () => {
+  beforeAll(async () => {
+    await seed(carol, "carol", [
+      { verdict: "allow", mins: 3, tx: "UNKNOWN" },
+      { verdict: "allow", mins: 4, tx: "UNKNOWN" },
+      { verdict: "allow", mins: 5, tx: "UNKNOWN" },
+    ]);
+    const db = h.db.db;
+    const settle = async (hash: string, status: string) => {
+      const [intent] = await db.select().from(schema.intents).where(eq(schema.intents.hash, hash));
+      await db.insert(schema.decisions).values({
+        intentId: intent!.id,
+        event: "settled",
+        verdict: "allow",
+        checks: [],
+        charterHash: "h-carol",
+        explanation: "settled",
+        txStatus: status,
+        createdAt: minsAgo(2),
+      });
+    };
+    await settle("carol-1", "CONTRACT_REVERT_EXECUTED");
+    await settle("carol-2", "SUCCESS");
+  });
+
+  it("counts an unsettled trade as pending, not refused, and a settled one by its real status", async () => {
+    const body = (await get("/activity?range=1h", "carol")).json();
+    const sum = (k: "allow" | "ask" | "refuse") => body.decisions.reduce((n: number, b: Record<string, number>) => n + b[k], 0);
+    expect({ allow: sum("allow"), ask: sum("ask"), refuse: sum("refuse") }).toEqual({ allow: 2, ask: 0, refuse: 1 });
+    const armed = body.cards.find((c: { id: string }) => c.id === seeded.carol.card);
+    expect(armed.metrics).toMatchObject({ fires: 3, allowed: 2, refused: 1 });
+    expect(armed.trades).toBe(1);
+    expect(armed.refusedByRule).toEqual({ onchain_rejected: 1 });
+    expect(body.prices[0].fires.map((f: { verdict: string }) => f.verdict)).toEqual(["allow", "refuse", "allow"]);
+    expect(body.spend.series.reduce((n: number, s: { hbar: number }) => n + s.hbar, 0)).toBe(1.5);
   });
 });

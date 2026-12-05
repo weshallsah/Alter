@@ -37,6 +37,16 @@ describe("cardMetrics", () => {
     expect(shownVerdict({ event: "approved", verdict: "allow", txStatus: null })).toBe("allow");
   });
 
+  it("counts an UNKNOWN trade as pending until a settled row gives its status", () => {
+    const rows: DecisionEvent[] = [
+      { cardId: A, intentId: "i1", event: "evaluated", verdict: "allow", txStatus: "UNKNOWN", createdAt: "2026-12-05T10:00:00Z" },
+      { cardId: A, intentId: "i2", event: "evaluated", verdict: "allow", txStatus: "UNKNOWN", createdAt: "2026-12-05T10:01:00Z" },
+      { cardId: A, intentId: "i2", event: "settled", verdict: "allow", txStatus: "CONTRACT_REVERT_EXECUTED", createdAt: "2026-12-05T10:09:00Z" },
+    ];
+    expect(shownVerdict(rows[0]!)).toBe("allow");
+    expect(cardMetrics(rows).get(A)).toMatchObject({ fires: 2, allowed: 1, refused: 1, lastFiredAt: "2026-12-05T10:01:00.000Z" });
+  });
+
   it("an owner answer is not a fire", () => {
     expect(cardMetrics([ev(A, "approved", "ask", "2026-12-05T10:06:00Z")]).get(A)).toMatchObject({ fires: 0, approved: 1, lastFiredAt: null });
   });

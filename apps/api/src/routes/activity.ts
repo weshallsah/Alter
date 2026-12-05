@@ -4,7 +4,7 @@ import { schema, type Db } from "@alter/db";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import { cardMetrics, emptyMetrics, shownVerdict, type CardMetrics } from "../card-metrics.js";
+import { cardMetrics, emptyMetrics, settleEvents, shownVerdict, type CardMetrics } from "../card-metrics.js";
 import { chainOf, type ChainOps } from "../chain.js";
 import { requireAccount, requireDb, type AppDeps } from "../deps.js";
 import { findVault, latestCharter } from "../vaults.js";
@@ -121,12 +121,16 @@ async function heartbeat(db: Db, w: Window) {
 type VerdictCounts = Record<Verdict, number>;
 const zero = (): VerdictCounts => ({ allow: 0, ask: 0, refuse: 0 });
 
+/** A decision's trade status, or the status its "settled" row found later for an UNKNOWN trade. */
+const settledStatus = sql`coalesce((SELECT s.tx_status FROM ${decisions} s WHERE s.intent_id = ${decisions.intentId} AND s.event = 'settled' ORDER BY s.id DESC LIMIT 1), ${decisions.txStatus})`;
+
 /** Agent decisions (not the owner's answers to asks) per bucket and verdict; `owner` null counts everyone. */
 async function verdictBuckets(db: Db, w: Window, owner: string | null): Promise<Map<number, VerdictCounts>> {
   const rows = await rowsOf<{ bucket: number; verdict: Verdict; n: number }>(
     db,
     sql`SELECT ${bucketOf(decisions.createdAt, w.bucketMs)} AS bucket,
-          CASE WHEN ${decisions.verdict} = 'allow' AND ${decisions.txStatus} IS DISTINCT FROM 'SUCCESS' THEN 'refuse' ELSE ${decisions.verdict} END AS verdict,
+          CASE WHEN ${decisions.verdict} = 'allow' AND ${settledStatus} IS DISTINCT FROM 'SUCCESS' AND ${settledStatus} IS DISTINCT FROM 'UNKNOWN'
+            THEN 'refuse' ELSE ${decisions.verdict} END AS verdict,
           count(*)::int AS n
         FROM ${decisions}
         JOIN ${intents} ON ${intents.id} = ${decisions.intentId}
@@ -148,7 +152,7 @@ const startOfUtcDay = (now: number) => Math.floor(now / 86_400_000) * 86_400_000
 
 /** HBAR the agent spent from the owner's vault: allowed trades that went through. */
 async function spentSince(db: Db, owner: string, since: number, w: Window | null) {
-  const where = sql`${decisions.event} = 'evaluated' AND ${decisions.verdict} = 'allow' AND ${decisions.txStatus} = 'SUCCESS'
+  const where = sql`${decisions.event} = 'evaluated' AND ${decisions.verdict} = 'allow' AND ${settledStatus} = 'SUCCESS'
                     AND ${cards.ownerAccountId} = ${owner} AND ${decisions.createdAt} >= ${iso(since)}`;
   const from = sql`FROM ${decisions} JOIN ${intents} ON ${intents.id} = ${decisions.intentId} JOIN ${cards} ON ${cards.id} = ${intents.cardId}`;
   if (!w) {
@@ -240,9 +244,10 @@ export const activityRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => 
       .orderBy(desc(cards.createdAt));
     const cardIds = myCards.map((c) => c.id);
 
-    const events = cardIds.length
+    const rawEvents = cardIds.length
       ? await db
           .select({
+            intentId: decisions.intentId,
             cardId: intents.cardId,
             tokenOut: intents.tokenOut,
             event: decisions.event,
@@ -255,6 +260,7 @@ export const activityRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => 
           .innerJoin(intents, eq(decisions.intentId, intents.id))
           .where(inArray(intents.cardId, cardIds))
       : [];
+    const events = settleEvents(rawEvents);
     const inRange = events.filter((e) => e.createdAt.getTime() >= w.from);
     const ranged = cardMetrics(inRange);
     const ever = cardMetrics(events);
