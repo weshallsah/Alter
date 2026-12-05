@@ -1,4 +1,5 @@
 # `docker compose up` starts postgres, runs migrations once, then api, worker and web.
+# api, worker and migrate share the root Dockerfile; web builds from deploy/web.Dockerfile (production web is on Vercel).
 # It works from a clean clone with no .env: every value below has a local default.
 # If a .env exists, api and worker receive the variables listed for them below.
 # No service ever gets a user's key: owners sign in their own wallet.
@@ -8,8 +9,6 @@ x-app: &app
   image: alter-app:dev
   build:
     context: .
-    args:
-      NEXT_PUBLIC_WC_PROJECT_ID: ${NEXT_PUBLIC_WC_PROJECT_ID:-}
   init: true
   restart: unless-stopped
 
@@ -19,6 +18,8 @@ x-database-url: &database-url
 # Public Hedera settings shared by api and worker. Values come from .env when it
 # exists (Compose reads it for ${...}); every one is empty or a testnet default otherwise.
 x-hedera: &hedera
+  # The image defaults to production, which refuses to start without every production variable.
+  NODE_ENV: ${ALTER_NODE_ENV:-development}
   HEDERA_NETWORK: testnet
   HEDERA_MIRROR_NODE_URL: ${HEDERA_MIRROR_NODE_URL:-https://testnet.mirrornode.hedera.com}
   SAUCERSWAP_ROUTER: ${SAUCERSWAP_ROUTER:-}
@@ -70,8 +71,9 @@ services:
       # The api deploys each user's vault with the agent key, through the JSON-RPC relay.
       AGENT_KEY: ${AGENT_KEY:-}
       HEDERA_RPC_URL: ${HEDERA_RPC_URL:-https://testnet.hashio.io/api}
-      # HMAC key for the session cookie. Without it the api picks a random one per start.
+      # HMAC key for the session cookie. Without it the api picks a random one per start (development only).
       SESSION_SECRET: ${SESSION_SECRET:-}
+      APP_ORIGIN: ${APP_ORIGIN:-http://localhost:3000}
       LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
       LLM_MODEL: ${LLM_MODEL:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
@@ -99,9 +101,14 @@ services:
         condition: service_completed_successfully
 
   web:
-    <<: *app
-    working_dir: /repo/apps/web
-    command: ["./node_modules/.bin/next", "start", "--port", "3000"]
+    image: alter-web:dev
+    build:
+      context: .
+      dockerfile: deploy/web.Dockerfile
+      args:
+        NEXT_PUBLIC_WC_PROJECT_ID: ${NEXT_PUBLIC_WC_PROJECT_ID:-}
+    init: true
+    restart: unless-stopped
     environment:
       # The web server calls the api over the compose network. It gets no keys.
       API_URL: http://api:3001

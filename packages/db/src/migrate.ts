@@ -9,7 +9,12 @@ if (!url) {
   process.exit(1);
 }
 const { OWNER_ACCOUNT_ID: legacyOwner, SMART_WALLET_ADDRESS: legacyVault } = process.env;
-await runMigrations(url, { legacyOwnerAccountId: legacyOwner });
+try {
+  await runMigrations(url, { legacyOwnerAccountId: legacyOwner });
+} catch (err) {
+  console.error(`migrate failed: ${err instanceof Error ? err.message : String(err)}`);
+  process.exit(1);
+}
 console.log("migrations applied");
 
 if (legacyOwner && legacyVault) {

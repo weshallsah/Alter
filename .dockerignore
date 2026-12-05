@@ -10,3 +10,5 @@ contracts/artifacts
 contracts/cache
 pgdata
 *.log
+landing
+out
