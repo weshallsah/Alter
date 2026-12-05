@@ -3,6 +3,7 @@ import { getHistory, loadRootEnv as loadChainEnv } from "@alter/chain";
 import { createDb, loadRootEnv, requireDatabaseUrl } from "@alter/db";
 import { buildApp } from "./app.js";
 import { ExtractionSchema, compilePrompt } from "./compile.js";
+import { chatModelFromEnv } from "./llm/chat.js";
 import { completeJson } from "./llm/index.js";
 import { WordingSchema, wordingPrompt } from "./wording.js";
 
@@ -27,6 +28,7 @@ const app = buildApp({
     ? async (habit, symbol, sentence) => (await completeJson(WordingSchema, wordingPrompt(habit, symbol, sentence))).sentence
     : undefined,
   extract: process.env.LLM_API_KEY ? (text) => completeJson(ExtractionSchema, compilePrompt(text)) : undefined,
+  chat: chatModelFromEnv(),
   logger: true,
 });
 
