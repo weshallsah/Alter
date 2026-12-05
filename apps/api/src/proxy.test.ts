@@ -28,7 +28,7 @@ describe("proxy secret", () => {
     h = await harness([a], { proxySecret: SECRET });
     expect((await req("/health")).statusCode).toBe(200);
     expect((await req("/health?x=1")).statusCode).toBe(200);
-    for (const headers of [{}, { "x-alter-proxy": "wrong" }]) {
+    for (const headers of [{}, { "x-alter-proxy": "wrong" }] as Record<string, string>[]) {
       const res = await req("/me", headers);
       expect(res.statusCode).toBe(403);
       expect(res.json().error).toBe("This API answers only the Alter dashboard.");
