@@ -138,7 +138,8 @@ export const pausedCall = (vault: VaultRow, paused: boolean): Call => ({
   contractId: vault.contractId,
   fn: "setPaused",
   args: [paused],
-  gas: 100_000,
+  // Measured on testnet: setPaused uses about 30k gas, and Hedera charges 80% of the limit.
+  gas: 60_000,
   label: paused ? "Pause your vault: the agent cannot trade until you resume it" : "Resume your vault: the agent can trade again",
 });
 
@@ -580,6 +581,7 @@ export const chatRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
           send("text", { delta });
         });
         if (abort.signal.aborted) return;
+        req.log.info({ round, stopReason: message.stop_reason, usage: message.usage }, "chat model turn");
 
         const uses = message.content.filter((b) => b.type === "tool_use");
         if (message.stop_reason === "refusal") {

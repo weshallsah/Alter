@@ -58,7 +58,7 @@ export function MapRail() {
         aria-label="Places"
         className="fixed inset-x-0 bottom-0 z-30 border-t border-hair bg-bg pb-[env(safe-area-inset-bottom)] md:hidden"
       >
-        <ul className="grid h-[64px] grid-cols-5">
+        <ul className="grid h-[64px]" style={{ gridTemplateColumns: `repeat(${PLACES.length}, minmax(0, 1fr))` }}>
           {PLACES.map((p, i) => {
             const on = i === current;
             const [w, h] = ART[p.part];

@@ -262,7 +262,7 @@ describe("POST /chat", () => {
     const byKind = Object.fromEntries(commands.map((c: any) => [c.kind, c]));
 
     expect(byKind.pause_agent.calls).toEqual([
-      { contractId: a.vault, fn: "setPaused", args: [true], gas: 100_000, label: "Pause your vault: the agent cannot trade until you resume it" },
+      { contractId: a.vault, fn: "setPaused", args: [true], gas: 60_000, label: "Pause your vault: the agent cannot trade until you resume it" },
     ]);
     expect(byKind.set_limits.calls).toEqual([expect.objectContaining({ contractId: a.vault, fn: "setLimits", args: ["200000000", "500000000"] })]);
     expect(byKind.set_limits.confirm).toEqual({ path: "/charter", body: expect.objectContaining({ maxTradeAmount: 2, dailyCapAmount: 5, allowedTokens: [TOKEN] }) });

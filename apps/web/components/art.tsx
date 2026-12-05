@@ -16,6 +16,7 @@ export const ART = {
   scale: [640, 553],
   "envelope-empty": [640, 547],
   padlock: [513, 640],
+  telephone: [323, 640],
 } as const;
 
 export type ArtName = keyof typeof ART;
