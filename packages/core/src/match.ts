@@ -53,11 +53,22 @@ export function checkCard(card: Card, market: MarketState, agent: CardAgentState
         : `The card last fired ${round(minutesSince, 1)} min ago; it waits ${c.minMinutesSinceLastTrade} min between trades.`,
   };
 
-  const exposureCheck: ConditionResult = {
-    name: "exposure",
-    pass: agent.exposurePct < c.maxExposurePct,
-    detail: `The token is ${round(agent.exposurePct)}% of the wallet; the card stops at ${c.maxExposurePct}%.`,
-  };
+  // A buy card stops at a ceiling; a sell card at a floor, and never fires with nothing to sell.
+  const exposureCheck: ConditionResult =
+    card.action.side === "sell"
+      ? {
+          name: "exposure",
+          pass: agent.exposurePct > c.maxExposurePct,
+          detail:
+            agent.exposurePct <= 0
+              ? "The wallet holds none of the token, so there is nothing to sell."
+              : `The token is ${round(agent.exposurePct)}% of the wallet; the card keeps at least ${c.maxExposurePct}%.`,
+        }
+      : {
+          name: "exposure",
+          pass: agent.exposurePct < c.maxExposurePct,
+          detail: `The token is ${round(agent.exposurePct)}% of the wallet; the card stops at ${c.maxExposurePct}%.`,
+        };
 
   return [priceCheck, cooldownCheck, exposureCheck];
 }

@@ -16,7 +16,7 @@ describe("app schemas", () => {
   });
   it("caps the gas of each owner call at its measured cost", () => {
     const call = (fn: string, gas: number) => CallSchema.safeParse({ contractId: "0.0.1", fn, args: [], gas, label: "x" }).success;
-    expect(CALL_GAS_CAPS).toEqual({ setTokenAllowed: 1_000_000, setLimits: 300_000, deposit: 150_000, withdraw: 150_000, setPaused: 150_000, setAgent: 150_000 });
+    expect(CALL_GAS_CAPS).toEqual({ setTokenAllowed: 1_000_000, setLimits: 300_000, deposit: 150_000, withdraw: 150_000, setPaused: 150_000, setAgent: 150_000, withdrawToken: 300_000, depositToken: 1 });
     for (const [fn, cap] of Object.entries(CALL_GAS_CAPS)) {
       expect(call(fn, cap)).toBe(true);
       expect(call(fn, cap + 1)).toBe(false);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkCard, matchCard, priceChangePct, renderCard, type Card, type CardAgentState, type MarketState } from "./index.js";
+import { CardActionSchema, checkCard, matchCard, priceChangePct, renderCard, type Card, type CardAgentState, type MarketState } from "./index.js";
 
 const NOW = "2026-12-05T12:00:00.000Z";
 const minutesAgo = (m: number) => new Date(Date.parse(NOW) - m * 60_000).toISOString();
@@ -92,5 +92,40 @@ describe("renderCard", () => {
   it("leaves out limits that do not bind", () => {
     const open = { ...card, conditions: { priceChangePct: 1.5, windowMin: 1, minMinutesSinceLastTrade: 0, maxExposurePct: 100 } };
     expect(renderCard(open)).toBe("When 0.0.1183558 rises 1.5% or more within 1 minute, buy 0.0.1183558 with 1 HBAR.");
+  });
+});
+
+describe("sell cards", () => {
+  const sellCard = {
+    id: "00000000-0000-4000-8000-000000000001",
+    sourceText: "s",
+    status: "armed" as const,
+    conditions: { priceChangePct: 1, windowMin: 5, minMinutesSinceLastTrade: 5, maxExposurePct: 10 },
+    action: { side: "sell" as const, tokenOut: "0.0.1183558", sellPct: 25 },
+  };
+  const market = { now: "2026-01-01T00:05:00.000Z", prices: [{ at: "2026-01-01T00:00:00.000Z", price: 1 }, { at: "2026-01-01T00:04:00.000Z", price: 1.02 }] };
+  it("fire on a rise only while the token is above the floor", () => {
+    expect(matchCard(sellCard, market, { lastTradeAt: null, exposurePct: 30 })).toBe(true);
+    expect(matchCard(sellCard, market, { lastTradeAt: null, exposurePct: 10 })).toBe(false);
+  });
+  it("never fire with nothing held, even with no floor", () => {
+    const noFloor = { ...sellCard, conditions: { ...sellCard.conditions, maxExposurePct: 0 } };
+    expect(matchCard(noFloor, market, { lastTradeAt: null, exposurePct: 0 })).toBe(false);
+    expect(checkCard(noFloor, market, { lastTradeAt: null, exposurePct: 0 }).find((r) => r.name === "exposure")!.detail).toMatch(/nothing to sell/);
+  });
+  it("read as a sentence", () => {
+    expect(renderCard(sellCard, "SAUCE")).toBe(
+      "When SAUCE rises 1% or more within 5 minutes, sell 25% of the SAUCE held, at most once every 5 minutes and only while SAUCE is over 10% of the wallet.",
+    );
+    expect(renderCard({ ...sellCard, conditions: { ...sellCard.conditions, maxExposurePct: 0 } }, "SAUCE")).toBe(
+      "When SAUCE rises 1% or more within 5 minutes, sell 25% of the SAUCE held, at most once every 5 minutes.",
+    );
+  });
+  it("parse; a sell action takes no HBAR size and a buy action no share", () => {
+    expect(CardActionSchema.safeParse(sellCard.action).success).toBe(true);
+    expect(CardActionSchema.safeParse({ ...sellCard.action, sizeAmount: 1 }).success).toBe(false);
+    expect(CardActionSchema.safeParse({ tokenOut: "0.0.1183558", sizeAmount: 1, sellPct: 5 }).success).toBe(false);
+    expect(CardActionSchema.safeParse({ ...sellCard.action, sellPct: 0 }).success).toBe(false);
+    expect(CardActionSchema.safeParse({ ...sellCard.action, sellPct: 101 }).success).toBe(false);
   });
 });

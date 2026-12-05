@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Extraction } from "./compile.js";
 import { clearHabitCache } from "./routes/habits.js";
-import { giveVault, harness, signIn, testAccount, TOKEN, type Harness, type TestAccount } from "./test/helpers.js";
+import { buySellHistory, giveVault, harness, signIn, testAccount, TOKEN, type Harness, type TestAccount } from "./test/helpers.js";
 
 const alice = testAccount("0.0.8201", "ED25519");
 const bob = testAccount("0.0.8202", "ECDSA");
@@ -23,6 +23,7 @@ const extraction: Extraction = {
   percent: 2,
   windowMinutes: 10,
   sizeHbar: 1,
+  sellPercent: null,
   sizeInOtherUnit: null,
   cooldownMinutes: null,
   maxExposurePercent: null,
@@ -320,5 +321,78 @@ describe("card metrics and evidence", () => {
     const mine = (await get("alice", "/cards")).json().cards;
     expect(mine[0]).toMatchObject({ id: armed.id, evidenceSource: "recorded", evidence: row!.evidence });
     expect((await get("bob", "/cards")).json().cards).toEqual([]);
+  });
+});
+
+describe("sell cards", () => {
+  const sellCard = {
+    sourceText: "sell a quarter of my SAUCE when it rises 3% within an hour",
+    conditions: { priceChangePct: 3, windowMin: 60, minMinutesSinceLastTrade: 30, maxExposurePct: 0 },
+    action: { side: "sell", tokenOut: TOKEN, sellPct: 25 },
+  };
+  let s: Harness;
+  let cookie: string;
+  beforeEach(async () => {
+    clearHabitCache();
+    s = await harness([alice], { history: async () => buySellHistory(8) });
+    cookie = await signIn(s.app, alice);
+  });
+  afterEach(() => s.close());
+  const send = (method: "GET" | "POST", url: string, payload?: unknown) =>
+    s.app.inject({ method, url, headers: { cookie }, ...(payload ? { payload: payload as object } : {}) });
+
+  it("arm on a vault that can sell, beside a buy card on the same token and numbers", async () => {
+    const vault = await giveVault(s, alice);
+    s.chain.allow(vault.address, TOKEN);
+    const sold = await send("POST", "/cards", { ...sellCard, confirmed: true });
+    expect(sold.statusCode).toBe(201);
+    expect(sold.json().card).toMatchObject({ status: "armed", action: { side: "sell", sellPct: 25 } });
+    expect(sold.json().card.sentence).toBe("When SAUCE rises 3% or more within 60 minutes, sell 25% of the SAUCE held, at most once every 30 minutes.");
+    const bought = await send("POST", "/cards", { ...sellCard, action: { tokenOut: TOKEN, sizeAmount: 25 }, confirmed: true });
+    expect(bought.json().card.status).toBe("armed");
+    expect((await send("POST", "/cards", { ...sellCard, confirmed: true })).statusCode).toBe(409);
+  });
+
+  it("are refused, before anything is saved, for a vault made before selling existed", async () => {
+    const vault = await giveVault(s, alice);
+    s.chain.vaults.get(vault.address.toLowerCase())!.version = 1;
+    const res = await send("POST", "/cards", { ...sellCard, confirmed: true });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toMatch(/made before selling existed/);
+    expect(await s.db.db.select().from(schema.cards)).toEqual([]);
+  });
+
+  it("refuse a sell action with an HBAR size, or a share over 100%", async () => {
+    await giveVault(s, alice);
+    expect((await send("POST", "/cards", { ...sellCard, action: { ...sellCard.action, sizeAmount: 1 }, confirmed: true })).statusCode).toBe(400);
+    expect((await send("POST", "/cards", { ...sellCard, action: { ...sellCard.action, sellPct: 150 }, confirmed: true })).statusCode).toBe(400);
+  });
+
+  it("habits show a buy and a sell habit; each arms and rejects on its own side", async () => {
+    const vault = await giveVault(s, alice);
+    s.chain.allow(vault.address, TOKEN);
+    const habits = (await send("GET", `/habits?account=${alice.accountId}`)).json().habits;
+    const buyH = habits.find((h: { habit: { side?: string } }) => h.habit.side === undefined);
+    const sellH = habits.find((h: { habit: { side?: string } }) => h.habit.side === "sell");
+    expect(buyH).toBeDefined();
+    expect(sellH.draft.action).toMatchObject({ side: "sell", tokenOut: TOKEN });
+    expect(sellH.sentence).toMatch(/you sold SAUCE after it rose/);
+
+    const buyCard = (await send("POST", "/habits/arm", { token: TOKEN, evidenceHash: buyH.evidenceHash })).json().card;
+    const wrongSign = await send("POST", "/habits/arm", { token: TOKEN, side: "sell", evidenceHash: sellH.evidenceHash, edit: { priceChangePct: -1 } });
+    expect(wrongSign.statusCode).toBe(400);
+    const sellArm = await send("POST", "/habits/arm", { token: TOKEN, side: "sell", evidenceHash: sellH.evidenceHash, edit: { sellPct: 40 } });
+    expect(sellArm.statusCode).toBe(201);
+    const sellCardRow = sellArm.json().card;
+    expect(sellCardRow).toMatchObject({ status: "armed", action: { side: "sell", sellPct: 40 } });
+
+    // Rejecting the sell habit pauses only its card; the buy habit's card keeps running.
+    expect((await send("POST", "/habits/reject", { token: TOKEN, side: "sell" })).statusCode).toBe(201);
+    const status = Object.fromEntries((await s.db.db.select().from(schema.cards)).map((r) => [r.id, r.status]));
+    expect(status[buyCard.id]).toBe("armed");
+    expect(status[sellCardRow.id]).toBe("paused");
+    const after = (await send("GET", `/habits?account=${alice.accountId}`)).json().habits;
+    expect(after.find((h: { habit: { side?: string } }) => h.habit.side === "sell").card.status).toBe("rejected");
+    expect(after.find((h: { habit: { side?: string } }) => h.habit.side === undefined).card.status).toBe("armed");
   });
 });

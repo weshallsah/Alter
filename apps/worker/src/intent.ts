@@ -38,16 +38,32 @@ export interface IntentInputs {
   slippageBps: number;
 }
 
-/** The intent a matched card produces. The reason is built from the card's own conditions, not by an LLM. */
-export function buildIntent(i: IntentInputs): Intent {
+/** Token units to sell: `pct` percent of `held`, rounded down. */
+export function sellUnits(held: bigint, pct: number): bigint {
+  return (held * BigInt(Math.round(pct * 100))) / 10_000n;
+}
+
+/** Tinybars a sale would bring at the spot price, with no fee and no price impact. */
+export function spotHbarOut(tokenUnits: bigint, priceHbar: number, tokenDecimals: number): bigint {
+  return BigInt(Math.floor((Number(tokenUnits) / 10 ** tokenDecimals) * priceHbar * TINYBARS_PER_HBAR));
+}
+
+/**
+ * The intent a matched card produces. The reason is built from the card's own conditions, not by an LLM.
+ * A sell card needs `sale`: the HBAR the sale is quoted to bring (what the Charter's limits measure) and its size in tokens.
+ */
+export function buildIntent(i: IntentInputs & { sale?: { hbar: number; tokens: number } }): Intent {
   const price = checkCard(i.card, i.market, i.agent).find((c) => c.name === "price_change");
+  const action = i.card.action;
+  if (action.side === "sell" && !i.sale) throw new Error("a sell intent needs its quoted sale");
   return {
     id: i.id,
     cardId: i.card.id,
+    ...(action.side === "sell" ? { side: "sell" as const, tokenAmount: i.sale!.tokens } : {}),
     tokenIn: "HBAR",
-    tokenOut: i.card.action.tokenOut,
+    tokenOut: action.tokenOut,
     tokenOutSymbol: i.tokenSymbol,
-    amountIn: i.card.action.sizeAmount,
+    amountIn: action.side === "sell" ? i.sale!.hbar : action.sizeAmount,
     expectedSlippageBps: i.slippageBps,
     reason: `Card matched. ${price?.detail ?? ""}`.trim(),
     createdAt: i.market.now,

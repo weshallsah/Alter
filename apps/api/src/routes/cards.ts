@@ -1,5 +1,16 @@
 import { idToAddress, type Address } from "@alter/chain";
-import { CardInputSchema, ConfirmInputSchema, canonicalTokenId, renderCard, safeTokenSymbol, sameTokenId, type Call } from "@alter/core";
+import {
+  CardInputSchema,
+  ConfirmInputSchema,
+  canonicalTokenId,
+  isSellAction,
+  renderCard,
+  safeTokenSymbol,
+  sameTokenId,
+  sideOf,
+  type Call,
+  type CardAction,
+} from "@alter/core";
 import { schema, type Db } from "@alter/db";
 import { and, desc, eq, isNotNull, ne, sql } from "drizzle-orm";
 import type { FastifyPluginAsync } from "fastify";
@@ -9,7 +20,7 @@ import { chainOf } from "../chain.js";
 import { cardFromExtraction, plainIssues, type KnownToken } from "../compile.js";
 import { HttpError, requireAccount, requireDb, type AppDeps } from "../deps.js";
 import { limited } from "../rate-limit.js";
-import { charterAllowToken, latestCharter, requireVault, setTokenAllowedCall } from "../vaults.js";
+import { charterAllowToken, latestCharter, requireSellingVault, requireVault, setTokenAllowedCall } from "../vaults.js";
 
 const { cards, decisions, intents } = schema;
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -39,10 +50,13 @@ export const MAX_ARMED_CARDS = 10;
 
 type Rule = Pick<CardRow, "conditions" | "action">;
 
-/** Same token and the same numbers: a second such card could only double a buy. */
+/** The size of a card's trade, side included: "buy:2" (HBAR) or "sell:25" (percent of the holding). */
+const sizeKey = (a: CardAction) => (isSellAction(a) ? `sell:${a.sellPct}` : `buy:${a.sizeAmount}`);
+
+/** Same token, same side and the same numbers: a second such card could only double a trade. */
 export const sameRule = (a: Rule, b: Rule) =>
   sameTokenId(a.action.tokenOut, b.action.tokenOut) &&
-  a.action.sizeAmount === b.action.sizeAmount &&
+  sizeKey(a.action) === sizeKey(b.action) &&
   a.conditions.priceChangePct === b.conditions.priceChangePct &&
   a.conditions.windowMin === b.conditions.windowMin &&
   a.conditions.minMinutesSinceLastTrade === b.conditions.minMinutesSinceLastTrade &&
@@ -69,7 +83,7 @@ export async function assertCanArm(tx: Tx, ownerAccountId: string, rule: Rule, e
 
 /**
  * Arm one card next to the owner's other armed cards. With `replaceHabit`, an earlier armed card drafted
- * from a habit on the same token is paused first: re-arming a habit swaps its card instead of adding one.
+ * from a habit on the same token and side is paused first: re-arming a habit swaps its card instead of adding one.
  */
 export async function armCard(tx: Tx, card: CardRow, opts: { replaceHabit?: boolean } = {}): Promise<CardRow> {
   if (opts.replaceHabit) {
@@ -82,6 +96,7 @@ export async function armCard(tx: Tx, card: CardRow, opts: { replaceHabit?: bool
           eq(cards.status, "armed"),
           ne(cards.id, card.id),
           isNotNull(cards.habit),
+          sql`coalesce(${cards.habit}->>'side', 'buy') = ${sideOf(card.action)}`,
           tokenOutIs(card.action.tokenOut),
         ),
       );
@@ -210,6 +225,7 @@ export const cardRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     if (charterBans(await latestCharter(db, accountId), tokenId)) {
       throw new HttpError(409, "Your Charter bans this token. Take it off the banned list first.");
     }
+    if (isSellAction(input.action)) await requireSellingVault(vault, chain.vaultVersion);
     const allowed = await chain.isTokenAllowed(vault.address as Address, idToAddress(tokenId));
     const calls: Call[] = allowed ? [] : [setTokenAllowedCall(vault, { tokenId, symbol: safeTokenSymbol(token.symbol, tokenId) }, true)];
     const row = await db.transaction(async (tx) => {

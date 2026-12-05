@@ -58,6 +58,8 @@ export const CARD_MIN_WAIT_MIN = 5;
 export const CARD_MIN_SIZE_HBAR = 0.5;
 /** Highest share of the wallet a card may buy its token up to, in percent. */
 export const CARD_MAX_EXPOSURE_PCT = 50;
+/** Least share of the holding a sell card may sell per trade, in percent. */
+export const CARD_MIN_SELL_PCT = 1;
 
 export const CardConditionsSchema = z.object({
   /** Signed percent move that triggers the card. Negative means a drop. */
@@ -69,7 +71,10 @@ export const CardConditionsSchema = z.object({
     .number()
     .int()
     .min(CARD_MIN_WAIT_MIN, `A card must wait at least ${CARD_MIN_WAIT_MIN} minutes between trades.`),
-  /** The card only fires while the token is below this share of the wallet's value. */
+  /**
+   * Share of the wallet's value, in percent, the token is held to. A buy card only fires while the token
+   * is below it (a ceiling); a sell card only fires while the token is above it (a floor; 0 sells down to nothing).
+   */
   maxExposurePct: z
     .number()
     .min(0)
@@ -77,13 +82,44 @@ export const CardConditionsSchema = z.object({
 });
 export type CardConditions = z.infer<typeof CardConditionsSchema>;
 
-/** Cards only buy a token with the wallet's HBAR. That is the one trade the wallet contract offers the agent. */
-export const CardActionSchema = z.object({
-  tokenOut: TokenIdSchema,
-  /** HBAR to spend each time the card fires. */
-  sizeAmount: AmountSchema.min(CARD_MIN_SIZE_HBAR, `A card must spend at least ${CARD_MIN_SIZE_HBAR} HBAR each time it buys.`),
-});
+export const TradeSideSchema = z.enum(["buy", "sell"]);
+export type TradeSide = z.infer<typeof TradeSideSchema>;
+
+/**
+ * Buy: spend HBAR on the token. `side` is left out on buy cards (every card saved before selling existed
+ * is a buy), so their stored JSON, and every hash over it, is unchanged.
+ */
+export const BuyActionSchema = z
+  .object({
+    side: z.literal("buy").optional(),
+    /** The token the card trades. */
+    tokenOut: TokenIdSchema,
+    /** HBAR to spend each time the card fires. */
+    sizeAmount: AmountSchema.min(CARD_MIN_SIZE_HBAR, `A card must spend at least ${CARD_MIN_SIZE_HBAR} HBAR each time it buys.`),
+  })
+  .strict();
+/** Sell: sell a share of the vault's holding of the token for HBAR. Needs a vault that can sell (version 2). */
+export const SellActionSchema = z
+  .object({
+    side: z.literal("sell"),
+    /** The token the card trades (here: sells for HBAR). */
+    tokenOut: TokenIdSchema,
+    /** Percent of the vault's holding of the token to sell each time the card fires. */
+    sellPct: z
+      .number()
+      .finite()
+      .min(CARD_MIN_SELL_PCT, `A sell card must sell at least ${CARD_MIN_SELL_PCT}% of the holding each time.`)
+      .max(100, "A sell card cannot sell more than 100% of the holding."),
+  })
+  .strict();
+export const CardActionSchema = z.union([BuyActionSchema, SellActionSchema]);
+export type BuyAction = z.infer<typeof BuyActionSchema>;
+export type SellAction = z.infer<typeof SellActionSchema>;
 export type CardAction = z.infer<typeof CardActionSchema>;
+
+/** "buy" or "sell"; an action without `side` is a buy. */
+export const sideOf = (action: { side?: TradeSide }): TradeSide => action.side ?? "buy";
+export const isSellAction = (action: CardAction): action is SellAction => action.side === "sell";
 
 export const CardSchema = z.object({
   id: z.uuid(),
@@ -107,13 +143,18 @@ export type CardStatusUpdate = z.infer<typeof CardStatusUpdateSchema>;
 export const IntentSchema = z.object({
   id: z.uuid(),
   cardId: z.uuid(),
-  /** Always the base token. */
+  /** Left out for a buy, like the card's own action. */
+  side: z.literal("sell").optional(),
+  /** Always the base token: the leg the Charter's HBAR limits are measured in. */
   tokenIn: z.literal(BASE_TOKEN),
+  /** The token traded: bought with HBAR, or sold for HBAR. */
   tokenOut: TokenIdSchema,
   /** Display name for tokenOut, used only in explanations. */
   tokenOutSymbol: z.string().optional(),
-  /** HBAR to spend. */
+  /** HBAR value of the trade: spent on a buy; expected to arrive on a sell (from a live quote). */
   amountIn: AmountSchema,
+  /** A sell's size in whole tokens. */
+  tokenAmount: AmountSchema.optional(),
   /** Slippage the trade is expected to suffer at this size (pool fee plus price impact), from a live quote. */
   expectedSlippageBps: BpsSchema,
   reason: z.string().min(1),
@@ -282,25 +323,34 @@ export const TradeSchema = z.object({
 export type Trade = z.infer<typeof TradeSchema>;
 
 /** A repeated way of buying one token, found in an account's history by code (no LLM). */
-export const HabitSchema = z.object({
-  token: TokenIdSchema,
-  /** Median price change before the supporting buys, in percent. Negative: a drop. */
-  medianDipPct: z.number().finite().negative(),
-  /** Median HBAR spent per supporting buy. */
-  medianSize: AmountSchema,
-  /** Median minutes between consecutive supporting buys. */
-  medianGapMin: z.number().min(0).finite(),
-  /** Median gain of sells over their matching buys, in percent. Shown only; never automated. */
-  takeProfitPct: z.number().finite().optional(),
-  /** Number of supporting buys. */
-  count: z.number().int().min(1),
-  /** Days from the first to the last supporting buy. */
-  periodDays: z.number().min(0).finite(),
-  /** Transaction IDs of the supporting buys, oldest first. */
-  evidenceTxIds: z.array(z.string().min(1)).min(1),
-  /** The window, in minutes, the dip was measured over. */
-  windowMin: z.number().int().positive().max(1440),
-});
+export const HabitSchema = z
+  .object({
+    /** Left out for a buy habit (every habit found before sell habits existed), so its evidence hash is unchanged. */
+    side: z.literal("sell").optional(),
+    token: TokenIdSchema,
+    /** Median price change before the supporting trades, in percent: negative (a drop) for buys, positive (a rise) for sells. */
+    medianDipPct: z.number().finite().refine((n) => n !== 0, "must not be 0"),
+    /** Median HBAR per supporting trade: spent on a buy, received for a sell. */
+    medianSize: AmountSchema,
+    /** Sell habits: median share of the then holding sold, in percent, where the history shows the holding. */
+    medianSellPct: z.number().positive().max(100).optional(),
+    /** Median minutes between consecutive supporting trades. */
+    medianGapMin: z.number().min(0).finite(),
+    /** Buy habits: median gain of sells over their matching buys, in percent. Shown only. */
+    takeProfitPct: z.number().finite().optional(),
+    /** Number of supporting trades. */
+    count: z.number().int().min(1),
+    /** Days from the first to the last supporting trade. */
+    periodDays: z.number().min(0).finite(),
+    /** Transaction IDs of the supporting trades, oldest first. */
+    evidenceTxIds: z.array(z.string().min(1)).min(1),
+    /** The window, in minutes, the move was measured over. */
+    windowMin: z.number().int().positive().max(1440),
+  })
+  .refine((h) => (h.side === "sell" ? h.medianDipPct > 0 : h.medianDipPct < 0), {
+    message: "a buy habit follows a drop, a sell habit a rise",
+    path: ["medianDipPct"],
+  });
 export type Habit = z.infer<typeof HabitSchema>;
 
 /** What replaying a card over past prices found. Counts only: no profit or loss. */

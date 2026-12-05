@@ -17,7 +17,7 @@ import { readSession, useNow, writeSession } from "@/lib/hooks";
 import { exitFast, spring } from "@/lib/motion";
 import type { ReviewCall } from "@/lib/describe-call";
 import type { ApprovalRow, Vault } from "@/lib/types";
-import { hbarText, txUrl } from "@/lib/vault-calls";
+import { hbarText, tokensText, txUrl } from "@/lib/vault-calls";
 import { useVaultState } from "@/lib/vault-state";
 import { useWallet } from "@/lib/wallet";
 import { plainWalletError, txIdOf } from "@/lib/wallet/errors";
@@ -29,14 +29,14 @@ const SCHEDULE_LIFE_MS = 30 * 60_000;
 /** Every answer names the schedule it checked, so a check never vouches for a different schedule. */
 type ScheduleState = { scheduleId: string | null } & (
   | { state: "loading" }
-  | { state: "ok"; call: ReviewCall; notes: { token: string; minOut: string } }
+  | { state: "ok"; call: ReviewCall; notes: { token: string; minOut: string; sold?: string } }
   | { state: "refused"; problems: string[] }
   | { state: "unread"; message: string }
 );
 
 const REFUSAL = "This request doesn't match what Alter showed you, so it can't be signed.";
 
-/** Reads the schedule from Hedera and checks it is the ownerSwap the ask shows, before anything can be signed. */
+/** Reads the schedule from Hedera and checks it is the ownerSwap or ownerSell the ask shows, before anything can be signed. */
 function useScheduleCheck(a: ApprovalRow, vault: Vault | null, token: string): [ScheduleState, () => void] {
   const [check, setCheck] = useState<ScheduleState>({ scheduleId: null, state: "loading" });
   const [attempt, setAttempt] = useState(0);
@@ -53,27 +53,37 @@ function useScheduleCheck(a: ApprovalRow, vault: Vault | null, token: string): [
       const schedule = await m.fetchSchedule(scheduleId);
       const decoded = m.decodeSchedule(schedule.transaction_body);
       const minAmountOut = a.minAmountOut && /^\d+$/.test(a.minAmountOut) ? BigInt(a.minAmountOut) : null;
+      const decimals = await m.fetchDecimals(a.intent.tokenOut);
+      const sell = a.intent.side === "sell";
+      // A sale is checked in token units, so its size can only be matched once the token's decimals are known.
+      const amountIn = sell
+        ? decimals === null || a.intent.tokenAmount == null ? null : m.toUnits(a.intent.tokenAmount, decimals)
+        : m.toTinybar(a.intent.amountIn);
       const problems = m.checkSchedule(decoded, {
         vault: { contractId: vaultId, address: vaultAddress },
         owner,
         tokenOut: a.intent.tokenOut,
-        amountInTinybar: m.toTinybar(a.intent.amountIn),
+        ...(sell ? { side: "sell" as const } : {}),
+        amountIn,
         minAmountOut,
       }, schedule);
       if (problems.length) return { scheduleId, state: "refused", problems };
-      const decimals = await m.fetchDecimals(a.intent.tokenOut);
       const min = decoded.minAmountOut!;
       return {
         scheduleId,
         state: "ok",
         call: {
-          label: `Buy ${token} with ${hbarText(a.intent.amountIn)} HBAR from your vault`,
+          label: sell
+            ? `Sell ${tokensText(a.intent.tokenAmount ?? 0)} ${token} from your vault for about ${hbarText(a.intent.amountIn)} HBAR`
+            : `Buy ${token} with ${hbarText(a.intent.amountIn)} HBAR from your vault`,
           contractId: decoded.contractNum ?? vaultId,
-          fn: "ownerSwap",
+          fn: sell ? "ownerSell" : "ownerSwap",
           args: [decoded.tokenOut!, decoded.amountIn!.toString(), min.toString()],
           gas: decoded.gas,
         },
-        notes: { token, minOut: decimals === null ? `${min} of the smallest unit` : `${m.unitsText(min, decimals)} ${token}` },
+        notes: sell
+          ? { token, minOut: `${m.unitsText(min, 8)} HBAR`, sold: `${tokensText(a.intent.tokenAmount ?? 0)} ${token}` }
+          : { token, minOut: decimals === null ? `${min} of the smallest unit` : `${m.unitsText(min, decimals)} ${token}` },
       };
     })().then(
       (next) => alive && setCheck(next),
@@ -82,7 +92,7 @@ function useScheduleCheck(a: ApprovalRow, vault: Vault | null, token: string): [
     return () => {
       alive = false;
     };
-  }, [a.scheduleId, a.minAmountOut, a.intent.tokenOut, a.intent.amountIn, vaultId, vaultAddress, owner, token, attempt]);
+  }, [a.scheduleId, a.minAmountOut, a.intent.tokenOut, a.intent.amountIn, a.intent.side, a.intent.tokenAmount, vaultId, vaultAddress, owner, token, attempt]);
   const current: ScheduleState = check.scheduleId === a.scheduleId ? check : { scheduleId: a.scheduleId, state: "loading" };
   return [current, () => setAttempt((n) => n + 1)];
 }
@@ -151,6 +161,11 @@ function ApprovalItem({ approval: a, now, limit }: { approval: ApprovalRow; now:
   const stalled = useStalled(stage === "waiting" && wallet.status === "signing");
 
   const token = a.intent.tokenOutSymbol ?? a.intent.tokenOut;
+  const sell = a.intent.side === "sell";
+  const verb = sell ? "sell" : "buy";
+  const what = sell
+    ? `sell ${tokensText(a.intent.tokenAmount ?? 0)} ${token} for about ${hbarText(a.intent.amountIn)} HBAR`
+    : `buy ${token} with ${hbarText(a.intent.amountIn)} HBAR`;
   const leftMs = Date.parse(a.createdAt) + SCHEDULE_LIFE_MS - now;
   const expired = leftMs <= 0;
   const busy = rejecting || gone || saving;
@@ -209,7 +224,7 @@ function ApprovalItem({ approval: a, now, limit }: { approval: ApprovalRow; now:
     writeSession(signedKey, null);
     setCelebrate(claimFirst(wallet.me?.accountId, "trade"));
     setStage("success");
-    toast({ title: `Signed. The ${token} buy runs when Hedera executes it.`, view: { href: txUrl(txId) } });
+    toast({ title: `Signed. The ${token} ${verb} runs when Hedera executes it.`, view: { href: txUrl(txId) } });
     // A beat on the success state before the item leaves for the Log.
     await new Promise((r) => setTimeout(r, 1400));
     leave("Asked, you signed");
@@ -220,7 +235,7 @@ function ApprovalItem({ approval: a, now, limit }: { approval: ApprovalRow; now:
     setError(null);
     try {
       await api(`/approvals/${a.id}`, "POST", { approved: false });
-      toast({ title: `Declined. Alter won't buy ${token}.` });
+      toast({ title: `Declined. Alter won't ${verb} ${token}.` });
       leave("Asked, you rejected");
     } catch (err) {
       setError((err as Error).message);
@@ -242,8 +257,11 @@ function ApprovalItem({ approval: a, now, limit }: { approval: ApprovalRow; now:
     >
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <p className="text-[15px] font-medium">Buy {token}</p>
+          <p className="text-[15px] font-medium">
+            {sell ? "Sell" : "Buy"} {token}
+          </p>
           <Money hbar={a.intent.amountIn} className="mt-2" />
+          {sell ? <p className="tx-sub mt-1 text-[13px] leading-[18px] tabular-nums">{`${tokensText(a.intent.tokenAmount ?? 0)} ${token}, for about this much`}</p> : null}
         </div>
         <span className={expired ? "tx-chip flex-none tx-ask-danger" : "tx-chip flex-none"}>
           {expired ? "Expired" : `Expires in ${Math.max(1, Math.ceil(leftMs / 60_000))} min`}
@@ -265,9 +283,9 @@ function ApprovalItem({ approval: a, now, limit }: { approval: ApprovalRow; now:
         {stage === "waiting" ? (
           <TxWaiting stalled={stalled} onCancel={wallet.cancelSigning} />
         ) : stage === "sending" ? (
-          <TxSending text="Saving your signature with Alter. Hedera runs the buy once it has it." />
+          <TxSending text={`Saving your signature with Alter. Hedera runs the ${verb} once it has it.`} />
         ) : stage === "success" ? (
-          <TxSuccess title={`The ${token} buy is signed`} text="Hedera runs it from your vault." hbar={a.intent.amountIn} txIds={signedTxId ? [signedTxId] : []} confetti={celebrate} />
+          <TxSuccess title={`The ${token} ${verb} is signed`} text="Hedera runs it from your vault." hbar={a.intent.amountIn} txIds={signedTxId ? [signedTxId] : []} confetti={celebrate} />
         ) : stage === "error" && error ? (
           <TxError reason={error} txId={signedTxId ?? failedTx}>
             <div className="mt-5 flex w-full flex-col gap-2 sm:flex-row sm:justify-center">
@@ -308,7 +326,7 @@ function ApprovalItem({ approval: a, now, limit }: { approval: ApprovalRow; now:
                     label="Hold to sign"
                     busyLabel="Signing"
                     doneLabel="Signed"
-                    description={`Press and hold to sign schedule ${a.scheduleId ?? ""}: buy ${token} with ${hbarText(a.intent.amountIn)} HBAR.`}
+                    description={`Press and hold to sign schedule ${a.scheduleId ?? ""}: ${what}.`}
                     disabled={expired || busy || !a.scheduleId || !checked}
                     onComplete={sign}
                     className="sm:min-w-[220px]"

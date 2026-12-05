@@ -1,6 +1,7 @@
 // Pure helpers for the Habits panel: the lines it shows and the checks it makes before calling the API.
 
-import type { CardConditions, CardDraft, EvidenceTrade, ReplayReport } from "./types";
+import { sizeOf } from "./card-size";
+import { isSell, type CardConditions, type CardDraft, type EvidenceTrade, type ReplayReport } from "./types";
 
 const plural = (n: number, one: string, many: string = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -76,7 +77,7 @@ export function editFormOf(draft: Pick<CardDraft, "conditions" | "action">): Edi
     windowMin: String(c.windowMin),
     minMinutesSinceLastTrade: String(c.minMinutesSinceLastTrade),
     maxExposurePct: String(c.maxExposurePct),
-    sizeAmount: String(draft.action.sizeAmount),
+    sizeAmount: String(sizeOf(draft.action)),
   };
 }
 
@@ -96,13 +97,18 @@ export function parseEdit(
   const exposure = num(form.maxExposurePct);
   const size = num(form.sizeAmount);
 
-  if (!Number.isFinite(trigger) || trigger >= 0) return { ok: false, error: "Trigger must be a negative percent, for example -1.5." };
+  const sell = isSell(draft.action);
+  if (!Number.isFinite(trigger) || (sell ? trigger <= 0 : trigger >= 0)) {
+    return { ok: false, error: sell ? "Trigger must be a positive percent, for example 1.5." : "Trigger must be a negative percent, for example -1.5." };
+  }
   if (!Number.isInteger(windowMin) || windowMin < 1 || windowMin > 1440) {
     return { ok: false, error: "Window must be a whole number of minutes from 1 to 1440." };
   }
   if (!Number.isInteger(wait) || wait < 0) return { ok: false, error: "Wait must be a whole number of minutes, 0 or more." };
   if (!Number.isFinite(exposure) || exposure < 0 || exposure > 100) return { ok: false, error: "Max exposure must be from 0 to 100 percent." };
-  if (!Number.isFinite(size) || size <= 0) return { ok: false, error: "Size must be an amount of HBAR greater than 0." };
+  if (!Number.isFinite(size) || size <= 0 || (sell && size > 100)) {
+    return { ok: false, error: sell ? "Size must be a percent of the holding from 1 to 100." : "Size must be an amount of HBAR greater than 0." };
+  }
 
   const c = draft.conditions;
   const edit: HabitEdit = {};
@@ -110,7 +116,7 @@ export function parseEdit(
   if (windowMin !== c.windowMin) edit.windowMin = windowMin;
   if (wait !== c.minMinutesSinceLastTrade) edit.minMinutesSinceLastTrade = wait;
   if (exposure !== c.maxExposurePct) edit.maxExposurePct = exposure;
-  if (size !== draft.action.sizeAmount) edit.sizeAmount = size;
+  if (size !== sizeOf(draft.action)) edit.sizeAmount = size;
   return { ok: true, edit };
 }
 

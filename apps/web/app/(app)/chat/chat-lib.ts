@@ -1,5 +1,6 @@
 import { durationWords } from "../../../lib/habits";
-import type { Call, CardRow, CompileResult } from "../../../lib/types";
+import { moveWord, sizeLabel, sizeText } from "../../../lib/card-size";
+import { isSell, type Call, type CardRow, type CompileResult } from "../../../lib/types";
 
 export type CompiledCard = Extract<CompileResult, { status: "ok" }>;
 
@@ -204,14 +205,15 @@ export { describeCall } from "../../../lib/describe-call";
 /** The card's numbers as label/value pairs, the same words the Habits place uses. */
 export function cardFigures(card: CompiledCard["card"]): { label: string; value: string }[] {
   const c = card.conditions;
-  const move = c.priceChangePct < 0 ? "Drop" : "Rise";
+  const sell = isSell(card.action);
   const figures = [
-    { label: move, value: `${Math.abs(c.priceChangePct)}%` },
+    { label: moveWord(c.priceChangePct), value: `${Math.abs(c.priceChangePct)}%` },
     { label: "Within", value: durationWords(c.windowMin) },
-    { label: "Buy", value: `${card.action.sizeAmount} HBAR` },
+    { label: sizeLabel(card.action), value: sizeText(card.action) },
     { label: "Then wait", value: durationWords(c.minMinutesSinceLastTrade) },
   ];
-  if (c.maxExposurePct < 100) figures.push({ label: "Stop at", value: `${c.maxExposurePct}% of vault` });
+  // A buy card's exposure is a ceiling, a sell card's a floor (0: none).
+  if (sell ? c.maxExposurePct > 0 : c.maxExposurePct < 100) figures.push({ label: sell ? "Keep at least" : "Stop at", value: `${c.maxExposurePct}% of vault` });
   return figures;
 }
 

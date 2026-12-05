@@ -26,7 +26,10 @@ export interface Wallet {
   /** Fetches the nonce and the exact message, so the tray can show it before signing. */
   prepareSignIn: () => Promise<SignInRequest>;
   signIn: (prepared?: SignInRequest) => Promise<Me>;
-  /** `vault`: the contract the call must target; defaults to the signed-in vault (pass it for a vault just deployed). */
+  /**
+   * `vault`: the contract the call must target; defaults to the signed-in vault, and to its old vault too while the
+   * owner moves funds out of it (pass it for a vault just deployed).
+   */
   signCall: (call: Call, opts?: { vault?: string } & LateOpts) => Promise<string>;
   signSchedule: (scheduleId: string, opts?: LateOpts) => Promise<string>;
   /** Gives up on a wallet that never answered: the pending signature rejects and the status resets. */
@@ -271,7 +274,11 @@ export function WalletProvider({ children }: { children: ReactNode }) {
 
   const signCall = useCallback(
     (call: Call, opts?: { vault?: string } & LateOpts) =>
-      execute(async () => (await import("./transactions")).contractExecuteTx(call, opts?.vault ?? meRef.current?.vault?.contractId), opts?.onLate),
+      execute(async () => {
+        const me = meRef.current;
+        const vaults = opts?.vault ? [opts.vault] : [me?.vault?.contractId, me?.vault?.movingFrom?.contractId];
+        return (await import("./transactions")).callTx(call, vaults, me?.accountId ?? "");
+      }, opts?.onLate),
     [execute],
   );
   const signSchedule = useCallback(

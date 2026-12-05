@@ -24,11 +24,11 @@ interface Point {
   amountIn?: number;
 }
 
-const WHAT: Record<MarkKind, string> = {
-  matched: "You bought, and Alter would have too",
-  extra: "Only Alter would have bought",
-  missed: "You bought; Alter would have skipped it",
-};
+const whatOf = (did: string): Record<MarkKind, string> => ({
+  matched: `You ${did}, and Alter would have too`,
+  extra: `Only Alter would have ${did}`,
+  missed: `You ${did}; Alter would have skipped it`,
+});
 
 /** One mark per moment: a matched pair sits on your buy, a lone fire is "extra", a lone buy is "missed". */
 function pointsOf(marks: ChartMark[]): Point[] {
@@ -48,13 +48,17 @@ export function ReplayChart({
   buys,
   replay,
   tokenSymbol,
+  sell = false,
 }: {
   prices: PricePoint[];
   period: { from: string; to: string };
+  /** The owner's trades on the habit's side: buys, or sales for a sell habit. */
   buys: FoundHabit["buys"];
   replay: ReplayReport;
   tokenSymbol: string;
+  sell?: boolean;
 }) {
+  const did = sell ? "sold" : "bought";
   const uid = useId().replace(/:/g, "");
   const clipId = `replay-reveal-${uid}`;
   const fillId = `replay-fill-${uid}`;
@@ -121,7 +125,7 @@ export function ReplayChart({
         style={{ height: total }}
         tabIndex={0}
         role="group"
-        aria-label={chartLabel(replay, tokenSymbol)}
+        aria-label={chartLabel(replay, tokenSymbol, sell)}
         data-testid="replay-chart"
         onPointerMove={onMove}
         onPointerDown={onMove}
@@ -187,7 +191,7 @@ export function ReplayChart({
             <p className="text-[13px] leading-[18px] text-sub tabular-nums">
               {shortDate(shown.at)} · {clockTime(shown.at)}
             </p>
-            <p className="mt-1 text-[15px] leading-5 font-medium text-ink">{WHAT[shown.kind]}</p>
+            <p className="mt-1 text-[15px] leading-5 font-medium text-ink">{whatOf(did)[shown.kind]}</p>
             <p className="mt-1 text-[13px] leading-[18px] whitespace-nowrap text-sub tabular-nums">
               {formatPrice(shown.price)}
               {" "}HBAR per {tokenSymbol}
@@ -256,6 +260,6 @@ function timeTicks(from: string, to: string, count: number): { at: string; f: nu
   });
 }
 
-function chartLabel(r: ReplayReport, symbol: string): string {
-  return `${symbol} price over the period with your ${r.realTrades} buys and the ${r.fired} times Alter would have bought: ${r.coincided} matched, ${r.extra} only Alter, ${r.missed} missed. Use the arrow keys to step through them.`;
+function chartLabel(r: ReplayReport, symbol: string, sell: boolean): string {
+  return `${symbol} price over the period with your ${r.realTrades} ${sell ? "sales" : "buys"} and the ${r.fired} times Alter would have ${sell ? "sold" : "bought"}: ${r.coincided} matched, ${r.extra} only Alter, ${r.missed} missed. Use the arrow keys to step through them.`;
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowUpRight, ChartPieSlice, Coins, Timer, TrendDown } from "@phosphor-icons/react";
+import { ArrowLeft, ArrowUpRight, ChartPieSlice, Coins, Timer, TrendDown, TrendUp } from "@phosphor-icons/react";
 import { useMemo, useState, type ReactNode } from "react";
 import { AccountChip } from "@/components/account-chip";
 import { TokenMark } from "@/components/dashboard/rows";
@@ -10,7 +10,8 @@ import { RollingNumber } from "@/components/rolling-number";
 import { useAdvanced } from "@/lib/advanced";
 import { cx } from "@/lib/cx";
 import { durationParts, durationWords } from "@/lib/habits";
-import type { CardDraft, FoundHabit, ReplayReport } from "@/lib/types";
+import { tradeHbar } from "@/lib/card-size";
+import { isSell, type CardDraft, type FoundHabit, type ReplayReport } from "@/lib/types";
 import { type CardState } from "./habit-card";
 import { cardSentence, clockTime, missReason, rangeWords, replayPeriod, shortDate } from "./model";
 import { Glyph, ReplayChart } from "./replay-chart";
@@ -56,6 +57,7 @@ export function HabitDetail({
   const advanced = useAdvanced();
   const canDraw = Boolean(prices && !prices.error && prices.points.length > 1 && replay && period);
   const h = found.habit;
+  const sellHabit = h.side === "sell";
   const sym = found.tokenSymbol;
 
   return (
@@ -70,27 +72,31 @@ export function HabitDetail({
         <div className="min-w-0">
           <div className="flex items-center gap-3">
             <TokenMark symbol={sym} />
-            <h2 className="serif-title text-ink">{sym} dip buyer</h2>
+            <h2 className="serif-title text-ink">{sym} {sellHabit ? "rise seller" : "dip buyer"}</h2>
           </div>
           <p className="mt-4 max-w-[640px] text-[20px] leading-[1.4] tracking-[-0.015em] text-pretty text-ink" data-testid="habit-sentence">
-            You bought {sym} {h.count} times in {durationWords(h.periodDays * 1440)}, each after a drop of about {Math.abs(h.medianDipPct)}% within {durationWords(h.windowMin)}.
+            You {sellHabit ? "sold" : "bought"} {sym} {h.count} times in {durationWords(h.periodDays * 1440)}, each after a {sellHabit ? "rise" : "drop"} of about {Math.abs(h.medianDipPct)}% within {durationWords(h.windowMin)}.
           </p>
           {advanced ? <p className="mt-2 text-[13px] leading-[18px] text-sub">{found.sentence}</p> : null}
         </div>
         <div className="flex flex-none flex-wrap items-center gap-3 md:flex-col md:items-end">
           <AccountChip id={account} size="md" />
           <Chip>
-            {h.count} of {found.buys.length} buys fit
+            {h.count} of {found.buys.length} {sellHabit ? "sales" : "buys"} fit
           </Chip>
         </div>
       </Tile>
 
       <dl className="grid grid-cols-2 gap-4 md:grid-cols-5">
-        <Stat index={1} label="Dip" value={Math.abs(h.medianDipPct)} unit="%" />
+        <Stat index={1} label={sellHabit ? "Rise" : "Dip"} value={Math.abs(h.medianDipPct)} unit="%" />
         <Stat index={2} label="Window" {...minutes(h.windowMin)} />
-        <Stat index={3} label="Size" value={h.medianSize} unit="HBAR" />
+        {sellHabit && h.medianSellPct !== undefined ? (
+          <Stat index={3} label="Sold" value={h.medianSellPct} unit="% held" />
+        ) : (
+          <Stat index={3} label="Size" value={h.medianSize} unit="HBAR" />
+        )}
         <Stat index={4} label="About every" {...minutes(h.medianGapMin)} />
-        <Stat index={5} label="Buys" value={h.count} className="col-span-2 md:col-span-1" />
+        <Stat index={5} label={sellHabit ? "Sales" : "Buys"} value={h.count} className="col-span-2 md:col-span-1" />
       </dl>
 
       <div className="flex flex-col gap-4 lg:grid lg:grid-cols-3 lg:items-stretch">
@@ -101,10 +107,10 @@ export function HabitDetail({
           </div>
           <div className="mt-8">
             {canDraw && period && replay && prices ? (
-              <ReplayChart prices={prices.points} period={period} buys={found.buys} replay={replay} tokenSymbol={sym} />
+              <ReplayChart prices={prices.points} period={period} buys={found.buys} replay={replay} tokenSymbol={sym} sell={sellHabit} />
             ) : (
               <p className="flex min-h-[160px] items-center text-[15px] text-sub">
-                {prices?.error ?? (found.replay === null ? "No price history for this token, so there is nothing to replay." : "No buys to replay.")}
+                {prices?.error ?? (found.replay === null ? "No price history for this token, so there is nothing to replay." : `No ${sellHabit ? "sales" : "buys"} to replay.`)}
               </p>
             )}
           </div>
@@ -163,10 +169,11 @@ function OutcomeTile({ found, draft, replay, index }: { found: FoundHabit; draft
     );
   }
   const total = replay.coincided + replay.extra + replay.missed;
+  const [did, trades] = isSell(draft.action) ? ["sold", "sales"] : ["bought", "buys"];
   const rows = [
-    { kind: "matched" as const, n: replay.coincided, label: "Matched", why: `you bought within ${within(replay.toleranceMin)} of when Alter would have`, bar: "bg-lime" },
-    { kind: "extra" as const, n: replay.extra, label: "Only Alter", why: "times only Alter would have bought", bar: "bg-pink" },
-    { kind: "missed" as const, n: replay.missed, label: "Missed", why: "your buys Alter would skip", bar: "bg-[var(--grey)]" },
+    { kind: "matched" as const, n: replay.coincided, label: "Matched", why: `you ${did} within ${within(replay.toleranceMin)} of when Alter would have`, bar: "bg-lime" },
+    { kind: "extra" as const, n: replay.extra, label: "Only Alter", why: `times only Alter would have ${did}`, bar: "bg-pink" },
+    { kind: "missed" as const, n: replay.missed, label: "Missed", why: `your ${trades} Alter would skip`, bar: "bg-[var(--grey)]" },
   ];
   return (
     <Tile index={index} label="How it came out" className="flex flex-col">
@@ -204,16 +211,20 @@ function OutcomeTile({ found, draft, replay, index }: { found: FoundHabit; draft
 }
 
 function whyLine(found: FoundHabit, draft: CardDraft, r: ReplayReport): string {
+  const sell = isSell(draft.action);
+  const [did, trades, does, moves, moveWords] = sell
+    ? ["sold", "sales", "sells", "rises", "rises"]
+    : ["bought", "buys", "buys", "falls", "drops"];
   const fit = `That's why it matches ${r.coincided} of ${r.realTrades}.`;
   const wait = draft.conditions.minMinutesSinceLastTrade;
   const reason = missReason(r, found.buys, wait);
   if (!reason)
     return r.extra > 0
-      ? `Alter would have bought every time you did, and ${r.extra} more ${r.extra === 1 ? "time" : "times"}.`
-      : "Alter would have bought every time you did, and never when you didn't.";
-  if (reason.cause === "wait") return `Alter waits at least ${durationWords(wait)} between buys, so it skips your quick repeats. ${fit}`;
+      ? `Alter would have ${did} every time you did, and ${r.extra} more ${r.extra === 1 ? "time" : "times"}.`
+      : `Alter would have ${did} every time you did, and never when you didn't.`;
+  if (reason.cause === "wait") return `Alter waits at least ${durationWords(wait)} between ${trades}, so it skips your quick repeats. ${fit}`;
   const c = draft.conditions;
-  return `Alter only buys after ${found.tokenSymbol} falls ${Math.abs(c.priceChangePct)}% within ${durationWords(c.windowMin)}, and some of your buys came after smaller drops. ${fit}`;
+  return `Alter only ${does} after ${found.tokenSymbol} ${moves} ${Math.abs(c.priceChangePct)}% within ${durationWords(c.windowMin)}, and some of your ${trades} came after smaller ${moveWords}. ${fit}`;
 }
 
 /** The rule as four labelled lines, on a pastel cyan feature tile, with Arm and Change numbers. */
@@ -236,11 +247,29 @@ function CardTile({
 }) {
   const c = draft.conditions;
   const wait = c.minMinutesSinceLastTrade;
+  const a = draft.action;
+  const sell = isSell(a);
   const lines = [
-    { icon: <TrendDown />, label: "When", text: `${sym} falls ${Math.abs(c.priceChangePct)}% or more within ${durationWords(c.windowMin)}` },
-    { icon: <Coins />, label: "Buy", text: `${draft.action.sizeAmount}${THIN}HBAR of ${sym}` },
-    { icon: <Timer />, label: "At most", text: wait <= 0 ? "No wait between buys" : wait === 1 ? "Once a minute" : `Once every ${durationWords(wait)}` },
-    { icon: <ChartPieSlice />, label: "Only while", text: c.maxExposurePct >= 100 ? `Any share of your vault is ${sym}` : `${sym} is under ${c.maxExposurePct}% of your vault` },
+    {
+      icon: sell ? <TrendUp /> : <TrendDown />,
+      label: "When",
+      text: `${sym} ${sell ? "rises" : "falls"} ${Math.abs(c.priceChangePct)}% or more within ${durationWords(c.windowMin)}`,
+    },
+    sell
+      ? { icon: <Coins />, label: "Sell", text: `${a.sellPct}% of your ${sym} for HBAR` }
+      : { icon: <Coins />, label: "Buy", text: `${a.sizeAmount}${THIN}HBAR of ${sym}` },
+    { icon: <Timer />, label: "At most", text: wait <= 0 ? `No wait between ${sell ? "sales" : "buys"}` : wait === 1 ? "Once a minute" : `Once every ${durationWords(wait)}` },
+    {
+      icon: <ChartPieSlice />,
+      label: "Only while",
+      text: sell
+        ? c.maxExposurePct <= 0
+          ? `Your vault holds any ${sym}`
+          : `${sym} is over ${c.maxExposurePct}% of your vault`
+        : c.maxExposurePct >= 100
+          ? `Any share of your vault is ${sym}`
+          : `${sym} is under ${c.maxExposurePct}% of your vault`,
+    },
   ];
   return (
     <Tile index={index} label="The card" className={cx("relative overflow-hidden !bg-cyan-tile text-on-pastel", className)}>
@@ -270,17 +299,19 @@ function CardTile({
   );
 }
 
-/** Every buy of the token in the period, newest first, each marked Matched or Missed and opening HashScan. */
+/** Every buy (or, for a sell habit, every sale) of the token in the period, newest first, each marked Matched or Missed and opening HashScan. */
 function EvidenceTile({ found, replay, index, className }: { found: FoundHabit; replay: ReplayReport | null; index: number; className?: string }) {
   const advanced = useAdvanced();
   const [all, setAll] = useState(false);
   const matched = new Set(replay?.fires.map((f) => f.matchedTxId).filter(Boolean));
   const buys = [...found.buys].sort((a, b) => (a.ts < b.ts ? 1 : -1));
   const shown = all ? buys : buys.slice(0, EVIDENCE_SHOWN);
+  const sell = found.habit.side === "sell";
+  const [one, many] = sell ? ["sale", "sales"] : ["buy", "buys"];
   return (
-    <Tile index={index} label="Your buys" className={className}>
-      <TileHead title="Your buys" serif>
-        <Chip>{buys.length === 1 ? "1 buy" : `${buys.length} buys`}</Chip>
+    <Tile index={index} label={`Your ${many}`} className={className}>
+      <TileHead title={`Your ${many}`} serif>
+        <Chip>{buys.length === 1 ? `1 ${one}` : `${buys.length} ${many}`}</Chip>
       </TileHead>
       <ul className="mt-6 flex flex-col gap-5" data-testid="evidence">
         {shown.map((b) => (
@@ -289,10 +320,10 @@ function EvidenceTile({ found, replay, index, className }: { found: FoundHabit; 
               <TokenMark symbol={found.tokenSymbol} />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[16px] leading-5 font-medium text-ink">
-                  Bought {found.tokenSymbol}
+                  {sell ? "Sold" : "Bought"} {found.tokenSymbol}
                   <span className="hidden sm:inline">
                     {" · "}
-                    {b.amountIn}
+                    {tradeHbar(b)}
                     {THIN}HBAR
                   </span>
                 </p>
@@ -302,7 +333,7 @@ function EvidenceTile({ found, replay, index, className }: { found: FoundHabit; 
                   ) : (
                     <>
                       <span className="sm:hidden">
-                        {b.amountIn}
+                        {tradeHbar(b)}
                         {THIN}HBAR ·{" "}
                       </span>
                       {shortDate(b.ts)} · {clockTime(b.ts)}

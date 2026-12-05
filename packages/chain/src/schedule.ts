@@ -16,8 +16,13 @@ export interface OwnerSwapSchedule {
   wallet: Address;
   /** The owner's account: payer of the scheduled call, so its signature is required and it is msg.sender. */
   ownerId: string;
+  /** "sell" schedules ownerSell(); left out, ownerSwap() (a buy). */
+  side?: "sell";
+  /** The token bought, or sold. */
   tokenOut: Address;
+  /** Buy: tinybars to spend. Sell: the token amount to sell, in its smallest unit. */
   amountInTinybar: bigint;
+  /** Buy: least tokens back. Sell: least tinybars back. */
   minAmountOut: bigint;
   /** Makes the schedule unique; identical schedules are rejected by the network. */
   memo: string;
@@ -34,7 +39,13 @@ export async function createOwnerSwapSchedule(agent: Client, s: OwnerSwapSchedul
     .setContractId(ContractId.fromEvmAddress(0, 0, s.wallet))
     .setGas(400_000)
     .setFunctionParameters(
-      hexToBytes(encodeFunctionData({ abi: walletAbi, functionName: "ownerSwap", args: [s.tokenOut, s.amountInTinybar, s.minAmountOut] })),
+      hexToBytes(
+        encodeFunctionData({
+          abi: walletAbi,
+          functionName: s.side === "sell" ? "ownerSell" : "ownerSwap",
+          args: [s.tokenOut, s.amountInTinybar, s.minAmountOut],
+        }),
+      ),
     );
   const tx = new ScheduleCreateTransaction()
     .setScheduledTransaction(inner)

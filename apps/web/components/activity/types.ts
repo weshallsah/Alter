@@ -1,4 +1,5 @@
 import type { CardMetrics, Verdict } from "@/lib/types";
+import { tokensText } from "@/lib/vault-calls";
 
 export type Range = "1h" | "24h" | "7d";
 export const RANGES: { id: Range; label: string; spoken: string }[] = [
@@ -133,6 +134,7 @@ const VAULT_REASONS: [string, (sym: string, amt: string) => string][] = [
   ["token is not allowed", (sym) => `${sym} isn't allowed in it`],
   ["per-trade limit", (_s, amt) => `${amt} HBAR is over its per-trade limit`],
   ["daily cap", () => "today's cap is used up"],
+  ["does not hold enough of the token", (sym) => `it doesn't hold enough ${sym} to sell`],
   ["does not hold enough", () => "it doesn't hold enough HBAR"],
 ];
 
@@ -146,18 +148,21 @@ interface DecisionLike {
   txStatus: string | null;
   explanation: string;
   checks: { name: string; pass: boolean; detail: string }[];
-  intent: { amountIn: number; tokenOut: string; tokenOutSymbol: string | null };
+  intent: { side?: "buy" | "sell"; amountIn: number; tokenAmount?: number | null; tokenOut: string; tokenOutSymbol: string | null };
 }
 
 /** One short line to the owner for a log row: what happened and why, in the second person. */
 export function plainLine(d: DecisionLike): string {
   const sym = d.intent.tokenOutSymbol ?? d.intent.tokenOut;
   const amt = num(d.intent.amountIn);
-  if (d.event === "approved") return `You signed. Alter bought ${amt} HBAR of ${sym}.`;
-  if (d.event === "rejected") return `You declined. Alter didn't buy ${sym}.`;
+  const sell = d.intent.side === "sell";
+  // A sale is sized in tokens and measured, like a buy, in HBAR: "sold 5 SAUCE for about 2 HBAR".
+  const did = sell ? `sold ${d.intent.tokenAmount != null ? `${tokensText(d.intent.tokenAmount)} ` : ""}${sym} for about ${amt} HBAR` : `bought ${amt} HBAR of ${sym}`;
+  if (d.event === "approved") return `You signed. Alter ${did}.`;
+  if (d.event === "rejected") return `You declined. Alter didn't ${sell ? "sell" : "buy"} ${sym}.`;
   const { verdict, rule } = shownVerdict(d);
   if (verdict === "pending") return "Pending: Alter is confirming this trade with Hedera.";
-  if (verdict === "allow") return `Alter bought ${amt} HBAR of ${sym}.`;
+  if (verdict === "allow") return `Alter ${did}.`;
   if (verdict === "ask") {
     const limit = detailOf(d, "per_trade_limit").match(/per-trade limit is ([\d.]+) HBAR/)?.[1];
     return limit ? `Asked you: ${amt} HBAR is over your ${limit} HBAR per-trade limit.` : `Asked you: ${amt} HBAR is over your per-trade limit.`;

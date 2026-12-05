@@ -6,13 +6,12 @@ import Link from "next/link";
 import { useState } from "react";
 import { Avatar } from "@/components/avatar";
 import { ConnectTray } from "@/components/connect-tray";
-import { RowSkeleton, TokenMark, tradeDone, tradeTitle, when } from "@/components/dashboard/rows";
+import { RowSkeleton, TokenMark, tradeDone, tradeTitle, tradeUsd, when } from "@/components/dashboard/rows";
 import { Chip, Tile, TileHead } from "@/components/dashboard/tile";
 import { PlaceState } from "@/components/place";
 import { Loading } from "@/components/ui/skeleton";
 import { useAdvanced } from "@/lib/advanced";
 import { cx } from "@/lib/cx";
-import { formatUsd } from "@/lib/money";
 import { exitFast, spring } from "@/lib/motion";
 import type { DecisionRow, Verdict } from "@/lib/types";
 import { useUsdRate } from "@/lib/usd";
@@ -220,7 +219,7 @@ function LogRow({ d, rate, now }: { d: DecisionRow; rate: number | null; now: nu
       </div>
       <div className="flex-none text-right">
         <p className={cx("text-[16px] leading-5 font-medium tabular-nums", done ? "text-ink" : "text-sub")}>
-          {rate === null ? "$–" : `${done ? "-" : ""}${formatUsd(d.intent.amountIn * rate)}`}
+          {tradeUsd(d, rate)}
         </p>
         <p className="text-[13px] leading-[18px] text-sub tabular-nums">{hbarText(d.intent.amountIn)} HBAR</p>
       </div>

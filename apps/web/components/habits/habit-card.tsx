@@ -22,7 +22,7 @@ const evidenceWords = (n: number) => `${n} evidence trade${n === 1 ? "" : "s"}`;
 export function HabitHead({ found, state, edited }: { found: FoundHabit; state: CardState; edited: boolean }) {
   const advanced = useAdvanced();
   const confidence = habitConfidence(found);
-  const sub = [advanced ? found.habit.token : null, evidenceWords(found.evidence.length), edited ? "Edited" : null].filter(Boolean).join(" · ");
+  const sub = [advanced ? found.habit.token : null, found.habit.side === "sell" ? "Sells" : "Buys", evidenceWords(found.evidence.length), edited ? "Edited" : null].filter(Boolean).join(" · ");
   return (
     <div className="flex items-center gap-3">
       <TokenMark symbol={found.tokenSymbol} />

@@ -3,11 +3,11 @@ import { encodeFunctionData, hexToBytes } from "viem";
 import { walletAbi } from "@alter/chain/abi";
 import { describe, expect, it } from "vitest";
 import { encodeScheduled, ownerSwapBody, VAULT } from "@/test/schedule-fixture";
-import { OWNER_SWAP_MAX_GAS, checkSchedule, decodeSchedule, fetchSchedule, longZero, toTinybar, unitsText, type ScheduleExpect } from "./schedule-check";
+import { OWNER_SWAP_MAX_GAS, checkSchedule, decodeSchedule, fetchSchedule, longZero, toTinybar, toUnits, unitsText, type ScheduleExpect } from "./schedule-check";
 
 const SAUCE_ID = "0.0.1183558";
 const SAUCE = longZero(SAUCE_ID)!;
-const expectDefault: ScheduleExpect = { vault: VAULT, owner: "0.0.42", tokenOut: SAUCE_ID, amountInTinybar: toTinybar(5), minAmountOut: 9900n };
+const expectDefault: ScheduleExpect = { vault: VAULT, owner: "0.0.42", tokenOut: SAUCE_ID, amountIn: toTinybar(5), minAmountOut: 9900n };
 const live = { payer_account_id: "0.0.42", deleted: false, executed_timestamp: null };
 
 const fixture = (o: Omit<Parameters<typeof ownerSwapBody>[0], "token"> = {}) => ownerSwapBody({ token: SAUCE, ...o });
@@ -44,6 +44,20 @@ describe("schedule check", () => {
     expect(checkSchedule(decodeSchedule(fixture({ args: [SAUCE, 600_000_000n, 9900n] })), expectDefault, live)).toEqual(["It spends a different amount."]);
     expect(checkSchedule(decodeSchedule(fixture({ args: [SAUCE, 500_000_000n, 1n] })), expectDefault, live)).toEqual(["It accepts a different minimum."]);
     expect(checkSchedule(decodeSchedule(fixture()), { ...expectDefault, minAmountOut: null }, live)).toEqual(["It accepts a different minimum."]);
+  });
+
+  it("checks an ownerSell ask: the token, the units sold and the least HBAR back", () => {
+    const sell: ScheduleExpect = { ...expectDefault, side: "sell", amountIn: toUnits(5, 8), minAmountOut: 9900n };
+    const d = decodeSchedule(fixture({ fn: "ownerSell" }));
+    expect(d).toMatchObject({ fn: "ownerSell", tokenOut: SAUCE, amountIn: 500_000_000n, minAmountOut: 9900n });
+    expect(checkSchedule(d, sell, live)).toEqual([]);
+    // A buy schedule never passes for a sell ask, nor a sell schedule for a buy ask.
+    expect(checkSchedule(decodeSchedule(fixture()), sell, live)).toEqual(["It is not an ownerSell call."]);
+    expect(checkSchedule(d, expectDefault, live)).toEqual(["It is not an ownerSwap call."]);
+    expect(checkSchedule(decodeSchedule(fixture({ fn: "ownerSell", args: [SAUCE, 600_000_000n, 9900n] })), sell, live)).toEqual(["It sells a different amount."]);
+    expect(checkSchedule(decodeSchedule(fixture({ fn: "ownerSell", args: [longZero("0.0.42")!, 500_000_000n, 9900n] })), sell, live)).toEqual(["It sells a different token."]);
+    // Units that could not be worked out (decimals unread) never pass.
+    expect(checkSchedule(d, { ...sell, amountIn: null }, live)).toEqual(["It sells a different amount."]);
   });
 
   it("refuses a schedule that is not a contract call", () => {

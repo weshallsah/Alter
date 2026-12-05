@@ -54,6 +54,11 @@ export const CardEvalOutcomeSchema = z.enum([
   "trade_gap",
   /** Another card of the owner on the same token already made an intent this tick. */
   "token_busy",
+  /** A sell card on a vault made before selling existed (version 1): it can only buy. */
+  "vault_cannot_sell",
+  "vault_moving",
+  /** A sale worth less than the least a card may trade, so not worth the agent's gas. */
+  "too_small",
   "gas_capped",
   "backing_off",
   "revoked",

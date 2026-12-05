@@ -44,6 +44,9 @@ export function replayCard(
   const inPeriod = (t: number) => t >= from && t <= to;
   const armed: Card = { id: "00000000-0000-4000-8000-000000000000", sourceText: "replay", status: "armed", conditions, action };
 
+  const sell = action.side === "sell";
+  // Past exposure is unknown: a buy card takes it as 0 (never blocked), a sell card as fully held (never blocked).
+  const exposurePct = sell ? 100 : 0;
   const sorted = sortPrices(prices);
   const fireTimes: number[] = [];
   let lastFire: number | null = null;
@@ -52,14 +55,15 @@ export function replayCard(
     if (!inPeriod(t) || t === previous) continue;
     previous = t;
     const market = { now: iso(t), prices: windowOfSorted(sorted, t, conditions.windowMin, true) };
-    if (matchCard(armed, market, { lastTradeAt: lastFire === null ? null : iso(lastFire), exposurePct: 0 })) {
+    if (matchCard(armed, market, { lastTradeAt: lastFire === null ? null : iso(lastFire), exposurePct })) {
       fireTimes.push(t);
       lastFire = t;
     }
   }
 
+  // The owner's real trades on the card's side: buys of the token for HBAR, or sells of it for HBAR.
   const buys = trades
-    .filter((x) => x.tokenIn === BASE_TOKEN && x.tokenOut === action.tokenOut)
+    .filter((x) => (sell ? x.tokenIn === action.tokenOut && x.tokenOut === BASE_TOKEN : x.tokenIn === BASE_TOKEN && x.tokenOut === action.tokenOut))
     .map((x) => ({ t: Date.parse(x.ts), txId: x.txId }))
     .filter((x) => inPeriod(x.t))
     .sort((a, b) => a.t - b.t || (a.txId < b.txId ? -1 : a.txId > b.txId ? 1 : 0));

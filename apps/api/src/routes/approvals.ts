@@ -62,9 +62,11 @@ export const approvalRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => 
         scheduleUrl: approval.scheduleId ? `${HASHSCAN}/schedule/${approval.scheduleId}` : null,
         intent: {
           id: intent.id,
+          side: intent.side ?? "buy",
           tokenOut: intent.tokenOut,
           tokenOutSymbol: intent.tokenOutSymbol,
           amountIn: intent.amountIn,
+          tokenAmount: intent.tokenAmount,
           reason: intent.reason,
         },
         card: { id: card.id, sentence: renderCard(card, intent.tokenOutSymbol ?? undefined) },

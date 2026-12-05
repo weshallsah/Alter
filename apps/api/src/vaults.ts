@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { hashscanContract, idToAddress, type Address } from "@alter/chain";
+import { hashscanContract, idToAddress, SELLING_VAULT_VERSION, type Address } from "@alter/chain";
 import { charterHashInput, sameTokenId, type Call, type CharterInput, type Vault } from "@alter/core";
 import { schema, type Db } from "@alter/db";
 import { desc, eq } from "drizzle-orm";
@@ -14,19 +14,49 @@ export async function findVault(db: Db | Tx, accountId: string): Promise<VaultRo
   return row ?? null;
 }
 
+/** Refuse a sell card for a vault deployed before selling existed (version 1): it has no sell(). */
+export async function requireSellingVault(vault: VaultRow, version: (address: Address) => Promise<number>): Promise<void> {
+  if ((await version(vault.address as Address)) < SELLING_VAULT_VERSION) {
+    throw new HttpError(409, "Your vault was made before selling existed, so it can only buy. Upgrade it from the Dashboard to use sell cards.");
+  }
+}
+
+// A contract's code never changes, so its version is read once per address.
+const versions = new Map<string, number>();
+
+/** `{ canSell }` for the vault at `address`, or nothing when its version could not be read. */
+export async function canSellCached(address: Address, version: (address: Address) => Promise<number>): Promise<{ canSell?: boolean }> {
+  const key = address.toLowerCase();
+  let v = versions.get(key);
+  if (v === undefined) {
+    try {
+      v = await version(address);
+      versions.set(key, v);
+    } catch {
+      return {};
+    }
+  }
+  return { canSell: v >= SELLING_VAULT_VERSION };
+}
+
 export async function requireVault(db: Db, accountId: string): Promise<VaultRow> {
   const row = await findVault(db, accountId);
   if (!row) throw new HttpError(409, "Make your vault first.");
   return row;
 }
 
-export const presentVault = (row: VaultRow): Vault => ({
+/** The vault as the browser sees it. `upgraded`: it is the new vault an upgrade just made, so it can sell. */
+export const presentVault = (row: VaultRow, upgraded = false): Vault => ({
   contractId: row.contractId,
   address: row.address.toLowerCase() as Address,
   ownerAccountId: row.ownerAccountId,
   ownerEvm: row.ownerEvm.toLowerCase() as Address,
   deployTx: row.deployTx,
   url: hashscanContract(row.contractId),
+  ...(upgraded ? { canSell: true } : {}),
+  ...(row.moveCalls && row.previousContractId && row.previousAddress
+    ? { movingFrom: { contractId: row.previousContractId, address: row.previousAddress.toLowerCase() as Address } }
+    : {}),
 });
 
 export async function latestCharter(db: Db | Tx, accountId: string) {

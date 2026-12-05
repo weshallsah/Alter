@@ -77,7 +77,10 @@ describe("migration 0003 on a fresh database", () => {
 
     await db.pool.query(card("0.0.1"));
     await db.pool.query(card("0.0.2"));
-    await expect(db.pool.query(card("0.0.1"))).rejects.toThrow(/cards_owner_armed_token/);
+    // Since 0013 an owner may arm several cards on one token (a buy and a sell, say); the index only speeds the lookup.
+    await db.pool.query(card("0.0.1"));
+    const idx = await db.pool.query(`SELECT indexdef FROM pg_indexes WHERE indexname = 'cards_owner_armed_token'`);
+    expect(idx.rows[0].indexdef).not.toMatch(/UNIQUE/);
     await db.pool.query(card("0.0.1", "paused"));
     await db.pool.query(card("0.0.1", "pending_allow"));
 

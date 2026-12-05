@@ -69,6 +69,12 @@ export async function quoteHbarToToken(amountInTinybar: bigint, tokenAddress: Ad
   return amounts[amounts.length - 1]!;
 }
 
+/** Tinybars the router would pay now for `amountIn` of a token (its smallest unit). */
+export async function quoteTokenToHbar(amountIn: bigint, tokenAddress: Address): Promise<bigint> {
+  const amounts = (await readContract(routerAddress(), routerAbi, "getAmountsOut", [amountIn, [tokenAddress, whbarAddress()]])) as bigint[];
+  return amounts[amounts.length - 1]!;
+}
+
 /** The smallest output the trade may return for a slippage tolerance in basis points. */
 export function minOutForSlippage(quotedOut: bigint, slippageBps: number): bigint {
   return (quotedOut * BigInt(10_000 - slippageBps)) / 10_000n;

@@ -65,7 +65,7 @@ export function TxReview({
   calls: ReviewCall[];
   /** The owner already shows what you spend (the Approvals tile), so the review doesn't repeat it. */
   amountShown?: boolean;
-  notes?: { token?: string; minOut?: string };
+  notes?: { token?: string; minOut?: string; sold?: string };
   payer?: string | null;
   txIds?: string[];
   note?: ReactNode;
@@ -103,6 +103,18 @@ export function TxReview({
             <dt>Paid from</dt>
             <dd>{s.spend.from === "From your vault" ? "Your vault" : "Your account"}</dd>
           </div>
+        ) : null}
+        {s.sell ? (
+          <>
+            <div className="tx-row">
+              <dt>You sell</dt>
+              <dd>{s.sell.text}</dd>
+            </div>
+            <div className="tx-row">
+              <dt>Sold from</dt>
+              <dd>Your vault</dd>
+            </div>
+          </>
         ) : null}
         {s.get ? (
           <div className="tx-row">

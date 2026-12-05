@@ -8,9 +8,12 @@ import {
   getScheduleExecution,
   getTransactionResult,
   quoteHbarToToken,
+  quoteTokenToHbar,
   readWallet,
+  SELLING_VAULT_VERSION,
   sendWalletTx,
   TX_STATUS_UNKNOWN,
+  vaultVersion,
   type Address,
   type PoolState,
   type TxOutcome,
@@ -18,6 +21,7 @@ import {
 } from "@alter/chain";
 import {
   AGENT_FEE_HBAR,
+  CARD_MIN_SIZE_HBAR,
   checkCard,
   errorCategory,
   priceChangePct,
@@ -47,7 +51,7 @@ import { backingOff, inTradeGap, refusalBackoff, TRADED_STATUSES } from "./backo
 import { revertWords } from "./revert-words.js";
 import { DEFAULT_MAX_GAS_HBAR_PER_OWNER_DAY, type WorkerConfig } from "./config.js";
 import { encodeHcsMessage, sha256, submitHcsMessage } from "./hcs.js";
-import { buildIntent, expectedSlippageBps, exposurePct, fromTinybar, minOutFor, spotOut, toTinybar } from "./intent.js";
+import { buildIntent, expectedSlippageBps, exposurePct, fromTinybar, minOutFor, sellUnits, spotHbarOut, spotOut, toTinybar } from "./intent.js";
 import type { TickSummary } from "./ticks.js";
 import { pruneEvents, since, Trace, type TraceEvent } from "./trace.js";
 
@@ -62,7 +66,11 @@ export interface ChainOps {
   readWallet: (wallet: Address) => Promise<WalletState>;
   getPool: (tokenId: string) => Promise<PoolState>;
   quoteHbarToToken: (amountInTinybar: bigint, tokenAddress: Address) => Promise<bigint>;
+  quoteTokenToHbar: (amountIn: bigint, tokenAddress: Address) => Promise<bigint>;
   swap: (client: Client, wallet: Address, args: [Address, bigint, bigint], memo?: string) => Promise<TxOutcome>;
+  /** sell(token, token units, least tinybars back) on a version 2 vault. */
+  sell: (client: Client, wallet: Address, args: [Address, bigint, bigint], memo?: string) => Promise<TxOutcome>;
+  vaultVersion: (wallet: Address) => Promise<number>;
   createOwnerSwapSchedule: typeof createOwnerSwapSchedule;
   getScheduleExecution: typeof getScheduleExecution;
   deleteSchedule: typeof deleteSchedule;
@@ -75,7 +83,10 @@ export const hederaOps: ChainOps = {
   readWallet,
   getPool,
   quoteHbarToToken,
+  quoteTokenToHbar,
   swap: (client, wallet, args, memo) => sendWalletTx(client, wallet, "swap", args, { memo }),
+  sell: (client, wallet, args, memo) => sendWalletTx(client, wallet, "sell", args, { memo }),
+  vaultVersion,
   createOwnerSwapSchedule,
   getScheduleExecution,
   deleteSchedule,
@@ -121,6 +132,14 @@ const fence = async (deps: AgentDeps) => deps.fence?.();
 export interface VaultCtx {
   vault: Address;
   ownerId: string;
+  /** Whether the vault has sell(): read once per tick, the first time a sell card of the vault matches. */
+  canSell?: boolean;
+}
+
+/** True when the vault contract can sell (version 2 or later). Read at most once per vault per tick. */
+async function sellingVault(deps: AgentDeps, ctx: VaultCtx): Promise<boolean> {
+  ctx.canSell ??= (await ops(deps).vaultVersion(ctx.vault)) >= SELLING_VAULT_VERSION;
+  return ctx.canSell;
 }
 
 type CharterRow = typeof charters.$inferSelect;
@@ -264,8 +283,13 @@ interface Acted {
  * ask: propose the trade as a scheduled ownerSwap that only the owner's signature can release.
  * refuse: do nothing.
  */
-async function act(deps: AgentDeps, ctx: VaultCtx, decision: Decision, intent: Intent, pool: PoolState, minOut: bigint): Promise<Acted> {
+/**
+ * `amountIn` is what goes into the vault call: tinybars for a buy, token units for a sell.
+ * `minOut` is the least back: tokens for a buy, tinybars for a sell.
+ */
+async function act(deps: AgentDeps, ctx: VaultCtx, decision: Decision, intent: Intent, pool: PoolState, amountIn: bigint, minOut: bigint): Promise<Acted> {
   const scope = { owner: ctx.ownerId, vault: ctx.vault, cardId: intent.cardId };
+  const sell = intent.side === "sell";
   if (decision.verdict === "ask") {
     await fence(deps);
     const started = performance.now();
@@ -273,8 +297,9 @@ async function act(deps: AgentDeps, ctx: VaultCtx, decision: Decision, intent: I
       const { scheduleId } = await ops(deps).createOwnerSwapSchedule(deps.client, {
         wallet: ctx.vault,
         ownerId: ctx.ownerId,
+        ...(sell ? { side: "sell" as const } : {}),
         tokenOut: pool.token.address,
-        amountInTinybar: toTinybar(intent.amountIn),
+        amountInTinybar: amountIn,
         minAmountOut: minOut,
         memo: `alter ask ${intent.id}`,
       });
@@ -308,7 +333,8 @@ async function act(deps: AgentDeps, ctx: VaultCtx, decision: Decision, intent: I
   let tx: TxOutcome;
   try {
     // The memo ties the transaction to its intent, so a trade sent before a crash can be found on the mirror node.
-    tx = await ops(deps).swap(deps.client, ctx.vault, [pool.token.address, toTinybar(intent.amountIn), minOut], `alter intent ${intent.id}`);
+    const send = sell ? ops(deps).sell : ops(deps).swap;
+    tx = await send(deps.client, ctx.vault, [pool.token.address, amountIn, minOut], `alter intent ${intent.id}`);
   } catch (err) {
     swapEvent("fail", null, null, messageOf(err).slice(0, 300));
     throw err;
@@ -443,8 +469,25 @@ async function runCard(
   if (!matched) return false;
 
   // The card matched: build the intent from a live quote, then let the pure policy engine decide.
-  const spot = spotOut(card.action.sizeAmount, pool.priceHbar, pool.token.decimals);
-  const quoted = await ops(deps).quoteHbarToToken(toTinybar(card.action.sizeAmount), pool.token.address);
+  const action = card.action;
+  let spot: bigint;
+  let quoted: bigint;
+  let amountIn: bigint;
+  let sale: { hbar: number; tokens: number } | undefined;
+  if (action.side === "sell") {
+    // Only a vault that can sell is asked to: one from before selling existed has no sell().
+    if ((await sellingVault(deps, ctx)) === false) return skip("vault_cannot_sell");
+    amountIn = sellUnits(held, action.sellPct);
+    spot = spotHbarOut(amountIn, pool.priceHbar, pool.token.decimals);
+    // A sale too small to be worth the agent's gas is not made; the floor is the one buy cards have.
+    if (amountIn <= 0n || fromTinybar(spot) < CARD_MIN_SIZE_HBAR) return skip("too_small");
+    quoted = await ops(deps).quoteTokenToHbar(amountIn, pool.token.address);
+    sale = { hbar: fromTinybar(quoted), tokens: Number(amountIn) / 10 ** pool.token.decimals };
+  } else {
+    amountIn = toTinybar(action.sizeAmount);
+    spot = spotOut(action.sizeAmount, pool.priceHbar, pool.token.decimals);
+    quoted = await ops(deps).quoteHbarToToken(amountIn, pool.token.address);
+  }
   const intent = buildIntent({
     id: randomUUID(),
     card: coreCard,
@@ -452,6 +495,7 @@ async function runCard(
     market,
     agent: cardState,
     slippageBps: expectedSlippageBps(spot, quoted),
+    ...(sale ? { sale } : {}),
   });
   // No trade and no ask while revoked: an ownerSwap schedule needs no agent role, so the vault alone would not stop it.
   const evaluated = revoked ? refusedRevoked(evaluate(intent, charter, { ...state, paused: true })) : evaluate(intent, charter, state);
@@ -475,7 +519,9 @@ async function runCard(
     tokenIn: intent.tokenIn,
     tokenOut: intent.tokenOut,
     tokenOutSymbol: intent.tokenOutSymbol ?? null,
+    side: intent.side ?? null,
     amountIn: intent.amountIn,
+    tokenAmount: intent.tokenAmount ?? null,
     expectedSlippageBps: intent.expectedSlippageBps,
     hash: intentHash,
     reason: intent.reason,
@@ -485,14 +531,19 @@ async function runCard(
   let acted: Acted = {};
   let explanation = decision.explanation;
   try {
-    acted = await act(deps, ctx, decision, intent, pool, minOut);
+    acted = await act(deps, ctx, decision, intent, pool, amountIn, minOut);
   } catch (err) {
     if (err instanceof LockLost) throw err;
     explanation += ` The trade could not be sent: ${err instanceof Error ? err.message : String(err)}`;
   }
   if (acted.tx?.ok) {
     state.spentTodayAmount += intent.amountIn;
-    deps.log(`traded ${intent.amountIn} HBAR -> ${safeTokenSymbol(pool.token.symbol, tokenId)} from ${ctx.vault}: ${acted.tx.txId}`);
+    const sym = safeTokenSymbol(pool.token.symbol, tokenId);
+    deps.log(
+      intent.side === "sell"
+        ? `sold ${intent.tokenAmount} ${sym} -> ~${intent.amountIn} HBAR from ${ctx.vault}: ${acted.tx.txId}`
+        : `traded ${intent.amountIn} HBAR -> ${sym} from ${ctx.vault}: ${acted.tx.txId}`,
+    );
   } else if (acted.tx?.status === TX_STATUS_UNKNOWN) {
     // It may have gone through: count it against today's spend and keep its txId so it can be checked.
     state.spentTodayAmount += intent.amountIn;
@@ -1170,6 +1221,11 @@ async function runTick(deps: AgentDeps): Promise<TickSummary> {
       skipAll("no_vault", null);
       ownersWithoutVault.push(ownerId);
       deps.log(`warning: ${ownerCards.length} armed card(s) of ${ownerId} skipped: no vault`);
+      continue;
+    }
+    // The owner is moving funds from an old vault into this new one: trading now could use a half-filled vault.
+    if (vaultRow.moveCalls) {
+      skipAll("vault_moving", vaultRow.address);
       continue;
     }
     const ctx: VaultCtx = { vault: vaultRow.address as Address, ownerId };

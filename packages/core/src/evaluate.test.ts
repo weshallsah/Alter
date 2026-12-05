@@ -171,3 +171,28 @@ describe("evaluate", () => {
     expect(a).toEqual(b);
   });
 });
+
+describe("a sell intent", () => {
+  it("is held to the same HBAR limits, measured on what the sale brings", () => {
+    const charter = { allowedTokens: ["0.0.1183558"], bannedTokens: [], maxTradeAmount: 2, dailyCapAmount: 10, maxSlippageBps: 100, statement: "s", hash: "h", version: 1 };
+    const intent = {
+      id: "00000000-0000-4000-8000-000000000009",
+      cardId: "00000000-0000-4000-8000-000000000001",
+      side: "sell" as const,
+      tokenIn: "HBAR" as const,
+      tokenOut: "0.0.1183558",
+      tokenOutSymbol: "SAUCE",
+      amountIn: 3,
+      tokenAmount: 150,
+      expectedSlippageBps: 30,
+      reason: "r",
+      createdAt: "2026-01-01T00:00:00.000Z",
+    };
+    const ask = evaluate(intent, charter, { paused: false, spentTodayAmount: 0 });
+    expect(ask.verdict).toBe("ask");
+    expect(ask.checks.at(-1)!.detail).toBe("This sale brings about 3 HBAR; the Charter's per-trade limit is 2 HBAR.");
+    const ok = evaluate({ ...intent, amountIn: 1.5 }, charter, { paused: false, spentTodayAmount: 0 });
+    expect(ok.explanation).toMatch(/^Allowed\. SAUCE is on the allowed list and selling for about 1.5 HBAR is within/);
+    expect(evaluate({ ...intent, amountIn: 1.5 }, charter, { paused: false, spentTodayAmount: 9 }).failedCheck).toBe("daily_cap");
+  });
+});

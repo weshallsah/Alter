@@ -9,6 +9,7 @@ import { cx } from "@/lib/cx";
 import type { AgentPlan, Call, Status, VaultView } from "@/lib/types";
 import { depositCall, hbarText, parseHbar, withdrawCall, ZERO_ADDRESS } from "@/lib/vault-calls";
 import { useVaultState } from "@/lib/vault-state";
+import { useWallet } from "@/lib/wallet";
 
 // Moved from the Wallet place: the same calls, the same SignTray flows, new triggers.
 
@@ -211,6 +212,71 @@ export function RestoreAgentTray({ agentSet }: { agentSet: boolean }) {
           await vault.refresh();
         }}
         done={{ title: "Agent restored", text: "Alter's agent holds the key again.", toast: "Alter's agent can trade from your vault again." }}
+      />
+    </>
+  );
+}
+
+interface UpgradeResponse {
+  calls: Call[];
+  /** Tokens your account can't take, so they stay in the old vault. */
+  left: { tokenId: string; symbol: string; amount: string }[];
+}
+
+/**
+ * Replaces a vault made before selling existed. Alter deploys a new vault that can sell (and pays for it), then you
+ * sign the moves: allow your tokens in it, and take your HBAR and tokens out of the old vault into the new one.
+ */
+export function UpgradeTray({ moving }: { moving: boolean }) {
+  const tray = useTray();
+  const vault = useVaultState();
+  const wallet = useWallet();
+  const [left, setLeft] = useState<UpgradeResponse["left"]>([]);
+
+  async function finish() {
+    await api("/vault/upgrade/done", "POST");
+    await wallet.refresh();
+    await api("/wallet/refresh", "POST").catch(() => {});
+    await vault.refresh();
+  }
+
+  return (
+    <>
+      <TrayTrigger tray={tray} className="pill h-12 w-full px-6 text-[15px] text-on-primary" surfaceClassName="bg-primary group-hover:bg-primary-hi" radius={24}>
+        {moving ? "Finish moving to your new vault" : "Upgrade your vault to sell"}
+      </TrayTrigger>
+      <SignTray
+        tray={tray}
+        form={{
+          title: moving ? "Finish the move" : "Upgrade your vault",
+          label: moving ? "Review" : "Make the new vault",
+          content: (
+            <div className="flex flex-col gap-3 text-[15px] leading-[1.45] text-[var(--tx-sub)]">
+              <p>Your vault was made before selling existed, so it can only buy. A vault can't be changed once it's made, so Alter makes you a new one that can buy and sell, with the same limits.</p>
+              <p>Alter pays to make it. Then you sign each move: your tokens are allowed in the new vault, and your HBAR and tokens go from the old vault into it.</p>
+              <p>Your cards wait until you're done, then trade from the new vault.</p>
+            </div>
+          ),
+          next: () => null,
+        }}
+        reviewTitle="Move into your new vault"
+        illustration="deposit"
+        reviewNote={
+          left.length
+            ? `Your account can't hold ${left.map((t) => `${t.amount} ${t.symbol}`).join(", ")} yet, so ${left.length === 1 ? "it stays" : "they stay"} in the old vault. Associate the token with your account in your wallet, and you can withdraw it later.`
+            : "Each step is one signature in your wallet. Anything taken out of the old vault passes through your account on its way in."
+        }
+        emptyNote="Your new vault is ready. The old one was empty, so there was nothing to move."
+        plan={async () => {
+          const r = await api<UpgradeResponse>("/vault/upgrade", "POST");
+          setLeft(r.left ?? []);
+          // The wallet must know the new vault (and the old one, while moving) before it signs anything on them.
+          await wallet.refresh();
+          if (r.calls.length === 0) await finish();
+          return r.calls;
+        }}
+        commit={finish}
+        done={{ title: "Moved", text: "Your new vault can buy and sell. Your cards trade from it now.", toast: "Moved into your new vault. It can sell." }}
       />
     </>
   );

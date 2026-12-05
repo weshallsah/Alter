@@ -10,10 +10,21 @@ export const VaultSchema = z.object({
   ownerEvm: EvmAddressSchema,
   deployTx: z.string(),
   url: z.string(),
+  /** False for a vault made before selling existed (it can only buy); left out when it could not be read. */
+  canSell: z.boolean().optional(),
+  /**
+   * Set while the owner moves from an old vault (one that can only buy) to this one: the old vault, which the
+   * owner may still sign calls on until the move is done.
+   */
+  movingFrom: z.object({ contractId: z.string(), address: EvmAddressSchema }).optional(),
 });
 export type Vault = z.infer<typeof VaultSchema>;
 
-export const CallFnSchema = z.enum(["setLimits", "setTokenAllowed", "setPaused", "deposit", "withdraw", "setAgent"]);
+/**
+ * What the owner may sign. Every call targets one of the owner's own vaults. `depositToken` is no contract call:
+ * it is a plain token transfer from the owner's account into the vault named by `contractId`.
+ */
+export const CallFnSchema = z.enum(["setLimits", "setTokenAllowed", "setPaused", "deposit", "withdraw", "setAgent", "withdrawToken", "depositToken"]);
 export type CallFn = z.infer<typeof CallFnSchema>;
 
 /**
@@ -27,6 +38,10 @@ export const CALL_GAS_CAPS: Readonly<Record<CallFn, number>> = {
   withdraw: 150_000,
   setPaused: 150_000,
   setAgent: 150_000,
+  // An HTS transfer out of the vault through the token's ERC-20 facade.
+  withdrawToken: 300_000,
+  // Not a contract call: a token transfer has no gas. The schema needs a positive number, so it is always 1.
+  depositToken: 1,
 };
 
 /** Highest gas limit of an agent swap the owner co-signs through a scheduled transaction. */

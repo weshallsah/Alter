@@ -362,3 +362,52 @@ describe("habitEvidenceHashInput", () => {
 it("fixtures: merge joins histories", () => {
   expect(merge(clear, fourDipBuys()).trades).toHaveLength(16);
 });
+
+describe("sell habits", () => {
+  // One buy of 1000 tokens, then five sells of 100 tokens, each 1 minute after a +1% rise.
+  function riseSells() {
+    const prices = [{ at: at(0), price: BASE_PRICE }];
+    const trades = [{ ts: at(0), tokenIn: "HBAR", tokenOut: TOKEN_A, amountIn: 1000 * BASE_PRICE, amountOut: 1000, txId: "0.0.1001@1.0" }];
+    for (let i = 0; i < 5; i++) {
+      const m = 1000 + i * 300;
+      prices.push({ at: at(m - 3), price: BASE_PRICE }, { at: at(m - 1), price: BASE_PRICE * 1.01 }, { at: at(m + 1), price: BASE_PRICE });
+      trades.push(sell(TOKEN_A, m, 100, BASE_PRICE * 1.01));
+    }
+    return { trades, prices };
+  }
+
+  it("finds selling after a rise, with the share of the holding sold", () => {
+    const h = riseSells();
+    const found = extractHabits(h.trades, { [TOKEN_A]: h.prices });
+    const s = found.find((x) => x.side === "sell")!;
+    expect(s).toMatchObject({ side: "sell", token: TOKEN_A, medianDipPct: 1, count: 5, windowMin: 5 });
+    // 100 of 1000, 900, 800, 700, 600: the median is 100/800.
+    expect(s.medianSellPct).toBe(12.5);
+    expect(HabitSchema.safeParse(s).success).toBe(true);
+    expect(habitSentence(s, "SAUCE")).toMatch(/^In 5 trades over .* you sold SAUCE after it rose about 1% within 5 minutes, usually for .* HBAR, about 12.5% of what you held/);
+    expect(sentenceUsesOnlyHabitNumbers(habitSentenceVariants(s, "SAUCE")[2]!, s, "SAUCE")).toBe(true);
+  });
+
+  it("drafts a sell card: 0.8 x the rise, the median share, no floor", () => {
+    const h = riseSells();
+    const s = extractHabits(h.trades, { [TOKEN_A]: h.prices }).find((x) => x.side === "sell")!;
+    const card = habitToCard(s);
+    expect(card.action).toEqual({ side: "sell", tokenOut: TOKEN_A, sellPct: 13 });
+    expect(card.conditions).toMatchObject({ priceChangePct: 0.8, windowMin: 5, maxExposurePct: 0 });
+    expect(CardInputSchema.safeParse(card).success).toBe(true);
+  });
+
+  it("leaves buy habits exactly as before: no side field, so their evidence hash is unchanged", () => {
+    const b = clearHabitFound();
+    expect("side" in b).toBe(false);
+    expect(habitEvidenceHashInput(b)).not.toContain("side");
+  });
+
+  it("a sell right after the account's own buy is a round trip, not evidence", () => {
+    const h = riseSells();
+    // A buy worth more than half of each sale, 2 minutes before every sell.
+    const extra = h.trades.slice(1).map((t, i) => ({ ts: at(1000 + i * 300 - 2), tokenIn: "HBAR", tokenOut: TOKEN_A, amountIn: 10, amountOut: 200, txId: `0.0.1001@9.${i}` }));
+    const found = extractHabits([...h.trades, ...extra], { [TOKEN_A]: h.prices });
+    expect(found.find((x) => x.side === "sell")).toBeUndefined();
+  });
+});

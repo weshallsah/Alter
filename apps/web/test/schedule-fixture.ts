@@ -13,11 +13,11 @@ export function encodeScheduled(tx: unknown): string {
   return btoa(String.fromCharCode(...bytes));
 }
 
-export function ownerSwapBody(o: { contract?: ContractId; fn?: "ownerSwap" | "withdraw"; args?: readonly unknown[]; payable?: number; token: string }): string {
+export function ownerSwapBody(o: { contract?: ContractId; fn?: "ownerSwap" | "ownerSell" | "withdraw"; args?: readonly unknown[]; payable?: number; token: string }): string {
   const data =
     o.fn === "withdraw"
       ? encodeFunctionData({ abi: walletAbi, functionName: "withdraw", args: [500_000_000n] })
-      : encodeFunctionData({ abi: walletAbi, functionName: "ownerSwap", args: (o.args ?? [o.token, 500_000_000n, 9900n]) as [`0x${string}`, bigint, bigint] });
+      : encodeFunctionData({ abi: walletAbi, functionName: o.fn === "ownerSell" ? "ownerSell" : "ownerSwap", args: (o.args ?? [o.token, 500_000_000n, 9900n]) as [`0x${string}`, bigint, bigint] });
   const tx = new ContractExecuteTransaction()
     .setContractId(o.contract ?? ContractId.fromEvmAddress(0, 0, VAULT.address))
     .setGas(400_000)

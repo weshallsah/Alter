@@ -18,7 +18,8 @@ import { cx } from "@/lib/cx";
 import { api } from "@/lib/client";
 import { exitFast, spring } from "@/lib/motion";
 import { isAccountId, SAMPLE_ACCOUNT } from "@/lib/habits";
-import type { CardRow, FoundHabit, Network } from "@/lib/types";
+import { sizeOf } from "@/lib/card-size";
+import { sideOf, type CardRow, type FoundHabit, type Network } from "@/lib/types";
 import { useWallet } from "@/lib/wallet";
 import { AccountBar } from "./account-bar";
 import { Disclosure } from "./bits";
@@ -123,7 +124,9 @@ export function HabitsPlace() {
     if (own) return statusOf(f.card?.status);
     // Armed from another browser: a card of yours with exactly these numbers.
     const d = editedDraft(f.draft, edits[keyOf(f)] ?? null);
-    const same = (cards ?? []).find((c) => c.action.tokenOut === d.action.tokenOut && c.action.sizeAmount === d.action.sizeAmount && sameConditions(c.conditions, d.conditions));
+    const same = (cards ?? []).find(
+      (c) => c.action.tokenOut === d.action.tokenOut && sideOf(c.action) === sideOf(d.action) && sizeOf(c.action) === sizeOf(d.action) && sameConditions(c.conditions, d.conditions),
+    );
     return same ? statusOf(same.status) : null;
   };
 
@@ -145,7 +148,7 @@ export function HabitsPlace() {
     setRestored((all) => ({ ...all, [prefix]: (all[prefix] ?? []).filter((h) => h !== f.evidenceHash) }));
     if (!own) return;
     try {
-      await api("/habits/reject", "POST", { token: f.habit.token });
+      await api("/habits/reject", "POST", { token: f.habit.token, ...(f.habit.side === "sell" ? { side: "sell" } : {}) });
     } catch (err) {
       toast({ title: `Could not save the rejection: ${(err as Error).message}`, tone: "error" });
     }
@@ -463,5 +466,5 @@ function NetworkChip({ network }: { network: Network }) {
 
 function emptyReason(tradeCount: number, mine: boolean, sample: boolean): string {
   if (tradeCount === 0) return `${mine ? "You made" : "This account made"} no direct SaucerSwap swaps in the last year.${sample ? "" : " A sample account shows what Alter finds."}`;
-  return "Alter looks for a token bought at least 5 times after a drop of 0.2% or more. None was, so there is no card to make yet.";
+  return "Alter looks for a token bought at least 5 times after a drop of 0.2% or more, or sold as often after a rise. None was, so there is no card to make yet.";
 }

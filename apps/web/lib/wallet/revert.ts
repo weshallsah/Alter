@@ -11,6 +11,7 @@ export const VAULT_ERRORS: Record<string, { selector: string; words: string }> =
   ZeroAmount: { selector: "0x1f2a2005", words: "The amount is zero." },
   ZeroAddress: { selector: "0xd92e233d", words: "The address is empty." },
   InsufficientBalance: { selector: "0xcf479181", words: "The vault doesn't hold enough HBAR." },
+  InsufficientTokenBalance: { selector: "0xebd6ced9", words: "The vault doesn't hold enough of the token to sell." },
   AssociationFailed: { selector: "0xe9ca881b", words: "Hedera wouldn't link the token to the vault." },
   TransferFailed: { selector: "0x90b8ec18", words: "The transfer didn't go through." },
 };

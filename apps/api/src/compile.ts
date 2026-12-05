@@ -19,13 +19,20 @@ export const ExtractionSchema = z.object({
   direction: z.enum(["rise", "fall"]).nullable().describe("the price move that triggers the rule; null if not stated"),
   percent: z.number().nullable().describe("size of the price move in percent, as a positive number; null if not stated"),
   windowMinutes: z.number().nullable().describe("time window the move is measured over, converted to minutes; null if not stated"),
-  sizeHbar: z.number().nullable().describe("amount to spend per trade, only if stated in HBAR; null otherwise"),
+  sizeHbar: z.number().nullable().describe("buy rules: amount to spend per trade, only if stated in HBAR; null otherwise"),
+  sellPercent: z
+    .number()
+    .nullable()
+    .describe("sell rules: percent of the held token to sell per trade, only if stated as a percent of the holding; null otherwise"),
   sizeInOtherUnit: z
     .string()
     .nullable()
     .describe("if the size was stated in another unit (dollars, percent of balance, token units), quote it here; null otherwise"),
   cooldownMinutes: z.number().nullable().describe("minimum minutes between trades of this rule; null if not stated"),
-  maxExposurePercent: z.number().nullable().describe("stop when the token is this percent of the wallet; null if not stated"),
+  maxExposurePercent: z
+    .number()
+    .nullable()
+    .describe("buy rules: stop buying once the token is this percent of the wallet; sell rules: keep at least this percent; null if not stated"),
   quotes: z
     .object({
       token: z.string().nullable(),
@@ -88,6 +95,7 @@ export function onlyQuoted(source: string, x: Extraction): Extraction {
     percent: quoted(source, q.move, x.percent) ? x.percent : null,
     windowMinutes: quoted(source, q.window) ? x.windowMinutes : null,
     sizeHbar: quoted(source, q.size, x.sizeHbar) ? x.sizeHbar : null,
+    sellPercent: quoted(source, q.size, x.sellPercent) ? x.sellPercent : null,
     cooldownMinutes: quoted(source, q.cooldown) ? x.cooldownMinutes : null,
     maxExposurePercent: quoted(source, q.exposure, x.maxExposurePercent) ? x.maxExposurePercent : null,
   };
@@ -105,16 +113,20 @@ export function cardFromExtraction(sourceText: string, raw: Extraction, known: K
   if (!x.isTradingRule) {
     return {
       status: "questions",
-      questions: ['I could not read that as a trading rule. Try: "when SAUCE falls 2% within 10 minutes, buy 1 HBAR of it".'],
+      questions: [
+        'I could not read that as a trading rule. Try: "when SAUCE falls 2% within 10 minutes, buy 1 HBAR of it" or "when SAUCE rises 3% within 1 hour, sell 25% of it".',
+      ],
     };
   }
-  if (x.action === "sell" || x.action === "other") {
-    questions.push("Cards can only buy a token with the wallet's HBAR. What should this card buy, and when?");
+  if (x.action === "other") {
+    questions.push("Cards buy a token with the wallet's HBAR or sell it for HBAR. Should this card buy or sell, and when?");
   }
+  // Not stated: a buy, as every card was before selling existed.
+  const sell = x.action === "sell";
 
   let token: KnownToken | undefined;
   if (!x.token) {
-    questions.push("Which token should this card watch and buy?");
+    questions.push(`Which token should this card watch and ${sell ? "sell" : "buy"}?`);
   } else {
     const wanted = x.token.trim().replace(/^\$/, "").toLowerCase();
     token = known.find((k) => sameTokenId(k.tokenId, wanted) || k.symbol.toLowerCase() === wanted);
@@ -131,7 +143,15 @@ export function cardFromExtraction(sourceText: string, raw: Extraction, known: K
   if (!x.windowMinutes || x.windowMinutes <= 0) {
     questions.push('Over what time window should the move be measured? For example: "within 10 minutes".');
   }
-  if (!x.sizeHbar || x.sizeHbar <= 0) {
+  if (sell) {
+    if (!x.sellPercent || x.sellPercent <= 0) {
+      questions.push(
+        x.sizeInOtherUnit
+          ? `A sell card sells a share of what the vault holds, and you wrote "${x.sizeInOtherUnit}". What percent of the holding should each sale sell?`
+          : 'What percent of the holding should each sale sell? For example: "sell 25% of it".',
+      );
+    }
+  } else if (!x.sizeHbar || x.sizeHbar <= 0) {
     questions.push(
       x.sizeInOtherUnit
         ? `Sizes are set in HBAR, and you wrote "${x.sizeInOtherUnit}". How many HBAR should each trade spend?`
@@ -147,7 +167,10 @@ export function cardFromExtraction(sourceText: string, raw: Extraction, known: K
     assumptions.push(`You gave no wait between trades, so the card waits ${DEFAULT_COOLDOWN_MIN} minutes after it fires.`);
   }
   let exposure = x.maxExposurePercent;
-  if (exposure === null || exposure <= 0) {
+  if (sell) {
+    // A sell card's exposure is a floor; none stated means none (it sells its share each time while any is held).
+    if (exposure === null || exposure < 0) exposure = 0;
+  } else if (exposure === null || exposure <= 0) {
     exposure = CARD_MAX_EXPOSURE_PCT;
     assumptions.push(`You gave no exposure limit, so the card stops once the token is ${CARD_MAX_EXPOSURE_PCT}% of the wallet.`);
   }
@@ -160,7 +183,7 @@ export function cardFromExtraction(sourceText: string, raw: Extraction, known: K
       minMinutesSinceLastTrade: Math.round(cooldown),
       maxExposurePct: exposure,
     },
-    action: { tokenOut: token.tokenId, sizeAmount: x.sizeHbar! },
+    action: sell ? { side: "sell", tokenOut: token.tokenId, sellPct: x.sellPercent! } : { tokenOut: token.tokenId, sizeAmount: x.sizeHbar! },
   });
   if (!parsed.success) return { status: "questions", questions: plainIssues(parsed.error) };
   return { status: "ok", card: parsed.data, sentence: renderCard(parsed.data, token.symbol), tokenSymbol: token.symbol, assumptions };

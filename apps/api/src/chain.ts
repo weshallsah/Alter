@@ -3,10 +3,12 @@ import {
   getAccount,
   getAccountIdentity,
   getPool,
+  canReceiveToken,
   getToken,
   getVaultAllowlist,
   isTokenAllowed,
   MirrorError,
+  vaultVersion,
   mirrorGet,
   missingDeployEnv,
   readWallet,
@@ -27,6 +29,8 @@ export interface ChainOps {
   deployVault(input: VaultDeployInput): Promise<VaultDeployed>;
   readWallet(address: Address): Promise<WalletState>;
   isTokenAllowed(vault: Address, token: Address): Promise<boolean>;
+  /** 2 for a vault that can sell, 1 for one that only buys. */
+  vaultVersion(vault: Address): Promise<number>;
   getToken(tokenId: string): Promise<TokenInfo>;
   /** HBAR balance of an account, in tinybar. */
   accountBalance(accountId: string): Promise<number>;
@@ -40,6 +44,8 @@ export interface ChainOps {
   scheduleSignProblem(txId: string, scheduleId: string, ownerId: string): Promise<ScheduleSignProblem | null>;
   /** The contract at an EVM address with the transaction that created it, or null while the mirror node does not show both. */
   deployedContract(address: Address): Promise<{ contractId: string; txHash: string } | null>;
+  /** Whether the account can take a transfer of the token: associated, or associating on its own. */
+  canReceiveToken(accountId: string, tokenId: string): Promise<boolean>;
   /** Messages on an HCS topic so far (the newest message's sequence number), 0 when it has none. */
   topicMessageCount(topicId: string): Promise<number>;
 }
@@ -80,6 +86,7 @@ export const liveChain: ChainOps = {
   },
   readWallet,
   isTokenAllowed,
+  vaultVersion,
   getToken: (tokenId) => getToken(tokenId),
   accountBalance: async (accountId) => (await getAccount(accountId)).balance.balance,
   priceHbar: (tokenId) =>
@@ -92,6 +99,7 @@ export const liveChain: ChainOps = {
       .then((a) => ({ accountId: a.account, evmAddress: a.evm_address.toLowerCase() as Address }))
       .catch(() => null),
   scheduleSignProblem: verifyScheduleSign,
+  canReceiveToken,
   async deployedContract(address) {
     try {
       const { contract_id } = await mirrorGet<{ contract_id: string }>(`/api/v1/contracts/${address}`);

@@ -42,7 +42,7 @@ describe("POST /vault", () => {
     const charter = (await h.app.inject({ method: "GET", url: "/charter", headers: { cookie } })).json().charter;
     expect(charter).toMatchObject({ version: 1, ownerAccountId: user.accountId, maxTradeAmount: 2, dailyCapAmount: 10, allowedTokens: [] });
     const me = (await h.app.inject({ method: "GET", url: "/me", headers: { cookie } })).json();
-    expect(me.vault).toEqual(body.vault);
+    expect(me.vault).toEqual({ ...body.vault, canSell: true });
   });
 
   it("is idempotent: a second call returns the same vault and deploys nothing", async () => {

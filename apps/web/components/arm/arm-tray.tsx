@@ -8,7 +8,10 @@ import { TextMorph, Tray, TrayTrigger, useTray, type TrayStep } from "@/componen
 import { claimFirst, TxError, TxReview, TxSending, TxSuccess, TxWaiting } from "@/components/tx";
 import { api } from "@/lib/client";
 import { cx } from "@/lib/cx";
-import type { Call, Vault, VaultView } from "@/lib/types";
+import { isSell, type Call, type Vault, type VaultView } from "@/lib/types";
+
+/** Starting per-trade limit offered for a new vault armed with a sell card, in HBAR. */
+const SELL_START_LIMIT = 5;
 import { hashscanTx, useWallet } from "@/lib/wallet";
 import { txIdOf } from "@/lib/wallet/errors";
 import { armCopy, depositCall, parseAmount, parseLimits, type ArmRequest, type ArmResult } from "./model";
@@ -72,7 +75,9 @@ export function ArmTray({
   const [needsAllow, setNeedsAllow] = useState<boolean | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [limits, setLimits] = useState(() => ({ perTrade: String(request.draft.action.sizeAmount), daily: String(roundUp(request.draft.action.sizeAmount * 3)) }));
+  // A buy card suggests limits from its own size; a sell card's HBAR size depends on the holding, so it starts at 5 HBAR.
+  const buyHbar = isSell(request.draft.action) ? null : request.draft.action.sizeAmount;
+  const [limits, setLimits] = useState(() => ({ perTrade: String(buyHbar ?? SELL_START_LIMIT), daily: String(roundUp((buyHbar ?? SELL_START_LIMIT) * 3)) }));
   const [vault, setVault] = useState<Vault | null>(null);
   const [view, setView] = useState<VaultView | null | "none">(null);
   const [arm, setArm] = useState<ArmResult | null>(null);
@@ -274,9 +279,11 @@ export function ArmTray({
           <AmountField label="Per trade, at most" value={limits.perTrade} onChange={(v) => setLimits((l) => ({ ...l, perTrade: v }))} name="perTrade" />
           <AmountField label="Per day, at most" value={limits.daily} onChange={(v) => setLimits((l) => ({ ...l, daily: v }))} name="daily" />
           <p className="min-h-[38px] pt-1 text-[13px] leading-[1.4] text-[var(--tx-sub)]">
-            {parsedLimits.ok && request.draft.action.sizeAmount > parsedLimits.value.perTradeLimit
-              ? `This card buys with ${request.draft.action.sizeAmount} HBAR, above the per-trade limit, so each trade will wait for your signature.`
-              : "Trades above the per-trade limit wait for your signature."}
+            {parsedLimits.ok && buyHbar !== null && buyHbar > parsedLimits.value.perTradeLimit
+              ? `This card buys with ${buyHbar} HBAR, above the per-trade limit, so each trade will wait for your signature.`
+              : isSell(request.draft.action)
+                ? "A sale counts the HBAR it brings against these limits. Sales above the per-trade limit wait for your signature."
+                : "Trades above the per-trade limit wait for your signature."}
           </p>
         </div>
       ),

@@ -1,4 +1,4 @@
-import type { AgentEventKind, AgentEventStatus, CardAction, CardConditions, CardEvidence, Check, DecisionEventName, Habit } from "@alter/core";
+import type { AgentEventKind, AgentEventStatus, Call, CardAction, CardConditions, CardEvidence, Check, DecisionEventName, Habit } from "@alter/core";
 import {
   bigint,
   bigserial,
@@ -38,6 +38,11 @@ export const vaults = pgTable("vaults", {
   address: text("address").notNull(),
   deployTx: text("deploy_tx").notNull(),
   createdAt: createdAt(),
+  /** The vault this one replaced (one made before selling existed), kept so the owner can move funds out of it. */
+  previousContractId: text("previous_contract_id"),
+  previousAddress: text("previous_address"),
+  /** The calls that move HBAR and tokens from the previous vault into this one; null once the owner is done. */
+  moveCalls: jsonb("move_calls").$type<Call[]>(),
 }, (t) => [uniqueIndex("vaults_owner_evm_unique").on(t.ownerEvm)]);
 
 /** A signed-in wallet. The cookie carries a random id plus an HMAC of it; this table keeps only sha256(id). */
@@ -107,7 +112,12 @@ export const intents = pgTable("intents", {
   tokenIn: text("token_in").notNull(),
   tokenOut: text("token_out").notNull(),
   tokenOutSymbol: text("token_out_symbol"),
+  /** "sell" for a sale of tokenOut for HBAR; null for a buy (every intent made before selling existed). */
+  side: text("side").$type<"sell">(),
+  /** HBAR spent (buy), or expected to arrive (sell). */
   amountIn: amount("amount_in").notNull(),
+  /** A sale's size in whole tokens; null for a buy. */
+  tokenAmount: amount("token_amount"),
   expectedSlippageBps: integer("expected_slippage_bps").notNull(),
   /** sha256 of the canonical intent, as logged to HCS. */
   hash: text("hash").notNull(),

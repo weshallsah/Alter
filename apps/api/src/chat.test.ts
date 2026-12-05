@@ -56,6 +56,7 @@ const extraction: Extraction = {
   percent: 8,
   windowMinutes: 1440,
   sizeHbar: 2,
+  sellPercent: null,
   sizeInOtherUnit: null,
   cooldownMinutes: 5040,
   maxExposurePercent: null,

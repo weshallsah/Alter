@@ -61,6 +61,12 @@ export function hbarText(n: number): string {
   return String(Number(n.toFixed(8)));
 }
 
+/** A token amount for reading: thousands grouped, at most 4 decimals. 1234.56789 -> "1,234.5679". */
+export function tokensText(n: number): string {
+  if (!Number.isFinite(n)) return "–";
+  return n.toLocaleString("en-US", { maximumFractionDigits: 4 });
+}
+
 /** Big-number form: thousands grouped, at most 4 decimals. */
 export function hbarBig(n: number): string {
   return n.toLocaleString("en-US", { maximumFractionDigits: 4 });

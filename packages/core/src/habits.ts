@@ -1,7 +1,7 @@
 import { canonicalJson } from "./canonical.js";
 import { formatAmount } from "./evaluate.js";
 import { priceChangePct } from "./match.js";
-import { BASE_TOKEN, CARD_MIN_SIZE_HBAR, CARD_MIN_WAIT_MIN, CardInputSchema, HabitSchema, type CardInput, type Habit, type PricePoint, type Trade } from "./schemas.js";
+import { BASE_TOKEN, CARD_MIN_SELL_PCT, CARD_MIN_SIZE_HBAR, CARD_MIN_WAIT_MIN, CardInputSchema, HabitSchema, type CardInput, type Habit, type PricePoint, type Trade } from "./schemas.js";
 
 const MS_PER_MIN = 60_000;
 const MIN_PER_DAY = 1440;
@@ -138,6 +138,85 @@ function takeProfitPct(tokenTrades: TimedTrade[]): number | undefined {
 }
 
 /**
+ * One side's habit for one token, before the schema: the shortest window with enough supporting trades.
+ * Buy: HBAR for the token after a drop, not right after the account's own sell of it.
+ * Sell: the token for HBAR after a rise, not right after the account's own buy of it.
+ */
+function findHabit(
+  side: "buy" | "sell",
+  token: string,
+  ordered: TimedTrade[],
+  sorted: TimedPrice[],
+  windows: number[],
+  minMovePct: number,
+  minTrades: number,
+) {
+  const sell = side === "sell";
+  const trades = ordered.filter((x) => (sell ? isSell(x.trade) && x.trade.tokenIn === token : isBuy(x.trade) && x.trade.tokenOut === token));
+  if (!trades.length) return null;
+  // HBAR size of a trade: spent on a buy, received for a sell.
+  const hbar = (t: Trade) => (sell ? t.amountOut : t.amountIn);
+  // The opposite trades in the same token: for a buy every swap out of the token, whatever it was swapped for;
+  // for a sell every swap into it.
+  const opposite = ordered.filter((x) => (sell ? x.trade.tokenOut === token : x.trade.tokenIn === token));
+  const perWindow = windows.map((windowMin) => ({
+    windowMin,
+    support: trades.flatMap(({ t, trade }) => {
+      // A move the account made itself is not one it reacted to: a trade that follows its own opposite
+      // trade of the token inside the window is a round trip, not evidence. Opposite trades worth, together,
+      // less than half this one are too small to be the cause and are ignored. One against another token
+      // has no HBAR value here and always counts.
+      const before = opposite.filter((s) => s.t < t && s.t >= t - windowMin * MS_PER_MIN);
+      const own =
+        before.some((s) => (sell ? s.trade.tokenIn : s.trade.tokenOut) !== BASE_TOKEN) ||
+        before.reduce((sum, s) => sum + (sell ? s.trade.amountIn : s.trade.amountOut), 0) >= OWN_SELL_SHARE * hbar(trade);
+      if (own) return [];
+      const move = priceChangePct({ now: iso(t), prices: windowOfSorted(sorted, t, windowMin, false) }, windowMin);
+      if (move === null) return [];
+      const fits = sell ? move >= minMovePct - EPS : move <= -minMovePct + EPS;
+      return fits ? [{ t, trade, move }] : [];
+    }),
+  }));
+  // The shortest window that explains nearly as many trades as the best one. A long window
+  // can pick up a few extra trades from a slow drift that has nothing to do with the habit.
+  const most = Math.max(0, ...perWindow.map((w) => w.support.length));
+  const best = perWindow.find((w) => w.support.length >= Math.max(WINDOW_SHARE * most, Math.max(minTrades, 1)));
+  if (!best) return null;
+  const s = best.support;
+  const gaps = s.slice(1).map((x, i) => (x.t - s[i]!.t) / MS_PER_MIN);
+  const med = round(median(s.map((x) => x.move)), 2);
+  return {
+    token,
+    // Numbers that do not survive rounding give no habit (the schema refuses them).
+    medianDipPct: sell ? Math.max(med, 0.01) : Math.min(med, -0.01),
+    medianSize: round(median(s.map((x) => hbar(x.trade))), 4),
+    medianGapMin: gaps.length ? round(median(gaps), 1) : 0,
+    count: s.length,
+    periodDays: round((s[s.length - 1]!.t - s[0]!.t) / MS_PER_MIN / MIN_PER_DAY, 4),
+    evidenceTxIds: s.map((x) => x.trade.txId),
+    windowMin: best.windowMin,
+  };
+}
+
+/**
+ * For each sell in `evidence`, the share of the holding it sold, in percent: the holding is what this
+ * history bought minus what it sold before. Sells of more than the history shows held are left out.
+ */
+function sellShares(tokenTrades: TimedTrade[], evidence: Set<string>): number[] {
+  let held = 0;
+  const shares: number[] = [];
+  for (const { trade } of tokenTrades) {
+    if (isBuy(trade)) {
+      held += trade.amountOut;
+      continue;
+    }
+    if (evidence.has(trade.txId) && held > EPS && trade.amountIn <= held + EPS) shares.push(Math.min(100, (trade.amountIn / held) * 100));
+    held = Math.max(0, held - trade.amountIn);
+  }
+  return shares;
+}
+
+/**
  * Find buy-the-dip habits in an account's swaps. Pure code, no LLM.
  *
  * A buy is HBAR for a token. Its dip is the price change over the preceding
@@ -165,59 +244,30 @@ export function extractHabits(
   const seen = new Set<string>();
   const key = (t: Trade) => `${t.txId}|${t.tokenIn}|${t.tokenOut}`;
   const ordered = sortTrades(trades.filter((t) => !seen.has(key(t)) && Boolean(seen.add(key(t)))));
-  const tokens = [...new Set(ordered.filter((x) => isBuy(x.trade)).map((x) => x.trade.tokenOut))].sort();
+  const tokens = [...new Set(ordered.flatMap((x) => (isBuy(x.trade) ? [x.trade.tokenOut] : isSell(x.trade) ? [x.trade.tokenIn] : [])))].sort();
   const habits: Habit[] = [];
 
   for (const token of tokens) {
     const series = pricesByToken[token];
     if (!series?.length) continue;
     const sorted = sortPrices(series);
-    const buys = ordered.filter((x) => isBuy(x.trade) && x.trade.tokenOut === token);
-
-    // Every swap out of the token, whatever it was swapped for.
-    const sells = ordered.filter((x) => x.trade.tokenIn === token);
-    const perWindow = windows.map((windowMin) => ({
-      windowMin,
-      support: buys.flatMap(({ t, trade }) => {
-        // A drop the account made itself is not a dip it reacted to: a buy that follows
-        // its own sell of the token inside the window is a round trip, not evidence.
-        // Sells for HBAR worth, together, less than half the buy are too small to be the
-        // cause and are ignored. A sell for another token has no HBAR value here and always counts.
-        const before = sells.filter((s) => s.t < t && s.t >= t - windowMin * MS_PER_MIN);
-        const ownSell =
-          before.some((s) => s.trade.tokenOut !== BASE_TOKEN) ||
-          before.reduce((sum, s) => sum + s.trade.amountOut, 0) >= OWN_SELL_SHARE * trade.amountIn;
-        if (ownSell) return [];
-        const dip = priceChangePct({ now: iso(t), prices: windowOfSorted(sorted, t, windowMin, false) }, windowMin);
-        return dip !== null && dip <= -minDipPct + EPS ? [{ t, trade, dip }] : [];
-      }),
-    }));
-    // The shortest window that explains nearly as many buys as the best one. A long window
-    // can pick up a few extra buys from a slow drift that has nothing to do with the habit.
-    const most = Math.max(0, ...perWindow.map((w) => w.support.length));
-    const enough = Math.max(minTrades, 1);
-    const best = perWindow.find((w) => w.support.length >= Math.max(WINDOW_SHARE * most, enough));
-    if (!best) continue;
-
-    const s = best.support;
-    const gaps = s.slice(1).map((x, i) => (x.t - s[i]!.t) / MS_PER_MIN);
-    const tp = takeProfitPct(ordered.filter((x) => (isBuy(x.trade) ? x.trade.tokenOut : isSell(x.trade) ? x.trade.tokenIn : "") === token));
-    // Numbers that do not survive rounding (dust-sized buys) give no habit.
-    const habit = HabitSchema.safeParse({
-        token,
-        medianDipPct: Math.min(round(median(s.map((x) => x.dip)), 2), -0.01),
-        medianSize: round(median(s.map((x) => x.trade.amountIn)), 4),
-        medianGapMin: gaps.length ? round(median(gaps), 1) : 0,
-        ...(tp === undefined ? {} : { takeProfitPct: tp }),
-        count: s.length,
-        periodDays: round((s[s.length - 1]!.t - s[0]!.t) / MS_PER_MIN / MIN_PER_DAY, 4),
-        evidenceTxIds: s.map((x) => x.trade.txId),
-        windowMin: best.windowMin,
-    });
-    if (habit.success) habits.push(habit.data);
+    const tokenTrades = ordered.filter((x) => (isBuy(x.trade) ? x.trade.tokenOut : isSell(x.trade) ? x.trade.tokenIn : "") === token);
+    const tp = takeProfitPct(tokenTrades);
+    const buy = findHabit("buy", token, ordered, sorted, windows, minDipPct, minTrades);
+    if (buy) {
+      const habit = HabitSchema.safeParse({ ...buy, ...(tp === undefined ? {} : { takeProfitPct: tp }) });
+      if (habit.success) habits.push(habit.data);
+    }
+    const sell = findHabit("sell", token, ordered, sorted, windows, minDipPct, minTrades);
+    if (sell) {
+      const shares = sellShares(tokenTrades, new Set(sell.evidenceTxIds));
+      const habit = HabitSchema.safeParse({ side: "sell", ...sell, ...(shares.length ? { medianSellPct: round(median(shares), 1) } : {}) });
+      if (habit.success) habits.push(habit.data);
+    }
   }
 
-  return habits.sort((a, b) => b.count - a.count || (a.token < b.token ? -1 : 1));
+  // Most supported first; for one token the buy habit comes before the sell habit.
+  return habits.sort((a, b) => b.count - a.count || (a.token < b.token ? -1 : a.token > b.token ? 1 : a.side === "sell" ? 1 : b.side === "sell" ? -1 : 0));
 }
 
 // ---------- From a habit to a card, a sentence and a hash ----------
@@ -246,6 +296,15 @@ export function habitSentenceVariants(habit: Habit, symbol?: string): string[] {
   const window = duration(habit.windowMin);
   const size = `${formatAmount(habit.medianSize)} HBAR`;
   const gap = duration(habit.medianGapMin);
+  if (habit.side === "sell") {
+    const share = habit.medianSellPct === undefined ? "" : `, about ${formatAmount(habit.medianSellPct)}% of what you held`;
+    const got = `${size}`;
+    return [
+      `In ${n} trade${n === 1 ? "" : "s"} over ${period} you sold ${token} after it rose about ${dip} within ${window}, usually for ${got}${share}, about every ${gap}.`,
+      `Over ${period} you made ${n} trade${n === 1 ? "" : "s"} selling ${token} after its price rose about ${dip} within ${window}, usually getting ${got} each time${share}, roughly every ${gap}.`,
+      `You sold ${token} ${n} time${n === 1 ? "" : "s"} in ${period}, each after a rise of about ${dip} within ${window}, usually for ${got}${share} and about ${gap} apart.`,
+    ];
+  }
   const sold =
     habit.takeProfitPct === undefined ? "" : ` You usually sold about ${formatAmount(habit.takeProfitPct)}% above your buy price.`;
   return [
@@ -266,6 +325,8 @@ export function habitSentence(habit: Habit, symbol?: string): string {
  * The owner can change it before arming.
  */
 export const DEFAULT_HABIT_MAX_EXPOSURE_PCT = 50;
+/** Share of the holding a sell card drafted from a habit sells when the history does not show the holding. */
+export const DEFAULT_SELL_PCT = 50;
 
 /**
  * A draft card for a habit; the owner can edit every number before arming.
@@ -275,6 +336,20 @@ export const DEFAULT_HABIT_MAX_EXPOSURE_PCT = 50;
  * stops at DEFAULT_HABIT_MAX_EXPOSURE_PCT of the wallet.
  */
 export function habitToCard(habit: Habit): CardInput {
+  if (habit.side === "sell") {
+    // Sell: 0.8 x the median rise; the share is the habit's median share of the holding, else half;
+    // no floor (0): it may sell down to nothing, as the owner's own sells did.
+    return CardInputSchema.parse({
+      sourceText: habitSentence(habit),
+      conditions: {
+        priceChangePct: Math.max(round(0.8 * habit.medianDipPct, 2), 0.01),
+        windowMin: habit.windowMin,
+        minMinutesSinceLastTrade: Math.max(CARD_MIN_WAIT_MIN, Math.floor(habit.medianGapMin / 2)),
+        maxExposurePct: 0,
+      },
+      action: { side: "sell", tokenOut: habit.token, sellPct: Math.min(100, Math.max(CARD_MIN_SELL_PCT, Math.round(habit.medianSellPct ?? DEFAULT_SELL_PCT))) },
+    });
+  }
   return CardInputSchema.parse({
     sourceText: habitSentence(habit),
     conditions: {

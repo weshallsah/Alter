@@ -115,3 +115,25 @@ describe("replayCard", () => {
     for (const key of [...keys(report), ...Object.keys(ReplayReportSchema.shape)]) expect(key).not.toMatch(/profit|loss|pnl|return/i);
   });
 });
+
+describe("replaying a sell card", () => {
+  it("compares its fires with the owner's real sells, not buys", () => {
+    const T = Date.parse("2026-01-01T00:00:00.000Z");
+    const iso = (m: number) => new Date(T + m * 60_000).toISOString();
+    const prices = [
+      { at: iso(0), price: 1 },
+      { at: iso(10), price: 1.02 },
+      { at: iso(30), price: 1 },
+    ];
+    const trades = [
+      { ts: iso(11), tokenIn: "0.0.1183558", tokenOut: "HBAR", amountIn: 10, amountOut: 10.2, txId: "0.0.1@1.1" },
+      { ts: iso(12), tokenIn: "HBAR", tokenOut: "0.0.1183558", amountIn: 1, amountOut: 1, txId: "0.0.1@1.2" },
+    ];
+    const card = {
+      conditions: { priceChangePct: 1, windowMin: 15, minMinutesSinceLastTrade: 60, maxExposurePct: 0 },
+      action: { side: "sell" as const, tokenOut: "0.0.1183558", sellPct: 50 },
+    };
+    const r = replayCard(card, prices, trades);
+    expect(r).toMatchObject({ fired: 1, coincided: 1, extra: 0, missed: 0, realTrades: 1 });
+  });
+});

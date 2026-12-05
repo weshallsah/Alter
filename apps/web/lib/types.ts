@@ -83,10 +83,30 @@ export interface CardConditions {
   maxExposurePct: number;
 }
 
+export type TradeSide = "buy" | "sell";
+
+/** Buy: spend `sizeAmount` HBAR on the token. `side` is left out on buy cards. */
+export interface BuyAction {
+  side?: "buy";
+  tokenOut: string;
+  sizeAmount: number;
+}
+/** Sell: sell `sellPct` percent of the vault's holding of the token for HBAR. */
+export interface SellAction {
+  side: "sell";
+  tokenOut: string;
+  sellPct: number;
+}
+export type CardAction = BuyAction | SellAction;
+
+export const sideOf = (action: { side?: TradeSide }): TradeSide => action.side ?? "buy";
+export const isSell = (action: CardAction): action is SellAction => action.side === "sell";
+
 export interface CardDraft {
   sourceText: string;
+  /** For a sell card `maxExposurePct` is a floor: it sells only while the token is above it. */
   conditions: CardConditions;
-  action: { tokenOut: string; sizeAmount: number };
+  action: CardAction;
 }
 
 /** POST /cards/compile. `assumptions`: values code filled in that the owner did not write. */
@@ -145,7 +165,8 @@ export interface DecisionRow {
   txUrl: string | null;
   hcsUrl: string | null;
   hcsMessageUrl: string | null;
-  intent: { amountIn: number; tokenOut: string; tokenOutSymbol: string | null; reason: string };
+  /** `amountIn`: HBAR spent (buy) or expected to arrive (sell); `tokenAmount`: a sale's size in whole tokens. */
+  intent: { side?: TradeSide; amountIn: number; tokenAmount?: number | null; tokenOut: string; tokenOutSymbol: string | null; reason: string };
   card: { id: string; sentence: string };
 }
 
@@ -163,7 +184,8 @@ export interface ApprovalRow {
   loggedAt?: string | null;
   decidedAt?: string | null;
   createdAt: string;
-  intent: { amountIn: number; tokenOut: string; tokenOutSymbol: string | null; reason: string };
+  /** `amountIn`: HBAR spent (buy) or expected to arrive (sell); `tokenAmount`: a sale's size in whole tokens. */
+  intent: { side?: TradeSide; amountIn: number; tokenAmount?: number | null; tokenOut: string; tokenOutSymbol: string | null; reason: string };
   card: { id: string; sentence: string };
 }
 
@@ -188,11 +210,15 @@ export interface EvidenceTrade extends Trade {
 }
 
 export interface Habit {
+  /** Left out for a buy habit. */
+  side?: "sell";
   token: string;
-  /** Negative: a drop. */
+  /** Negative (a drop) for a buy habit, positive (a rise) for a sell habit. */
   medianDipPct: number;
-  /** HBAR per buy. */
+  /** HBAR per trade: spent on a buy, received for a sell. */
   medianSize: number;
+  /** Sell habits: share of the holding sold, in percent, when the history shows it. */
+  medianSellPct?: number;
   medianGapMin: number;
   /** Shown only; never automated. */
   takeProfitPct?: number;
@@ -263,9 +289,14 @@ export interface Vault {
   ownerEvm: `0x${string}`;
   deployTx: string;
   url: string;
+  /** False for a vault made before selling existed; left out when unknown. */
+  canSell?: boolean;
+  /** The old vault, while the owner moves funds from it into this one. */
+  movingFrom?: { contractId: string; address: `0x${string}` };
 }
 
-export type CallFn = "setLimits" | "setTokenAllowed" | "setPaused" | "deposit" | "withdraw" | "setAgent";
+/** `depositToken` is a plain token transfer from your account into the vault `contractId` names, not a contract call. */
+export type CallFn = "setLimits" | "setTokenAllowed" | "setPaused" | "deposit" | "withdraw" | "setAgent" | "withdrawToken" | "depositToken";
 
 /** One owner-signed contract call the api asks the browser wallet to sign. */
 export interface Call {

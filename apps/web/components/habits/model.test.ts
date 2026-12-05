@@ -74,20 +74,35 @@ describe("chart", () => {
 describe("edit form", () => {
   it("starts from the draft and round-trips without an edit", () => {
     const form = formOf(found.draft);
-    expect(form).toEqual({ trigger: "0.4", size: "1", wait: "1" });
+    expect(form).toEqual({ side: "buy", trigger: "0.4", size: "1", wait: "1" });
     const parsed = parseHabitForm(form);
     expect(parsed.ok && isEdited(found.draft, parsed.edit)).toBe(false);
   });
 
   it("names the first problem in plain words", () => {
-    expect(parseHabitForm({ trigger: "", size: "1", wait: "1" })).toEqual({ ok: false, error: "The dip must be a percent above 0, like 0.5." });
-    expect(parseHabitForm({ trigger: "60", size: "1", wait: "1" })).toMatchObject({ ok: false });
-    expect(parseHabitForm({ trigger: "0.5", size: "0", wait: "1" })).toEqual({ ok: false, error: "The size must be an amount of HBAR above 0." });
-    expect(parseHabitForm({ trigger: "0.5", size: "1", wait: "1.5" })).toEqual({ ok: false, error: "The wait must be whole minutes, 0 or more." });
+    expect(parseHabitForm({ side: "buy", trigger: "", size: "1", wait: "1" })).toEqual({ ok: false, error: "The dip must be a percent above 0, like 0.5." });
+    expect(parseHabitForm({ side: "buy", trigger: "60", size: "1", wait: "1" })).toMatchObject({ ok: false });
+    expect(parseHabitForm({ side: "buy", trigger: "0.5", size: "0", wait: "1" })).toEqual({ ok: false, error: "The size must be an amount of HBAR above 0." });
+    expect(parseHabitForm({ side: "buy", trigger: "0.5", size: "1", wait: "1.5" })).toEqual({ ok: false, error: "The wait must be whole minutes, 0 or more." });
+  });
+
+  it("reads a sell card's form: a rise, and a share of the holding from 1 to 100", () => {
+    expect(parseHabitForm({ side: "sell", trigger: "1.2", size: "30", wait: "10" })).toEqual({
+      ok: true,
+      edit: { priceChangePct: 1.2, sizeAmount: 30, minMinutesSinceLastTrade: 10 },
+    });
+    expect(parseHabitForm({ side: "sell", trigger: "", size: "30", wait: "10" })).toEqual({ ok: false, error: "The rise must be a percent above 0, like 0.5." });
+    expect(parseHabitForm({ side: "sell", trigger: "1", size: "120", wait: "10" })).toEqual({
+      ok: false,
+      error: "The share to sell must be a percent of the holding from 1 to 100.",
+    });
+    const sellDraft = { ...found.draft, action: { side: "sell" as const, tokenOut: found.draft.action.tokenOut, sellPct: 25 } };
+    const d = editedDraft(sellDraft, { priceChangePct: 1.2, sizeAmount: 30, minMinutesSinceLastTrade: 10 });
+    expect(d.action).toEqual({ side: "sell", tokenOut: found.draft.action.tokenOut, sellPct: 30 });
   });
 
   it("applies an edit on top of the draft, keeping the window and exposure", () => {
-    const parsed = parseHabitForm({ trigger: "0.8", size: "2", wait: "3" });
+    const parsed = parseHabitForm({ side: "buy", trigger: "0.8", size: "2", wait: "3" });
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     const d = editedDraft(found.draft, parsed.edit);

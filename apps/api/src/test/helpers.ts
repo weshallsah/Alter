@@ -60,6 +60,12 @@ interface FakeVault {
   dailyCap: bigint;
   allowed: Set<string>;
   agent: Address;
+  /** 2 can sell (what deployVault makes now); set 1 for a vault from before selling. */
+  version: number;
+  /** HBAR held, in tinybar. */
+  balance: bigint;
+  /** Tokens held, by token ID, in their smallest unit. */
+  tokens: Map<string, bigint>;
 }
 
 export const FAKE_AGENT = "0x00000000000000000000000000000000000000aa" as Address;
@@ -75,6 +81,8 @@ export function fakeChain(accounts: TestAccount[]) {
   let failNext: "lag" | "reverted" | null = null;
   /** Vault addresses the fake mirror node does not show yet. */
   const hidden = new Set<string>();
+  /** Token IDs each account can take a transfer of, as `${accountId}|${tokenId}`. */
+  const receivable = new Set<string>();
   const vault = (address: string) => {
     const v = vaults.get(address.toLowerCase());
     if (!v) throw new Error(`no fake vault at ${address}`);
@@ -93,7 +101,7 @@ export function fakeChain(accounts: TestAccount[]) {
       if (failure === "reverted") throw new Error(`deploy transaction 0x${"ef".repeat(32)} failed`);
       const contractId = `0.0.${next++}`;
       const address = idToAddress(contractId);
-      vaults.set(address, { contractId, address, owner: input.owner, perTradeLimit: input.perTradeLimit, dailyCap: input.dailyCap, allowed: new Set(), agent: FAKE_AGENT });
+      vaults.set(address, { contractId, address, owner: input.owner, perTradeLimit: input.perTradeLimit, dailyCap: input.dailyCap, allowed: new Set(), agent: FAKE_AGENT, version: 2, balance: 1_500_000_000n, tokens: new Map() });
       if (failure === "lag") throw new Error(`deployed ${address} but the mirror node does not show it yet`);
       return { contractId, address, txHash: `0x${"ab".repeat(32)}` };
     },
@@ -112,12 +120,15 @@ export function fakeChain(accounts: TestAccount[]) {
         perTradeLimit: v.perTradeLimit,
         dailyCap: v.dailyCap,
         spentToday: 0n,
-        balance: 1_500_000_000n,
-        tokens: [],
+        balance: v.balance,
+        tokens: [...v.tokens].map(([tokenId, balance]) => ({ tokenId, balance })),
       };
     },
     async isTokenAllowed(address, token) {
       return vault(address).allowed.has(token.toLowerCase());
+    },
+    async vaultVersion(address) {
+      return vault(address).version;
     },
     async getToken(tokenId) {
       return { tokenId, address: idToAddress(tokenId), symbol: "SAUCE", decimals: 6 };
@@ -130,6 +141,9 @@ export function fakeChain(accounts: TestAccount[]) {
     async scheduleSignProblem(txId, scheduleId, ownerId) {
       return scheduleSignProblem(transactions.filter((t) => t.transaction_id === mirrorTransactionId(txId)), txId, scheduleId, ownerId);
     },
+    async canReceiveToken(accountId, tokenId) {
+      return receivable.has(`${accountId}|${tokenId}`);
+    },
     async lookupAccount(idOrAddress) {
       const key = idOrAddress.toLowerCase();
       const a = accounts.find((x) => x.accountId === key || String(x.mirror.evm_address).toLowerCase() === key);
@@ -141,6 +155,7 @@ export function fakeChain(accounts: TestAccount[]) {
     deploys,
     vaults,
     hidden,
+    receivable,
     failNextDeploy(kind: "lag" | "reverted") {
       failNext = kind;
     },
@@ -186,6 +201,20 @@ export function dipHistory(rounds: number): HistoryResult {
     to: iso(T0 + rounds * 180_000),
     seededTxIds: trades.map((t) => t.txId),
   };
+}
+
+/** `dipHistory` plus a sale of half of each buy about 100 seconds later, after a +0.6% rise: a buy habit and a sell habit. */
+export function buySellHistory(rounds: number): HistoryResult {
+  const h = dipHistory(rounds);
+  const prices = [...h.pricesByToken[TOKEN]!];
+  const trades = [...h.trades];
+  for (let i = 0; i < rounds; i++) {
+    const t = T0 + i * 180_000;
+    prices.push({ at: iso(t + 100_000), price: 0.02 * 1.006 });
+    trades.push({ ts: iso(t + 110_000), tokenIn: TOKEN, tokenOut: "HBAR", amountIn: 50, amountOut: 1.006, txId: `0.0.5@${2000 + i}.000000001` });
+    prices.push({ at: iso(t + 120_000), price: 0.02 });
+  }
+  return { ...h, trades, pricesByToken: { [TOKEN]: prices }, seededTxIds: trades.map((t) => t.txId) };
 }
 
 export interface Harness {

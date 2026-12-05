@@ -3,7 +3,8 @@ import { proto } from "@hiero-ledger/proto";
 import { bytesToHex, decodeFunctionData, toFunctionSelector } from "viem";
 import { MIRROR_URL } from "./wallet/config";
 const OWNER_SWAP = toFunctionSelector("ownerSwap(address,uint256,uint256)");
-/** Mirrors OWNER_SWAP_MAX_GAS in @alter/core: the most gas a scheduled ownerSwap may ask for. */
+const OWNER_SELL = toFunctionSelector("ownerSell(address,uint256,uint256)");
+/** Mirrors OWNER_SWAP_MAX_GAS in @alter/core: the most gas a scheduled ownerSwap or ownerSell may ask for. */
 export const OWNER_SWAP_MAX_GAS = 500_000;
 /** The most a scheduled call may let Hedera charge its payer in fees: 5 HBAR. */
 export const SCHEDULE_MAX_FEE_TINYBAR = 500_000_000n;
@@ -21,8 +22,11 @@ export interface DecodedSchedule {
   maxFeeTinybar: bigint;
   selector: string | null;
   fn: string | null;
+  /** The token bought (ownerSwap) or sold (ownerSell). */
   tokenOut: string | null;
+  /** Tinybars spent for a buy; token units sold for a sell. */
   amountIn: bigint | null;
+  /** Least tokens back for a buy; least tinybars back for a sell. */
   minAmountOut: bigint | null;
 }
 
@@ -32,7 +36,10 @@ export interface ScheduleExpect {
   owner: string;
   /** Token ID ("0.0.N") or EVM address the ask shows. */
   tokenOut: string;
-  amountInTinybar: bigint;
+  /** "sell" for an ownerSell ask; absent for an ownerSwap buy. */
+  side?: "sell";
+  /** Tinybars spent for a buy; token units sold for a sell (null when they could not be worked out). */
+  amountIn: bigint | null;
   minAmountOut: bigint | null;
 }
 
@@ -49,6 +56,9 @@ export function longZero(id: string): string | null {
 const asAddress = (idOrAddress: string) => (/^0x[0-9a-fA-F]{40}$/.test(idOrAddress) ? idOrAddress.toLowerCase() : longZero(idOrAddress));
 
 export const toTinybar = (hbar: number) => BigInt(Math.round(hbar * 1e8));
+
+/** 1.5 tokens with 8 decimals -> 150000000n; the inverse of how the worker records a sale's size. */
+export const toUnits = (tokens: number, decimals: number) => BigInt(Math.round(tokens * 10 ** decimals));
 
 /** Decodes the mirror node's `transaction_body` (base64 SchedulableTransactionBody). Reads the proto directly: the SDK drops a contract's EVM address. */
 export function decodeSchedule(base64: string): DecodedSchedule {
@@ -72,7 +82,7 @@ export function decodeSchedule(base64: string): DecodedSchedule {
   try {
     const d = decodeFunctionData({ abi: walletAbi, data });
     out.fn = d.functionName;
-    if (d.functionName === "ownerSwap") {
+    if (d.functionName === "ownerSwap" || d.functionName === "ownerSell") {
       const [token, amount, min] = d.args as readonly [string, bigint, bigint];
       out.tokenOut = token.toLowerCase();
       out.amountIn = amount;
@@ -98,13 +108,15 @@ export function checkSchedule(d: DecodedSchedule, e: ScheduleExpect, s: Omit<Mir
     (d.contractNum !== null && d.contractNum === e.vault.contractId) ||
     (d.contractEvm !== null && (d.contractEvm === vaultEvm || d.contractEvm === longZero(e.vault.contractId)));
   if (!onVault) problems.push("It calls a contract that is not your vault.");
-  if (d.selector !== OWNER_SWAP || d.fn !== "ownerSwap") problems.push("It is not an ownerSwap call.");
+  const sell = e.side === "sell";
+  const want = sell ? "ownerSell" : "ownerSwap";
+  if (d.selector !== (sell ? OWNER_SELL : OWNER_SWAP) || d.fn !== want) problems.push(`It is not an ${want} call.`);
   if (d.payableTinybar !== 0n) problems.push("It sends HBAR with the call.");
   if (d.gas > OWNER_SWAP_MAX_GAS) problems.push(`It asks for ${d.gas.toLocaleString("en-US")} gas, above the ${OWNER_SWAP_MAX_GAS.toLocaleString("en-US")} Alter allows.`);
   if (d.maxFeeTinybar > SCHEDULE_MAX_FEE_TINYBAR) problems.push(`It lets Hedera charge you up to ${hbarOf(d.maxFeeTinybar)} HBAR in fees, above the ${hbarOf(SCHEDULE_MAX_FEE_TINYBAR)} HBAR Alter allows.`);
-  if (d.fn === "ownerSwap") {
-    if (d.tokenOut !== asAddress(e.tokenOut)) problems.push("It buys a different token.");
-    if (d.amountIn !== e.amountInTinybar) problems.push("It spends a different amount.");
+  if (d.fn === want) {
+    if (d.tokenOut !== asAddress(e.tokenOut)) problems.push(sell ? "It sells a different token." : "It buys a different token.");
+    if (e.amountIn === null || d.amountIn !== e.amountIn) problems.push(sell ? "It sells a different amount." : "It spends a different amount.");
     if (e.minAmountOut === null || d.minAmountOut !== e.minAmountOut) problems.push("It accepts a different minimum.");
   }
   return problems;

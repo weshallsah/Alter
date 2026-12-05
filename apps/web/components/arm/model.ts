@@ -1,7 +1,8 @@
 // Pure parts of the Arm sequence: which endpoint arms a card, the deposit call, and the checks on typed amounts.
 
 import { renderCard } from "@alter/core";
-import type { Call, CardDraft, FoundHabit, Network } from "@/lib/types";
+import { sizeOf } from "@/lib/card-size";
+import { isSell, type Call, type CardDraft, type FoundHabit, type Network } from "@/lib/types";
 
 export interface ArmRequest {
   path: "/habits/arm" | "/cards";
@@ -37,10 +38,16 @@ export function armRequest(input: {
     if (draft.conditions.minMinutesSinceLastTrade !== original.conditions.minMinutesSinceLastTrade) {
       edit.minMinutesSinceLastTrade = draft.conditions.minMinutesSinceLastTrade;
     }
-    if (draft.action.sizeAmount !== original.action.sizeAmount) edit.sizeAmount = draft.action.sizeAmount;
+    if (sizeOf(draft.action) !== sizeOf(original.action)) edit[isSell(draft.action) ? "sellPct" : "sizeAmount"] = sizeOf(draft.action);
     return {
       path: "/habits/arm",
-      body: { token: found.habit.token, evidenceHash: found.evidenceHash, ...(Object.keys(edit).length ? { edit } : {}) },
+      body: {
+        token: found.habit.token,
+        // A token can have a buy and a sell habit; the api's default is the buy one.
+        ...(found.habit.side === "sell" ? { side: "sell" } : {}),
+        evidenceHash: found.evidenceHash,
+        ...(Object.keys(edit).length ? { edit } : {}),
+      },
       draft,
       own,
       learnedFrom,

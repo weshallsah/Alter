@@ -39,3 +39,18 @@ describe("make your own card", () => {
     expect(errorOf({ size: String(CARD_MIN_SIZE_HBAR), wait: String(CARD_MIN_WAIT_MIN), window: "1440" })).toBeNull();
   });
 });
+
+describe("making a sell card", () => {
+  it("sells a share of the holding after a rise, with no floor", () => {
+    const r = parseMakeCard({ ...MAKE_CARD_DEFAULTS, side: "sell", drop: "2", size: "25" });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.draft.action).toEqual({ side: "sell", tokenOut: "0.0.1183558", sellPct: 25 });
+    expect(r.draft.conditions).toMatchObject({ priceChangePct: 2, maxExposurePct: 0 });
+    expect(r.sentence).toBe("When SAUCE rises 2% or more within 1 minute, sell 25% of the SAUCE held, at most once every 5 minutes.");
+  });
+  it("refuses a share outside 1 to 100 percent", () => {
+    expect(parseMakeCard({ ...MAKE_CARD_DEFAULTS, side: "sell", size: "0.5" })).toEqual({ ok: false, error: "A sell card must sell at least 1% of the holding each time." });
+    expect(parseMakeCard({ ...MAKE_CARD_DEFAULTS, side: "sell", size: "150" })).toEqual({ ok: false, error: "A sell card cannot sell more than 100% of the holding." });
+  });
+});

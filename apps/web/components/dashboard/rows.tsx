@@ -32,14 +32,19 @@ export function TokenMark({ symbol, size = 40, agent, by }: { symbol: string; si
 
 export function tradeTitle(d: DecisionRow): string {
   const sym = d.intent.tokenOutSymbol ?? d.intent.tokenOut;
-  if (d.event === "approved") return `Bought ${sym}`;
+  const did = `${d.intent.side === "sell" ? "Sold" : "Bought"} ${sym}`;
+  if (d.event === "approved") return did;
   if (d.event === "rejected") return "You declined";
   const v = shownVerdict(d).verdict;
-  return v === "allow" ? `Bought ${sym}` : v === "ask" ? "Asked you" : v === "pending" ? "Confirming" : "Refused";
+  return v === "allow" ? did : v === "ask" ? "Asked you" : v === "pending" ? "Confirming" : "Refused";
 }
 
-/** True when HBAR left the vault for this decision. */
+/** True when the trade went through: HBAR left the vault for a buy, or came in for a sale. */
 export const tradeDone = (d: DecisionRow) => d.event === "approved" || (d.event === "evaluated" && shownVerdict(d).verdict === "allow");
+
+/** The row's dollar figure: minus for HBAR spent on a buy, plus for HBAR a sale brought in, bare when nothing moved. */
+export const tradeUsd = (d: DecisionRow, rate: number | null) =>
+  rate === null ? "$–" : `${tradeDone(d) ? (d.intent.side === "sell" ? "+" : "-") : ""}${formatUsd(d.intent.amountIn * rate)}`;
 
 export const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).replace(",", " ·");
 
@@ -110,7 +115,7 @@ export function DecisionTradeRow({ d, rate, sub, children }: { d: DecisionRow; r
       symbol={d.intent.tokenOutSymbol ?? ""}
       title={tradeTitle(d)}
       sub={sub ?? when(d.createdAt)}
-      usd={rate === null ? "$–" : `${done ? "-" : ""}${formatUsd(d.intent.amountIn * rate)}`}
+      usd={tradeUsd(d, rate)}
       hbar={`${hbarText(d.intent.amountIn)} HBAR`}
       strong={done}
       href={d.txUrl ?? d.hcsMessageUrl ?? d.hcsUrl}

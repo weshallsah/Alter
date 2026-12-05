@@ -21,7 +21,7 @@ import {
 import { privateKeyToAccount } from "viem/accounts";
 import { walletAbi } from "./abi.js";
 import { assertTestnet, requireEnv } from "./env.js";
-import { getAccount, getContractResult, readContract, type Address } from "./mirror.js";
+import { getAccount, getContractResult, MirrorError, readContract, type Address } from "./mirror.js";
 
 /** DER-encoded (starts with 30) or raw ECDSA hex, with or without 0x. */
 export function parseKey(text: string): PrivateKey {
@@ -208,3 +208,19 @@ export async function readWallet(wallet: Address): Promise<WalletState> {
 
 export const isTokenAllowed = async (wallet: Address, token: Address) =>
   (await readContract(wallet, walletAbi as Abi, "allowedToken", [token])) as boolean;
+
+/**
+ * The vault contract's version: 2 can sell, 1 only buys. Version 1 vaults have no version() function, so the
+ * call reverts, which the mirror node answers with HTTP 400. Any other failure is thrown, never taken as 1.
+ */
+export async function vaultVersion(wallet: Address): Promise<number> {
+  try {
+    return Number((await readContract(wallet, walletAbi as Abi, "version")) as bigint);
+  } catch (err) {
+    if (err instanceof MirrorError && err.status === 400) return 1;
+    throw err;
+  }
+}
+
+/** First vault contract version with sell() and ownerSell(). */
+export const SELLING_VAULT_VERSION = 2;

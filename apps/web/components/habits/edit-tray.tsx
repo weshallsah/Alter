@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Tray, TrayTrigger, useTray, type TrayStep } from "@/components/tray";
+import { sizeOf } from "@/lib/card-size";
 import type { CardDraft } from "@/lib/types";
 import { formOf, parseHabitForm, type HabitEditValues, type HabitForm as Form } from "./model";
 
@@ -50,7 +51,7 @@ export function EditTray({
     const e = parsed.edit;
     const same =
       e.priceChangePct === original.conditions.priceChangePct &&
-      e.sizeAmount === original.action.sizeAmount &&
+      e.sizeAmount === sizeOf(original.action) &&
       e.minMinutesSinceLastTrade === original.conditions.minMinutesSinceLastTrade;
     onSave(same ? null : e);
     tray.close();
@@ -72,8 +73,17 @@ export function EditTray({
           }}
           className="flex flex-col gap-2"
         >
-          <NumberField label="Buy after a dip of" unit={`% in ${windowMin} min`} value={form.trigger} onChange={set("trigger")} name="trigger" />
-          <NumberField label={`Spend on ${tokenSymbol}`} unit="HBAR" value={form.size} onChange={set("size")} name="size" />
+          {form.side === "sell" ? (
+            <>
+              <NumberField label="Sell after a rise of" unit={`% in ${windowMin} min`} value={form.trigger} onChange={set("trigger")} name="trigger" />
+              <NumberField label={`Share of your ${tokenSymbol} to sell`} unit="%" value={form.size} onChange={set("size")} name="size" />
+            </>
+          ) : (
+            <>
+              <NumberField label="Buy after a dip of" unit={`% in ${windowMin} min`} value={form.trigger} onChange={set("trigger")} name="trigger" />
+              <NumberField label={`Spend on ${tokenSymbol}`} unit="HBAR" value={form.size} onChange={set("size")} name="size" />
+            </>
+          )}
           <NumberField label="Then wait at least" unit="min" value={form.wait} onChange={set("wait")} name="wait" step="1" />
           <div className="flex h-[28px] items-center">
             {canReset ? (

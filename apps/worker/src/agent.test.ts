@@ -18,8 +18,12 @@ interface Calls {
   readWallet: Address[];
   swaps: { wallet: Address; amountIn: bigint }[];
   schedules: { wallet: Address; ownerId: string }[];
+  /** Side and vault-call amount of each schedule, in the order made. */
+  asks: { side: "buy" | "sell"; amountIn: bigint; minOut: bigint }[];
+  sells: { wallet: Address; units: bigint; minOut: bigint }[];
   deleted: string[];
   hcs: HcsMessage[];
+  versionReads: Address[];
 }
 
 function wallet(address: Address, over: Partial<WalletState> = {}): WalletState {
@@ -46,8 +50,12 @@ const pool = (): PoolState => ({
   priceHbar: PRICE,
 });
 
-function fakeChain(wallets: Map<string, WalletState | Error>, schedules: Record<string, { executedAt: string | null; result: string | null; gone: null | "deleted" | "expired" }> = {}) {
-  const calls: Calls = { readWallet: [], swaps: [], schedules: [], deleted: [], hcs: [] };
+function fakeChain(
+  wallets: Map<string, WalletState | Error>,
+  schedules: Record<string, { executedAt: string | null; result: string | null; gone: null | "deleted" | "expired" }> = {},
+  versions: Record<string, number> = {},
+) {
+  const calls: Calls = { readWallet: [], swaps: [], sells: [], schedules: [], asks: [], deleted: [], hcs: [], versionReads: [] };
   let seq = 0;
   let sched = 0;
   const ops: ChainOps = {
@@ -61,12 +69,22 @@ function fakeChain(wallets: Map<string, WalletState | Error>, schedules: Record<
     getPool: async () => pool(),
     // Quote equals spot: no slippage.
     quoteHbarToToken: async (tinybar) => BigInt(Math.floor((Number(tinybar) / 1e8 / PRICE) * 1e6)),
+    quoteTokenToHbar: async (units) => BigInt(Math.floor((Number(units) / 1e6) * PRICE * 1e8)),
     async swap(_client, address, [, amountIn]) {
       calls.swaps.push({ wallet: address, amountIn });
       return { ok: true, txId: `0.0.9@${calls.swaps.length}.0`, status: "SUCCESS" };
     },
+    async sell(_client, address, [, units, minOut]) {
+      calls.sells.push({ wallet: address, units, minOut });
+      return { ok: true, txId: `0.0.9@${100 + calls.sells.length}.0`, status: "SUCCESS" };
+    },
+    async vaultVersion(address) {
+      calls.versionReads.push(address);
+      return versions[address] ?? 2;
+    },
     async createOwnerSwapSchedule(_client, s) {
       calls.schedules.push({ wallet: s.wallet, ownerId: s.ownerId });
+      calls.asks.push({ side: s.side ?? "buy", amountIn: s.amountInTinybar, minOut: s.minAmountOut });
       sched++;
       return { scheduleId: `0.0.70${sched}`, txId: `0.0.9@7${sched}.0` };
     },
@@ -226,6 +244,92 @@ describe("worker tick with per-user vaults", () => {
     expect(calls.swaps).toHaveLength(2);
     expect((await outcomes(shallow.id)).at(-1)).toBe("trade_gap");
     expect((await outcomes(deep.id)).at(-1)).toBe("trade_gap");
+  });
+
+  async function addSellCard(owner: string, sellPct: number, floor = 0) {
+    const [row] = await db.db
+      .insert(schema.cards)
+      .values({
+        ownerAccountId: owner,
+        sourceText: `sell card of ${owner}`,
+        conditions: { priceChangePct: 0.5, windowMin: 5, minMinutesSinceLastTrade: 5, maxExposurePct: floor },
+        action: { side: "sell", tokenOut: SAUCE, sellPct },
+        status: "armed",
+      })
+      .returning();
+    return row!;
+  }
+  // 1000 SAUCE at 0.0202 HBAR is 20.2 HBAR of a 120.2 HBAR vault.
+  const holding = { balance: 10_000_000_000n, tokens: [{ tokenId: SAUCE, balance: 1_000_000_000n }] };
+
+  it("sells a share of the holding after a rise, held to the same HBAR limits", async () => {
+    await addVault(A);
+    await addCharter(A.owner, 2);
+    const card = await addSellCard(A.owner, 5);
+    await seedRise();
+    const { ops, calls } = fakeChain(new Map([[A.vault, wallet(A.vault, holding)]]));
+
+    await tick(deps(ops));
+
+    // 5% of 1000 SAUCE = 50 SAUCE, about 1.01 HBAR: under the 2 HBAR limit, so the agent sells.
+    expect(calls.sells).toEqual([{ wallet: A.vault, units: 50_000_000n, minOut: 99_990_000n }]);
+    expect(calls.swaps).toEqual([]);
+    const [intent] = await db.db.select().from(schema.intents).where(eq(schema.intents.cardId, card.id));
+    expect(intent).toMatchObject({ side: "sell", tokenOut: SAUCE, amountIn: 1.01, tokenAmount: 50 });
+    expect((await decisionsByCard()).get(card.id)).toMatchObject({ verdict: "allow", txId: "0.0.9@101.0" });
+    const msg = calls.hcs.find((m) => m.type === "decision" && m.cardId === card.id);
+    expect(msg).toBeDefined();
+  });
+
+  it("asks the owner to sign a sale over the per-trade limit, as ownerSell with the token amount", async () => {
+    await addVault(A);
+    await addCharter(A.owner, 0.5);
+    const card = await addSellCard(A.owner, 5);
+    await seedRise();
+    const { ops, calls } = fakeChain(new Map([[A.vault, wallet(A.vault, holding)]]));
+
+    await tick(deps(ops));
+
+    expect((await decisionsByCard()).get(card.id)).toMatchObject({ verdict: "ask", failedCheck: "per_trade_limit" });
+    expect(calls.asks).toEqual([{ side: "sell", amountIn: 50_000_000n, minOut: 99_990_000n }]);
+    expect(calls.sells).toEqual([]);
+  });
+
+  it("skips a sale too small to be worth the fee, and a vault that cannot sell, reading its version once", async () => {
+    await addVault(A);
+    await addVault(B);
+    await addCharter(A.owner, 2);
+    await addCharter(B.owner, 2);
+    const tiny = await addSellCard(A.owner, 1); // 10 SAUCE, about 0.2 HBAR
+    const old1 = await addSellCard(B.owner, 5);
+    const old2 = await addSellCard(B.owner, 10);
+    await seedRise();
+    const { ops, calls } = fakeChain(new Map([[A.vault, wallet(A.vault, holding)], [B.vault, wallet(B.vault, holding)]]), {}, { [B.vault]: 1 });
+
+    await tick(deps(ops));
+
+    expect(calls.sells).toEqual([]);
+    expect(await db.db.select().from(schema.intents)).toEqual([]);
+    const last = async (cardId: string) =>
+      (await db.db.select().from(schema.agentEvents).where(eq(schema.agentEvents.cardId, cardId)).orderBy(schema.agentEvents.id))
+        .filter((e) => e.kind === "card_eval")
+        .map((e) => (e.detail as { outcome: string }).outcome)
+        .at(-1);
+    expect(await last(tiny.id)).toBe("too_small");
+    expect(await last(old1.id)).toBe("vault_cannot_sell");
+    expect(await last(old2.id)).toBe("vault_cannot_sell");
+    expect(calls.versionReads.filter((v) => v === B.vault)).toHaveLength(1);
+  });
+
+  it("never sells with nothing held", async () => {
+    await addVault(A);
+    await addCharter(A.owner, 2);
+    await addSellCard(A.owner, 50);
+    await seedRise();
+    const { ops, calls } = fakeChain(new Map([[A.vault, wallet(A.vault)]]));
+    await tick(deps(ops));
+    expect(calls.sells).toEqual([]);
+    expect(calls.versionReads).toEqual([]);
   });
 
   it("closes an ask at once when its schedule cannot be created", async () => {

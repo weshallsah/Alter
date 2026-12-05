@@ -73,6 +73,8 @@ export interface AccountInfo {
   /** Null for contracts and keyless accounts; `_type` is ED25519, ECDSA_SECP256K1 or ProtobufEncoded (key lists). */
   key?: { _type: string; key: string } | null;
   balance: { balance: number; tokens?: { token_id: string; balance: number }[] };
+  /** -1: unlimited automatic token associations; 0: none; N: up to N. */
+  max_automatic_token_associations?: number;
 }
 
 /** Accepts 0.0.x or an EVM address. Works for accounts and contracts. */
@@ -84,6 +86,17 @@ export async function getTokenBalance(accountIdOrAddress: string, tokenId: strin
     `/api/v1/accounts/${accountIdOrAddress}/tokens?token.id=${tokenId}`,
   );
   return BigInt(body.tokens[0]?.balance ?? 0);
+}
+
+/**
+ * Whether a transfer of `tokenId` to the account can land: it is associated with the token already, or it
+ * associates new tokens on its own. A limited number of automatic associations is taken as room left.
+ */
+export async function canReceiveToken(accountId: string, tokenId: string): Promise<boolean> {
+  const body = await mirrorGet<{ tokens: { token_id: string }[] }>(`/api/v1/accounts/${accountId}/tokens?token.id=${tokenId}`);
+  if (body.tokens.length > 0) return true;
+  const auto = (await getAccount(accountId)).max_automatic_token_associations ?? 0;
+  return auto !== 0;
 }
 
 export interface TokenInfo {

@@ -53,7 +53,7 @@ const STEPS: Step[] = [
     return {
       name: "per_trade_limit",
       pass,
-      detail: `This trade is ${formatAmount(intent.amountIn)} HBAR; the Charter's per-trade limit is ${formatAmount(charter.maxTradeAmount)} HBAR.`,
+      detail: `This ${intent.side === "sell" ? "sale brings about" : "trade is"} ${formatAmount(intent.amountIn)} HBAR; the Charter's per-trade limit is ${formatAmount(charter.maxTradeAmount)} HBAR.`,
     };
   },
 ];
@@ -85,7 +85,8 @@ export function evaluate(intent: Intent, charter: Charter, state: AgentState): D
   let explanation: string;
   if (!failed) {
     verdict = "allow";
-    explanation = `Allowed. ${token} is on the allowed list and ${formatAmount(intent.amountIn)} HBAR is within the per-trade limit (${formatAmount(charter.maxTradeAmount)} HBAR) and the daily cap (${formatAmount(charter.dailyCapAmount)} HBAR).`;
+    const size = intent.side === "sell" ? `selling for about ${formatAmount(intent.amountIn)} HBAR` : `${formatAmount(intent.amountIn)} HBAR`;
+    explanation = `Allowed. ${token} is on the allowed list and ${size} is within the per-trade limit (${formatAmount(charter.maxTradeAmount)} HBAR) and the daily cap (${formatAmount(charter.dailyCapAmount)} HBAR).`;
   } else if (failed.name === ASK_CHECK) {
     verdict = "ask";
     explanation = `Needs your signature. ${failed.detail} Every other Charter rule passes.`;

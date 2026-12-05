@@ -32,5 +32,7 @@ export function intentHashInput(i: Intent): string {
     amountIn: i.amountIn,
     expectedSlippageBps: i.expectedSlippageBps,
     createdAt: i.createdAt,
+    // Only a sell adds these, so every buy intent hashes exactly as before.
+    ...(i.side === "sell" ? { side: i.side, tokenAmount: i.tokenAmount } : {}),
   });
 }

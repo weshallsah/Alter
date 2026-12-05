@@ -38,6 +38,14 @@ describe("summarize", () => {
     expect(summarize([deposit]).get?.text).toBe("2 HBAR in your vault");
     expect(feeHbar(100_000, 200)).toBeCloseTo(0.2);
   });
+
+  it("says what a sale sells from the vault and the least HBAR it brings", () => {
+    const sale = { ...swap, fn: "ownerSell", args: [swap.args[0], "500000000", "390000000"] };
+    const s = summarize([sale], { sold: "5 SAUCE" });
+    expect(s.spend).toBeNull();
+    expect(s.sell).toEqual({ text: "5 SAUCE" });
+    expect(s.get).toEqual({ text: "3.9 HBAR", hbar: 3.9, atLeast: true });
+  });
 });
 
 describe("txReducer", () => {

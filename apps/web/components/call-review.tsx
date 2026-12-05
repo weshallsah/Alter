@@ -7,7 +7,7 @@ import { describeCall, type ReviewCall } from "@/lib/describe-call";
 import { txUrl } from "@/lib/vault-calls";
 import "@/components/tx/tx.css";
 
-type Notes = { token?: string; minOut?: string };
+type Notes = { token?: string; minOut?: string; sold?: string };
 
 interface ItemProps {
   call: ReviewCall;

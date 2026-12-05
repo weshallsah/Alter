@@ -40,9 +40,14 @@ export const decisionRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => 
         intent: {
           id: intent.id,
           hash: intent.hash,
+          /** "buy" or "sell". */
+          side: intent.side ?? "buy",
           tokenOut: intent.tokenOut,
           tokenOutSymbol: intent.tokenOutSymbol,
+          /** HBAR spent (buy) or expected to arrive (sell). */
           amountIn: intent.amountIn,
+          /** A sale's size in whole tokens; null for a buy. */
+          tokenAmount: intent.tokenAmount,
           expectedSlippageBps: intent.expectedSlippageBps,
           reason: intent.reason,
         },

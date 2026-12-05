@@ -24,7 +24,7 @@ import { useWallet } from "@/lib/wallet";
 import { AreaChart, MiniBars, StackedBars, Stripes } from "./charts";
 import { Chip, Money, Tile, TileHead } from "./tile";
 import { DecisionTradeRow, RowSkeleton, TokenMark } from "./rows";
-import { DepositTray, RestoreAgentTray, RevokeTray, WithdrawTray } from "./vault-trays";
+import { DepositTray, RestoreAgentTray, RevokeTray, UpgradeTray, WithdrawTray } from "./vault-trays";
 import { CardsTile } from "./your-cards";
 
 const SAMPLE_ACCOUNT = "0.0.11722872";
@@ -368,7 +368,23 @@ function VaultCardTile({
         <DepositTray view={view} />
         <WithdrawTray view={view} />
       </div>
+      <VaultUpgrade />
     </Tile>
+  );
+}
+
+/** Offered only for a vault that can't sell, or while the move into a new one is unfinished. */
+function VaultUpgrade() {
+  const me = useWallet().me;
+  const moving = Boolean(me?.vault?.movingFrom);
+  if (!moving && me?.vault?.canSell !== false) return null;
+  return (
+    <div className="mt-5 flex flex-col gap-3">
+      <p className="text-[13px] leading-[18px] text-sub">
+        {moving ? "Your cards wait until your HBAR and tokens are in the new vault." : "This vault was made before selling existed, so it can only buy."}
+      </p>
+      <UpgradeTray moving={moving} />
+    </div>
   );
 }
 

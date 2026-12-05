@@ -2,8 +2,12 @@ import { createHash } from "node:crypto";
 import { idToAddress, type Address } from "@alter/chain";
 import {
   AccountIdSchema,
-  CardActionSchema,
+  BuyActionSchema,
   CardConditionsSchema,
+  SellActionSchema,
+  TradeSideSchema,
+  isSellAction,
+  type TradeSide,
   NetworkSchema,
   TokenIdSchema,
   safeTokenSymbol,
@@ -31,7 +35,7 @@ import { HttpError, requireAccount, requireDb, type AppDeps, type HistoryResult 
 import { BoundedCache } from "../lru.js";
 import { plainIssues } from "../compile.js";
 import { callerKey, limited, limitOf } from "../rate-limit.js";
-import { charterAllowToken, latestCharter, requireVault, setTokenAllowedCall } from "../vaults.js";
+import { charterAllowToken, latestCharter, requireSellingVault, requireVault, setTokenAllowedCall } from "../vaults.js";
 import { armCard, assertCanArm, charterBans, tokenOutIs } from "./cards.js";
 
 const { cards } = schema;
@@ -44,17 +48,28 @@ const QuerySchema = z.object({
 });
 /** The numbers the owner may change before arming. Everything else comes from the habit. */
 const EditSchema = CardConditionsSchema.partial().extend({
-  /** A habit card buys after a drop, so the trigger stays negative. */
-  priceChangePct: z.number().finite().negative().optional(),
-  sizeAmount: CardActionSchema.shape.sizeAmount.optional(),
+  /** A buy habit's card buys after a drop (negative), a sell habit's sells after a rise (positive); checked in /habits/arm. */
+  priceChangePct: z.number().finite().optional(),
+  /** Buy habits only. */
+  sizeAmount: BuyActionSchema.shape.sizeAmount.optional(),
+  /** Sell habits only. */
+  sellPct: SellActionSchema.shape.sellPct.optional(),
 });
+/** A token can have a buy habit and a sell habit; `side` says which one. Left out: the buy habit. */
+const HabitSideSchema = TradeSideSchema.default("buy");
 const ArmBodySchema = z.object({
   token: TokenIdSchema,
+  side: HabitSideSchema,
   /** The hash of the habit the owner was looking at. If the history has changed since, arming is refused. */
   evidenceHash: z.string(),
   edit: EditSchema.optional(),
 });
-const RejectBodySchema = z.object({ token: TokenIdSchema });
+const RejectBodySchema = z.object({ token: TokenIdSchema, side: HabitSideSchema });
+
+/** "buy" or "sell" of a stored habit (habits saved before sell habits existed have no side: buy). */
+const habitSideOf = (habit: Habit | null | undefined): TradeSide => habit?.side ?? "buy";
+/** Stored cards drafted from a habit of this side. */
+const fromHabitSide = (side: TradeSide) => sql`coalesce(${cards.habit}->>'side', 'buy') = ${side}`;
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 const explorerTx = (network: Network, txId: string) => `https://hashscan.io/${network}/transaction/${txId}`;
@@ -98,9 +113,10 @@ export async function analyse(history: HistoryResult, network: Network, symbolOf
     const draft = habitToCard(habit);
     const prices = history.pricesByToken[habit.token] ?? [];
     const evidenceIds = new Set(habit.evidenceTxIds);
-    // The replay covers the owner's own trading period for this token: from one window before
-    // the first buy to two minutes after the last. Price moves outside it are not the owner's history.
-    const buyTimes = history.trades.filter((t) => t.tokenIn === "HBAR" && t.tokenOut === habit.token).map((t) => Date.parse(t.ts));
+    // The replay covers the owner's own trading period for this token and side: from one window before
+    // the first such trade to two minutes after the last. Price moves outside it are not the owner's history.
+    const onSide = (t: Trade) => (habit.side === "sell" ? t.tokenIn === habit.token && t.tokenOut === "HBAR" : t.tokenIn === "HBAR" && t.tokenOut === habit.token);
+    const buyTimes = history.trades.filter(onSide).map((t) => Date.parse(t.ts));
     const period = {
       from: new Date(Math.min(...buyTimes) - draft.conditions.windowMin * 60_000).toISOString(),
       to: new Date(Math.max(...buyTimes) + 120_000).toISOString(),
@@ -117,7 +133,7 @@ export async function analyse(history: HistoryResult, network: Network, symbolOf
       seeded: evidence.some((t) => t.seeded),
       evidence,
       buys: history.trades
-        .filter((t) => t.tokenIn === "HBAR" && t.tokenOut === habit.token)
+        .filter(onSide)
         .map((t) => ({ ...t, url: explorerTx(network, t.txId), seeded: seededIds.has(t.txId), evidence: evidenceIds.has(t.txId) })),
       draft,
       draftSentence: renderCard(draft, tokenSymbol),
@@ -195,7 +211,7 @@ export const habitRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     const history = await readHistory(account, q.network, q.refresh === "1");
     const found = await Promise.all((await analyse(history, q.network, symbolOf(q.network))).map((f) => word(f, req)));
 
-    // What the owner already decided about each token's habit.
+    // What the owner already decided about each habit (token and side).
     const decided = new Map<string, { id: string; status: string; evidenceHash: string | null; sentence: string }>();
     if (isOwner && deps.db) {
       const rows = await deps.db
@@ -205,8 +221,9 @@ export const habitRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
         .orderBy(desc(cards.updatedAt));
       for (const row of rows) {
         const token = row.action.tokenOut;
-        if (!decided.has(token)) {
-          decided.set(token, {
+        const key = `${token}|${habitSideOf(row.habit)}`;
+        if (!decided.has(key)) {
+          decided.set(key, {
             id: row.id,
             status: row.status,
             evidenceHash: row.evidenceHash,
@@ -227,15 +244,15 @@ export const habitRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
       period: { from: history.from, to: history.to },
       tradeCount: history.trades.length,
       seededTradeCount: (history.seededTxIds ?? []).length,
-      habits: found.map((f) => ({ ...f, card: decided.get(f.habit.token) ?? null })),
+      habits: found.map((f) => ({ ...f, card: decided.get(`${f.habit.token}|${habitSideOf(f.habit)}`) ?? null })),
     };
   });
 
-  /** Find the signed-in account's habit for a token again, on the server. The client never supplies the habit itself. */
-  async function ownerHabit(account: string, token: string): Promise<FoundHabit & { history: HistoryResult }> {
+  /** Find the signed-in account's habit for a token and side again, on the server. The client never supplies the habit itself. */
+  async function ownerHabit(account: string, token: string, side: TradeSide): Promise<FoundHabit & { history: HistoryResult }> {
     const history = await readHistory(account, "testnet");
-    const found = (await analyse(history, "testnet", symbolOf("testnet"))).find((f) => f.habit.token === token);
-    if (!found) throw new HttpError(404, "No habit for that token in your history.");
+    const found = (await analyse(history, "testnet", symbolOf("testnet"))).find((f) => f.habit.token === token && habitSideOf(f.habit) === side);
+    if (!found) throw new HttpError(404, `No ${side} habit for that token in your history.`);
     return { ...found, history };
   }
 
@@ -261,14 +278,28 @@ export const habitRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
       updatedAt: new Date(),
     };
     return requireDb(deps).transaction(async (tx) => {
-      const [row] = await tx.insert(cards).values(values).returning();
+      // Rejecting a habit stops the armed cards drafted from it; cards the owner wrote for the token keep running.
+      // They are paused before the rejection is saved, and the rejection is stamped just after, so it is the
+      // habit's newest row and /habits shows the habit as rejected.
+      const pausedAt = new Date();
       if (status === "rejected") {
-        // Rejecting a habit stops the armed cards drafted from it; cards the owner wrote for the token keep running.
         await tx
           .update(cards)
-          .set({ status: "paused", updatedAt: new Date() })
-          .where(and(eq(cards.ownerAccountId, account), eq(cards.status, "armed"), isNotNull(cards.habit), tokenOutIs(found.habit.token)));
+          .set({ status: "paused", updatedAt: pausedAt })
+          .where(
+            and(
+              eq(cards.ownerAccountId, account),
+              eq(cards.status, "armed"),
+              isNotNull(cards.habit),
+              fromHabitSide(habitSideOf(found.habit)),
+              tokenOutIs(found.habit.token),
+            ),
+          );
       }
+      const [row] = await tx
+        .insert(cards)
+        .values({ ...values, updatedAt: status === "rejected" ? new Date(pausedAt.getTime() + 1) : values.updatedAt })
+        .returning();
       if (status === "pending_allow") await assertCanArm(tx, account, card, row!.id);
       if (status !== "armed") return row!;
       // Re-arming a habit swaps its card: the earlier armed card of this habit is paused, other cards keep running.
@@ -287,22 +318,32 @@ export const habitRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     const account = requireAccount(deps, req);
     const body = ArmBodySchema.safeParse(req.body);
     if (!body.success) throw new HttpError(400, plainIssues(body.error).join(" "));
-    const { token, edit, evidenceHash } = body.data;
+    const { token, side, edit, evidenceHash } = body.data;
     const db = requireDb(deps);
     const vault = await requireVault(db, account);
-    const found = await ownerHabit(account, token);
+    const found = await ownerHabit(account, token, side);
     if (evidenceHash !== found.evidenceHash) {
       throw new HttpError(409, "Your trade history has changed since this habit was shown. Refresh and look at it again before arming.");
     }
     if (charterBans(await latestCharter(db, account), token)) {
       throw new HttpError(409, "Your Charter bans this token. Take it off the banned list first.");
     }
-    const { sizeAmount, ...conditions } = edit ?? {};
+    const { sizeAmount, sellPct, ...conditions } = edit ?? {};
+    const draft = found.draft.action;
+    if (conditions.priceChangePct !== undefined && (side === "sell" ? conditions.priceChangePct <= 0 : conditions.priceChangePct >= 0)) {
+      throw new HttpError(400, side === "sell" ? "A sell habit's card sells after a rise: the move must be above 0." : "A buy habit's card buys after a drop: the move must be below 0.");
+    }
+    if (side === "sell" ? sizeAmount !== undefined : sellPct !== undefined) {
+      throw new HttpError(400, side === "sell" ? "A sell card sells a share of the holding, not an HBAR amount." : "A buy card spends HBAR, not a share of the holding.");
+    }
     const card: CardInput = {
       sourceText: found.sentence,
       conditions: CardConditionsSchema.parse({ ...found.draft.conditions, ...conditions }),
-      action: { tokenOut: found.habit.token, sizeAmount: sizeAmount ?? found.draft.action.sizeAmount },
+      action: isSellAction(draft)
+        ? { side: "sell", tokenOut: found.habit.token, sellPct: sellPct ?? draft.sellPct }
+        : { tokenOut: found.habit.token, sizeAmount: sizeAmount ?? draft.sizeAmount },
     };
+    if (isSellAction(card.action)) await requireSellingVault(vault, chain.vaultVersion);
     const allowed = await chain.isTokenAllowed(vault.address as Address, idToAddress(token));
     const calls: Call[] = allowed ? [] : [setTokenAllowedCall(vault, { tokenId: token, symbol: found.tokenSymbol }, true)];
     const row = await saveDecision(account, found, allowed ? "armed" : "pending_allow", card);
@@ -312,8 +353,8 @@ export const habitRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
   /** Turn a habit down. It is stored so the dashboard shows it as rejected. */
   app.post("/habits/reject", async (req, reply) => {
     const account = requireAccount(deps, req);
-    const { token } = RejectBodySchema.parse(req.body);
-    const found = await ownerHabit(account, token);
+    const { token, side } = RejectBodySchema.parse(req.body);
+    const found = await ownerHabit(account, token, side);
     const row = await saveDecision(account, found, "rejected", found.draft);
     return reply.status(201).send({ card: { id: row.id, status: row.status } });
   });

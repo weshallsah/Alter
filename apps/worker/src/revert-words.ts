@@ -5,6 +5,7 @@ const WORDS: Record<string, string> = {
   OverPerTradeLimit: "Your vault refused it: the trade is over the vault's per-trade limit.",
   OverDailyCap: "Your vault refused it: the vault's daily cap is used up.",
   InsufficientBalance: "Your vault refused it: the vault does not hold enough HBAR.",
+  InsufficientTokenBalance: "Your vault refused it: the vault does not hold enough of the token to sell.",
 };
 
 /** A vault revert (e.g. "NotAgent()") or a status as one plain sentence for the log. */

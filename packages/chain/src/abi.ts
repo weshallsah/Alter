@@ -22,7 +22,12 @@ export const walletAbi = parseAbi([
   "function setTokenAllowed(address token, bool allowed)",
   "function swap(address tokenOut, uint256 amountIn, uint256 minAmountOut) returns (uint256)",
   "function ownerSwap(address tokenOut, uint256 amountIn, uint256 minAmountOut) returns (uint256)",
+  "function sell(address tokenIn, uint256 amountIn, uint256 minHbarOut) returns (uint256)",
+  "function ownerSell(address tokenIn, uint256 amountIn, uint256 minHbarOut) returns (uint256)",
+  /** 2 on vaults that can sell; version 1 vaults revert (no such function). */
+  "function version() view returns (uint256)",
   "event Swapped(address indexed caller, address indexed tokenOut, uint256 amountIn, uint256 amountOut, bool byOwner)",
+  "event Sold(address indexed caller, address indexed tokenIn, uint256 amountIn, uint256 hbarOut, bool byOwner)",
   "event TokenAllowedSet(address indexed token, bool allowed)",
   "event AgentChanged(address indexed agent)",
   "error NotOwner()",
@@ -36,6 +41,7 @@ export const walletAbi = parseAbi([
   "error InsufficientBalance(uint256 wanted, uint256 available)",
   "error AssociationFailed(int64 responseCode)",
   "error TransferFailed()",
+  "error InsufficientTokenBalance(address token, uint256 wanted, uint256 available)",
 ]);
 
 /** SaucerSwap V1 (Uniswap V2 style) router, factory and pair: only what Alter reads or calls. */

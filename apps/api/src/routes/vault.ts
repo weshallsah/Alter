@@ -1,16 +1,17 @@
-import type { Address } from "@alter/chain";
+import { SELLING_VAULT_VERSION, type Address } from "@alter/chain";
 import { VaultInputSchema, type Me } from "@alter/core";
 import { schema } from "@alter/db";
-import { and, count, desc, eq, gt, isNotNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, isNotNull, sql } from "drizzle-orm";
 import type { FastifyPluginAsync } from "fastify";
 import { chainOf } from "../chain.js";
 import { HttpError, requireAccount, requireDb, type AppDeps } from "../deps.js";
 import { limited } from "../rate-limit.js";
-import { findVault, latestCharter, presentVault, saveCharter, toTinybar, type VaultRow } from "../vaults.js";
+import { canSellCached, findVault, latestCharter, presentVault, requireVault, saveCharter, toTinybar, type VaultRow } from "../vaults.js";
+import { movePlan } from "../vault-move.js";
 import { eventually } from "./cards.js";
 import { clearStatusCache } from "./status.js";
 
-const { deployAttempts, vaults } = schema;
+const { cards, deployAttempts, vaults } = schema;
 
 /** Advisory lock that queues deploy reservations from every account, so the daily count cannot be overrun. */
 const LOCK_BUDGET = 0x616c7477;
@@ -55,7 +56,7 @@ export const vaultRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     return {
       accountId,
       evmAddress: (vault?.ownerEvm as `0x${string}` | undefined) ?? (await evmAddressOf(accountId)),
-      vault: vault ? presentVault(vault) : null,
+      vault: vault ? { ...presentVault(vault), ...(await canSellCached(vault.address as Address, chain.vaultVersion)) } : null,
     };
   });
 
@@ -103,19 +104,19 @@ export const vaultRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     return found ? { ...(found as { contractId: string; txHash: string }), address } : null;
   }
 
-  /** Deploy the user's AlterVault with the deployer key. The user signs nothing; the operator pays. */
-  app.post("/vault", limited(deps, "vault"), async (req, reply) => {
-    const accountId = requireAccount(deps, req);
-    const { perTradeLimit, dailyCap } = VaultInputSchema.parse(req.body);
-    const send = (row: VaultRow, created: boolean) =>
-      reply.status(created ? 201 : 200).send({ vault: presentVault(row), deployTx: row.deployTx, calls: [] });
-
-    const existing = await findVault(db(), accountId);
-    if (existing) return send(existing, false);
-    const ownerEvm = await evmAddressOf(accountId);
+  /**
+   * Deploys a vault for `accountId` under the shared daily budget, one deploy at a time per account, and stores it
+   * with `save`. A contract an earlier attempt deployed but could not store is stored now, never paid for twice.
+   * `done` answers the vault when there is nothing (left) to deploy, checked again under the budget lock.
+   */
+  async function deployAndSave(
+    accountId: string,
+    ownerEvm: string,
+    limits: { perTradeLimit: number; dailyCap: number },
+    done: (tx: Parameters<Parameters<ReturnType<typeof db>["transaction"]>[0]>[0]) => Promise<VaultRow | null>,
+    save: (attemptId: string, deployed: Deployed) => Promise<VaultRow>,
+  ): Promise<{ row: VaultRow; created: boolean }> {
     const maxPerDay = deps.maxDeploysPerDay ?? maxDeploysFromEnv();
-
-    // A contract an earlier attempt deployed but could not save is saved now, never paid for twice.
     const [orphan] = await db()
       .select()
       .from(deployAttempts)
@@ -125,13 +126,13 @@ export const vaultRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     if (orphan) {
       const deployed = await findDeployed(orphan.address as Address);
       if (!deployed) throw new HttpError(503, `Your vault was deployed at ${orphan.address} but Hedera does not show it yet. Try again in a minute.`);
-      return send(await saveVault(orphan.id, accountId, ownerEvm, deployed, perTradeLimit, dailyCap), true);
+      return { row: await save(orphan.id, deployed), created: true };
     }
 
     // Reserve the attempt in a short transaction; the deploy itself runs outside any transaction.
     const reserved = await db().transaction(async (tx): Promise<{ raced: VaultRow } | { attemptId: string }> => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(${LOCK_BUDGET}, 0)`);
-      const raced = await findVault(tx, accountId);
+      const raced = await done(tx);
       if (raced) return { raced };
       // One deploy at a time per account, across api processes: a double click must not pay for two vaults.
       const [running] = await tx
@@ -151,12 +152,12 @@ export const vaultRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
       const [attempt] = await tx.insert(deployAttempts).values({ accountId }).returning({ id: deployAttempts.id });
       return { attemptId: attempt!.id };
     });
-    if ("raced" in reserved) return send(reserved.raced, false);
+    if ("raced" in reserved) return { row: reserved.raced, created: false };
     const { attemptId } = reserved;
 
     let deployed: Deployed;
     try {
-      deployed = await chain.deployVault({ owner: ownerEvm, perTradeLimit: toTinybar(perTradeLimit), dailyCap: toTinybar(dailyCap) });
+      deployed = await chain.deployVault({ owner: ownerEvm as Address, perTradeLimit: toTinybar(limits.perTradeLimit), dailyCap: toTinybar(limits.dailyCap) });
     } catch (err) {
       const address = deployedAddressOf(err);
       if (!address) {
@@ -176,6 +177,125 @@ export const vaultRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
       if (!found) throw new HttpError(503, `Your vault was deployed at ${address} but Hedera does not show it yet. Try again in a minute.`);
       deployed = found;
     }
-    return send(await saveVault(attemptId, accountId, ownerEvm, deployed, perTradeLimit, dailyCap), true);
+    return { row: await save(attemptId, deployed), created: true };
+  }
+
+  /** Deploy the user's AlterVault with the deployer key. The user signs nothing; the operator pays. */
+  app.post("/vault", limited(deps, "vault"), async (req, reply) => {
+    const accountId = requireAccount(deps, req);
+    const { perTradeLimit, dailyCap } = VaultInputSchema.parse(req.body);
+    const send = (row: VaultRow, created: boolean) =>
+      reply.status(created ? 201 : 200).send({ vault: presentVault(row), deployTx: row.deployTx, calls: [] });
+
+    const existing = await findVault(db(), accountId);
+    if (existing) return send(existing, false);
+    const ownerEvm = await evmAddressOf(accountId);
+    const { row, created } = await deployAndSave(
+      accountId,
+      ownerEvm,
+      { perTradeLimit, dailyCap },
+      (tx) => findVault(tx, accountId),
+      (attemptId, deployed) => saveVault(attemptId, accountId, ownerEvm, deployed, perTradeLimit, dailyCap),
+    );
+    return send(row, created);
+  });
+
+  /** The plan that empties `old` into the new vault `to`, read from the chain now. */
+  async function planMove(accountId: string, ownerAccountId: string, old: { contractId: string; address: Address }, to: { contractId: string }) {
+    const [wallet, allowlist, ownerCards] = await Promise.all([
+      chain.readWallet(old.address),
+      chain.vaultAllowlist(old.address),
+      db()
+        .select({ action: cards.action })
+        .from(cards)
+        .where(and(eq(cards.ownerAccountId, accountId), inArray(cards.status, ["armed", "paused", "pending_allow"]))),
+    ]);
+    const held = wallet.tokens.filter((t) => t.balance > 0n);
+    const ids = [...new Set([...allowlist, ...held.map((t) => t.tokenId), ...ownerCards.map((c) => c.action.tokenOut)])];
+    const infos = new Map(await Promise.all(ids.map(async (id) => [id, await chain.getToken(id)] as const)));
+    const receivable = new Map(
+      await Promise.all(held.map(async (t) => [t.tokenId, await chain.canReceiveToken(ownerAccountId, t.tokenId).catch(() => false)] as const)),
+    );
+    return movePlan({
+      from: { contractId: old.contractId },
+      to,
+      hbar: wallet.balance,
+      allow: ids.map((id) => infos.get(id)!),
+      held: held.map((t) => ({ token: infos.get(t.tokenId)!, units: t.balance })),
+      canReceive: (id) => receivable.get(id) === true,
+    });
+  }
+
+  const sendMove = (row: VaultRow, left: unknown[] = []) => ({ vault: presentVault(row, true), deployTx: row.deployTx, calls: row.moveCalls ?? [], left });
+
+  /**
+   * Replace a vault made before selling existed with a new one that can sell. The api deploys the new vault (the
+   * operator pays) and answers the calls that move the owner's HBAR and tokens across; they are stored, so a reload
+   * or a second click answers the same calls and nothing is deployed twice. From now on Alter trades from the new
+   * vault; until the owner says the move is done, the worker leaves their cards alone.
+   */
+  app.post("/vault/upgrade", limited(deps, "vault"), async (req, reply) => {
+    const accountId = requireAccount(deps, req);
+    const current = await requireVault(db(), accountId);
+    if (current.moveCalls) return reply.send(sendMove(current));
+    if ((await chain.vaultVersion(current.address as Address)) >= SELLING_VAULT_VERSION) {
+      throw new HttpError(409, "Your vault can already sell.");
+    }
+    const charter = await latestCharter(db(), accountId);
+    const limits = charter
+      ? { perTradeLimit: charter.maxTradeAmount, dailyCap: charter.dailyCapAmount }
+      : await chain.readWallet(current.address as Address).then((w) => ({ perTradeLimit: Number(w.perTradeLimit) / 1e8, dailyCap: Number(w.dailyCap) / 1e8 }));
+    const old = { contractId: current.contractId, address: current.address as Address };
+    let left: unknown[] = [];
+
+    const { row } = await deployAndSave(
+      accountId,
+      current.ownerEvm,
+      limits,
+      async (tx) => {
+        const now = await findVault(tx, accountId);
+        return now && now.address !== current.address ? now : null;
+      },
+      async (attemptId, deployed) => {
+        app.log.info({ accountId, from: old.contractId, ...deployed }, "vault upgraded");
+        try {
+          const plan = await planMove(accountId, current.ownerAccountId, old, { contractId: deployed.contractId });
+          left = plan.left;
+          const [saved] = await db().transaction(async (tx) => {
+            const rows = await tx
+              .update(vaults)
+              .set({
+                contractId: deployed.contractId,
+                address: deployed.address,
+                deployTx: deployed.txHash,
+                previousContractId: old.contractId,
+                previousAddress: old.address,
+                moveCalls: plan.calls,
+              })
+              .where(and(eq(vaults.ownerAccountId, accountId), eq(vaults.address, old.address)))
+              .returning();
+            await tx.update(deployAttempts).set({ status: "saved", contractId: deployed.contractId, address: deployed.address }).where(eq(deployAttempts.id, attemptId));
+            return rows;
+          });
+          if (!saved) throw new Error("the vault changed while the new one was deployed");
+          clearStatusCache(accountId);
+          return saved;
+        } catch (err) {
+          app.log.error({ err, accountId, ...deployed }, "vault upgraded but not saved");
+          await setAttempt(attemptId, { status: "deployed", contractId: deployed.contractId, address: deployed.address }).catch(() => {});
+          throw new HttpError(500, `Your new vault was deployed (${deployed.contractId}) but could not be saved. Try again: Alter picks it up without deploying another.`);
+        }
+      },
+    );
+    return reply.status(201).send(sendMove(row, left));
+  });
+
+  /** The owner signed the move (or chose to stop): Alter trades from the new vault again, and the old one is left behind. */
+  app.post("/vault/upgrade/done", limited(deps, "vault"), async (req) => {
+    const accountId = requireAccount(deps, req);
+    const current = await requireVault(db(), accountId);
+    const [row] = await db().update(vaults).set({ moveCalls: null }).where(eq(vaults.id, current.id)).returning();
+    clearStatusCache(accountId);
+    return { vault: presentVault(row!) };
   });
 };

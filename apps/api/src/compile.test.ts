@@ -12,6 +12,7 @@ const full: Extraction = {
   percent: 2,
   windowMinutes: 10,
   sizeHbar: 1,
+  sellPercent: null,
   sizeInOtherUnit: null,
   cooldownMinutes: 5,
   maxExposurePercent: 50,
@@ -47,13 +48,41 @@ describe("cardFromExtraction", () => {
     ["direction missing", { direction: null }, /price move/],
     ["token missing", { token: null }, /Which token/],
     ["unknown token", { token: "DOGE", quotes: { ...full.quotes, token: "When" } }, /don't know the token "DOGE"/],
-    ["sell rule", { action: "sell" }, /only buy/],
+    ["sell rule without a share", { action: "sell" }, /What percent of the holding/],
+    ["sell rule sized in HBAR", { action: "sell", sizeInOtherUnit: "5 HBAR" }, /you wrote "5 HBAR"/],
+    ["neither buy nor sell", { action: "other" }, /buy or sell/],
     ["not a rule", { isTradingRule: false }, /could not read/],
   ];
   it.each(asks)("asks instead of guessing: %s", (_name, patch, question) => {
     const r = cardFromExtraction(TEXT, { ...full, ...patch }, known);
     expect(r.status).toBe("questions");
     if (r.status === "questions") expect(r.questions.join(" ")).toMatch(question);
+  });
+
+  it("builds a sell card: a rise, a share of the holding, no floor unless one is stated", () => {
+    const text = "When SAUCE rises 3% within 1 hour, sell 25% of it. Wait 30 minutes between sales.";
+    const sell: Extraction = {
+      ...full,
+      action: "sell",
+      direction: "rise",
+      percent: 3,
+      windowMinutes: 60,
+      sizeHbar: null,
+      sellPercent: 25,
+      cooldownMinutes: 30,
+      maxExposurePercent: null,
+      quotes: { token: "SAUCE", move: "rises 3%", window: "within 1 hour", size: "sell 25% of it", cooldown: "Wait 30 minutes", exposure: null },
+    };
+    const r = cardFromExtraction(text, sell, known);
+    expect(r.status).toBe("ok");
+    if (r.status !== "ok") return;
+    expect(r.card.action).toEqual({ side: "sell", tokenOut: "0.0.1183558", sellPct: 25 });
+    expect(r.card.conditions).toEqual({ priceChangePct: 3, windowMin: 60, minMinutesSinceLastTrade: 30, maxExposurePct: 0 });
+    expect(r.sentence).toBe("When SAUCE rises 3% or more within 60 minutes, sell 25% of the SAUCE held, at most once every 30 minutes.");
+    expect(r.assumptions).toEqual([]);
+    // A share the owner never wrote is dropped, so it becomes a question.
+    const unquoted = cardFromExtraction(text, { ...sell, quotes: { ...sell.quotes, size: "sell half" } }, known);
+    expect(unquoted.status).toBe("questions");
   });
 
   it("asks every missing thing at once", () => {

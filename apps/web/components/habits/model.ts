@@ -1,12 +1,14 @@
 // Pure helpers for the Habits place: replay period, client replay, chart geometry.
 
 import { renderCard, replayCard, type PricePoint } from "@alter/core";
-import type { CardDraft, FoundHabit, ReplayReport } from "@/lib/types";
+import { sizeOf, tradeHbar, withSize } from "@/lib/card-size";
+import { sideOf, type CardDraft, type FoundHabit, type ReplayReport, type TradeSide } from "@/lib/types";
 
 export type { PricePoint };
 
 export interface HabitEditValues {
   priceChangePct: number;
+  /** The card's size in its own unit: HBAR per buy, or percent of the holding per sale (see lib/card-size). */
   sizeAmount: number;
   minMinutesSinceLastTrade: number;
 }
@@ -17,7 +19,7 @@ export function editedDraft(draft: CardDraft, edit: HabitEditValues | null): Car
   return {
     ...draft,
     conditions: { ...draft.conditions, priceChangePct: edit.priceChangePct, minMinutesSinceLastTrade: edit.minMinutesSinceLastTrade },
-    action: { ...draft.action, sizeAmount: edit.sizeAmount },
+    action: withSize(draft.action, edit.sizeAmount),
   };
 }
 
@@ -25,7 +27,7 @@ export function isEdited(draft: CardDraft, edit: HabitEditValues | null): boolea
   if (!edit) return false;
   return (
     edit.priceChangePct !== draft.conditions.priceChangePct ||
-    edit.sizeAmount !== draft.action.sizeAmount ||
+    edit.sizeAmount !== sizeOf(draft.action) ||
     edit.minMinutesSinceLastTrade !== draft.conditions.minMinutesSinceLastTrade
   );
 }
@@ -36,30 +38,39 @@ export function cardSentence(draft: CardDraft, tokenSymbol: string): string {
 }
 
 export interface HabitForm {
+  /** "sell": the trigger is a rise and the size a percent of the holding. */
+  side: TradeSide;
   trigger: string;
   size: string;
   wait: string;
 }
 
 export const formOf = (d: CardDraft): HabitForm => ({
+  side: sideOf(d.action),
   trigger: String(Math.abs(d.conditions.priceChangePct)),
-  size: String(d.action.sizeAmount),
+  size: String(sizeOf(d.action)),
   wait: String(d.conditions.minMinutesSinceLastTrade),
 });
 
 const num = (s: string) => (s.trim() === "" ? NaN : Number(s));
 
-/** The three numbers checked as typed; the first problem is the one shown. */
+/** The three numbers checked as typed; the first problem is the one shown. A sell card's trigger is a rise. */
 export function parseHabitForm(f: HabitForm): { ok: true; edit: HabitEditValues } | { ok: false; error: string } {
-  const dip = num(f.trigger);
+  const sell = f.side === "sell";
+  const move = num(f.trigger);
   const size = num(f.size);
   const wait = num(f.wait);
-  if (!Number.isFinite(dip) || dip <= 0) return { ok: false, error: "The dip must be a percent above 0, like 0.5." };
-  if (dip > 50) return { ok: false, error: "Alter would almost never buy after a dip above 50%." };
-  if (!Number.isFinite(size) || size <= 0) return { ok: false, error: "The size must be an amount of HBAR above 0." };
-  if (size > 100_000) return { ok: false, error: "The size can be at most 100,000 HBAR." };
+  const word = sell ? "rise" : "dip";
+  if (!Number.isFinite(move) || move <= 0) return { ok: false, error: `The ${word} must be a percent above 0, like 0.5.` };
+  if (move > 50) return { ok: false, error: `Alter would almost never ${sell ? "sell" : "buy"} after a ${word} above 50%.` };
+  if (sell) {
+    if (!Number.isFinite(size) || size < 1 || size > 100) return { ok: false, error: "The share to sell must be a percent of the holding from 1 to 100." };
+  } else {
+    if (!Number.isFinite(size) || size <= 0) return { ok: false, error: "The size must be an amount of HBAR above 0." };
+    if (size > 100_000) return { ok: false, error: "The size can be at most 100,000 HBAR." };
+  }
   if (!Number.isInteger(wait) || wait < 0) return { ok: false, error: "The wait must be whole minutes, 0 or more." };
-  return { ok: true, edit: { priceChangePct: -dip, sizeAmount: size, minMinutesSinceLastTrade: wait } };
+  return { ok: true, edit: { priceChangePct: sell ? move : -move, sizeAmount: size, minMinutesSinceLastTrade: wait } };
 }
 
 const ms = (iso: string) => Date.parse(iso);
@@ -193,7 +204,7 @@ export function buildChart(
     const price = priceAt(sorted, t);
     const y = yOf(price);
     buyPos.set(b.txId, { x, y });
-    marks.push({ kind: "buy", t: (t - t0) / (t1 - t0), x, y, price, at: b.ts, matched: matchedTx.has(b.txId), txId: b.txId, url: b.url, amountIn: b.amountIn });
+    marks.push({ kind: "buy", t: (t - t0) / (t1 - t0), x, y, price, at: b.ts, matched: matchedTx.has(b.txId), txId: b.txId, url: b.url, amountIn: tradeHbar(b) });
   }
   const links: ChartModel["links"] = [];
   for (const f of replay.fires) {
