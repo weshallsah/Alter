@@ -1,6 +1,6 @@
 "use client";
 
-import { motion, useMotionTemplate, useMotionValue, useReducedMotion, useTransform } from "motion/react";
+import { animate, motion, useMotionTemplate, useMotionValue, useReducedMotion, useTransform, type AnimationPlaybackControls } from "motion/react";
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { TextMorph } from "@/components/tray";
 import { cx } from "@/lib/cx";
@@ -21,10 +21,11 @@ interface HoldButtonProps {
   className?: string;
 }
 
-const RELEASE_MS = 320;
+/** On release the fill drains quickly and settles, rather than at the hold's even pace. */
+export const DRAIN = { duration: 0.2, ease: "easeOut" } as const;
 
 /**
- * Press and hold: the pill fills linearly while held (time passing), drains fast on release,
+ * Press and hold: the pill fills linearly while held (time passing), drains fast with ease-out on release,
  * and fires `onComplete` only when full. Keyboard: hold Space or Enter.
  */
 export function HoldButton({ label, busyLabel, doneLabel, onComplete, disabled, description, holdMs = 1100, className }: HoldButtonProps) {
@@ -36,18 +37,31 @@ export function HoldButton({ label, busyLabel, doneLabel, onComplete, disabled, 
   const holding = useRef(false);
   const frame = useRef(0);
   const last = useRef(0);
+  const drain = useRef<AnimationPlaybackControls | null>(null);
   const run = useRef(onComplete);
   useEffect(() => {
     run.current = onComplete;
   });
-  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(frame.current);
+      drain.current?.stop();
+    },
+    [],
+  );
 
   const locked = disabled || phase !== "idle";
 
+  function release() {
+    last.current = 0;
+    if (progress.get() > 0) drain.current = animate(progress, 0, DRAIN);
+  }
+
   function tick(t: number) {
+    if (!holding.current) return release();
     const dt = last.current ? Math.min(50, t - last.current) : 0;
     last.current = t;
-    const next = Math.min(1, Math.max(0, progress.get() + (holding.current ? dt / holdMs : -dt / RELEASE_MS)));
+    const next = Math.min(1, progress.get() + dt / holdMs);
     progress.set(next);
     if (next >= 1) {
       holding.current = false;
@@ -55,8 +69,7 @@ export function HoldButton({ label, busyLabel, doneLabel, onComplete, disabled, 
       void fire();
       return;
     }
-    if (holding.current || next > 0) frame.current = requestAnimationFrame(tick);
-    else last.current = 0;
+    frame.current = requestAnimationFrame(tick);
   }
 
   async function fire() {
@@ -66,13 +79,14 @@ export function HoldButton({ label, busyLabel, doneLabel, onComplete, disabled, 
       setPhase("done");
     } catch {
       setPhase("idle");
-      frame.current = requestAnimationFrame(tick);
+      release();
     }
   }
 
   function start() {
     if (locked || holding.current) return;
     holding.current = true;
+    drain.current?.stop();
     cancelAnimationFrame(frame.current);
     last.current = 0;
     frame.current = requestAnimationFrame(tick);
