@@ -78,6 +78,17 @@ describe("cardFromExtraction", () => {
   });
 });
 
+describe("token IDs", () => {
+  it("matches a known token however its ID is written, and never takes a padded ID as a new token", () => {
+    const text = "When 0.0.01183558 falls 2% within 10 minutes, buy 1 HBAR of it.";
+    const q = { ...full.quotes, token: "0.0.01183558", cooldown: null, exposure: null };
+    const r = cardFromExtraction(text, { ...full, token: "0.0.01183558", quotes: q }, known);
+    expect(r.status === "ok" && r.card.action.tokenOut).toBe("0.0.1183558");
+    const unknown = cardFromExtraction(text.replace("01183558", "0777"), { ...full, token: "0.0.0777", quotes: { ...q, token: "0.0.0777" } }, known);
+    expect(unknown.status === "questions" && unknown.questions.join(" ")).toMatch(/don't know the token "0.0.0777"/);
+  });
+});
+
 describe("never guesses a required field", () => {
   it("asks for the size when the model supplies one the text does not contain", () => {
     const text = "Buy SAUCE when it falls 2% within 10 minutes.";

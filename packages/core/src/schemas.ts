@@ -7,8 +7,17 @@ import { z } from "zod";
 
 export const BASE_TOKEN = "HBAR";
 
-/** A Hedera token ID ("0.0.x"). */
-export const TokenIdSchema = z.string().regex(/^0\.0\.\d+$/, "expected a Hedera token ID like 0.0.1183558");
+/** A Hedera token ID ("0.0.x"), written the one canonical way: no leading zeros. */
+export const TokenIdSchema = z.string().regex(/^0\.0\.(0|[1-9]\d*)$/, "expected a Hedera token ID like 0.0.1183558, without leading zeros");
+
+/** "0.0.01183558" -> "0.0.1183558"; anything that is not a 0.0.x ID comes back unchanged. Compare stored IDs through this. */
+export function canonicalTokenId(id: string): string {
+  const m = /^0\.0\.(\d+)$/.exec(id.trim());
+  return m ? `0.0.${m[1]!.replace(/^0+(?=\d)/, "")}` : id;
+}
+
+/** Whether two token IDs name the same token, however each is written. */
+export const sameTokenId = (a: string, b: string) => canonicalTokenId(a) === canonicalTokenId(b);
 
 const AmountSchema = z.number().positive().finite();
 const BpsSchema = z.number().int().min(0).max(10_000);

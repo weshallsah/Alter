@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CardInputSchema, CharterInputSchema, canonicalJson, charterHashInput } from "./index.js";
+import { CardInputSchema, CharterInputSchema, TokenIdSchema, canonicalJson, canonicalTokenId, charterHashInput, sameTokenId } from "./index.js";
 
 const charter = {
   allowedTokens: ["0.0.1183558"],
@@ -13,6 +13,18 @@ const charter = {
 describe("schemas", () => {
   it("accepts a valid charter input", () => {
     expect(CharterInputSchema.safeParse(charter).success).toBe(true);
+  });
+  it("accepts only canonical token IDs", () => {
+    for (const ok of ["0.0.0", "0.0.7", "0.0.1183558"]) expect(TokenIdSchema.safeParse(ok).success).toBe(true);
+    for (const bad of ["0.0.01183558", "0.0.00", "0.0.", "1.0.5", "0.0.5 ", "0.0.-1"]) expect(TokenIdSchema.safeParse(bad).success).toBe(false);
+    expect(CharterInputSchema.safeParse({ ...charter, bannedTokens: ["0.0.01183558"] }).success).toBe(false);
+  });
+  it("compares token IDs however they are written", () => {
+    expect(canonicalTokenId("0.0.01183558")).toBe("0.0.1183558");
+    expect(canonicalTokenId("0.0.000")).toBe("0.0.0");
+    expect(canonicalTokenId("SAUCE")).toBe("SAUCE");
+    expect(sameTokenId("0.0.01183558", "0.0.1183558")).toBe(true);
+    expect(sameTokenId("0.0.1183558", "0.0.118355")).toBe(false);
   });
   it("rejects a token that is not a Hedera ID", () => {
     expect(CharterInputSchema.safeParse({ ...charter, allowedTokens: ["SAUCE"] }).success).toBe(false);

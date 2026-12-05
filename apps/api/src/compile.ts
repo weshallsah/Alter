@@ -1,4 +1,4 @@
-import { CARD_MAX_EXPOSURE_PCT, CardInputSchema, renderCard, type CardInput } from "@alter/core";
+import { CARD_MAX_EXPOSURE_PCT, CardInputSchema, TokenIdSchema, renderCard, sameTokenId, type CardInput } from "@alter/core";
 import { z } from "zod";
 
 /**
@@ -117,8 +117,8 @@ export function cardFromExtraction(sourceText: string, raw: Extraction, known: K
     questions.push("Which token should this card watch and buy?");
   } else {
     const wanted = x.token.trim().replace(/^\$/, "").toLowerCase();
-    token = known.find((k) => k.tokenId === wanted || k.symbol.toLowerCase() === wanted);
-    if (!token && /^0\.0\.\d+$/.test(wanted)) token = { tokenId: wanted, symbol: wanted };
+    token = known.find((k) => sameTokenId(k.tokenId, wanted) || k.symbol.toLowerCase() === wanted);
+    if (!token && TokenIdSchema.safeParse(wanted).success) token = { tokenId: wanted, symbol: wanted };
     if (!token) {
       const list = known.map((k) => `${k.symbol} (${k.tokenId})`).join(", ") || "none yet";
       questions.push(`I don't know the token "${x.token}". Tokens I know: ${list}. Which Hedera token ID (0.0.x) do you mean?`);

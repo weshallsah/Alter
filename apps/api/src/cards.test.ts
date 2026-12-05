@@ -174,6 +174,38 @@ describe("chat-taught cards", () => {
     }
   });
 
+  it("refuses a token ID with leading zeros, which would slip past the ban and one-card-per-token rule", async () => {
+    await giveVault(h, alice);
+    await charter(alice, [], [TOKEN]);
+    const padded = TOKEN.replace("0.0.", "0.0.0");
+    const res = await post("alice", "/cards", { ...chatCard, action: { tokenOut: padded, sizeAmount: 1 }, confirmed: true });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toMatch(/without leading zeros/);
+    const arm = await post("alice", "/habits/arm", { token: padded, evidenceHash: "x" });
+    expect(arm.statusCode).toBe(400);
+    expect(await h.db.db.select().from(schema.cards)).toEqual([]);
+  });
+
+  it("matches stored token IDs that were saved with leading zeros", async () => {
+    const vault = await giveVault(h, alice);
+    h.chain.allow(vault.address, TOKEN);
+    const padded = TOKEN.replace("0.0.", "0.0.00");
+    const [old] = await h.db.db
+      .insert(schema.cards)
+      .values({ ownerAccountId: alice.accountId, ...chatCard, action: { tokenOut: padded, sizeAmount: 1 }, status: "armed" })
+      .returning();
+    const fresh = (await post("alice", "/cards", { ...chatCard, confirmed: true })).json().card;
+    expect(fresh.status).toBe("armed");
+    const [row] = await h.db.db.select().from(schema.cards).where(eq(schema.cards.id, old!.id));
+    expect(row!.status).toBe("paused");
+
+    await charter(bob, [], [padded]);
+    await giveVault(h, bob);
+    const banned = await post("bob", "/cards", { ...chatCard, confirmed: true });
+    expect(banned.statusCode).toBe(409);
+    expect(banned.json().error).toMatch(/bans/);
+  });
+
   it("refuses a token the owner's Charter bans", async () => {
     await giveVault(h, alice);
     await charter(alice, [], [TOKEN]);
