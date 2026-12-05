@@ -1,4 +1,4 @@
-// Deploy AlterWallet to Hedera TESTNET as the owner, allow one token (which
+// Deploy AlterVault to Hedera TESTNET as the owner, allow one token (which
 // also associates the wallet with it), deposit HBAR, and save the address to .env.
 //
 //   sh contracts/docker.sh compile     (compile first; see README)
@@ -28,7 +28,7 @@ const toTinybar = (hbar: string) => {
   return BigInt(Math.round(n * 1e8));
 };
 
-const ARTIFACT = new URL("../contracts/artifacts/contracts/AlterWallet.sol/AlterWallet.json", import.meta.url);
+const ARTIFACT = new URL("../contracts/artifacts/contracts/AlterVault.sol/AlterVault.json", import.meta.url);
 let bytecode: `0x${string}`;
 try {
   bytecode = JSON.parse(readFileSync(ARTIFACT, "utf8")).bytecode;
@@ -53,7 +53,7 @@ try {
   });
   saveEnvValue("SMART_WALLET_ADDRESS", address);
   saveEnvValue("SMART_WALLET_ID", contractId);
-  console.log(`deployed AlterWallet ${contractId} (${address})`);
+  console.log(`deployed AlterVault ${contractId} (${address})`);
   console.log(`  ${hashscanContract(contractId)}`);
 
   const allow = await sendWalletTx(client, address, "setTokenAllowed", [idToAddress(tokenId), true], { gas: 1_000_000 });

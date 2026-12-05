@@ -1,6 +1,6 @@
 import { parseAbi } from "viem";
 
-/** contracts/contracts/AlterWallet.sol */
+/** contracts/contracts/AlterVault.sol */
 export const walletAbi = parseAbi([
   "constructor(address owner_, address agent_, address router_, address whbar_, uint256 perTradeLimit_, uint256 dailyCap_)",
   "function owner() view returns (address)",

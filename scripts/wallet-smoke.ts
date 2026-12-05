@@ -1,4 +1,4 @@
-// Smoke test against the deployed AlterWallet on TESTNET, signed by the agent:
+// Smoke test against the deployed AlterVault on TESTNET, signed by the agent:
 //   1. a real swap inside the limits (HBAR -> SAUCE on SaucerSwap), expected to succeed
 //   2. a swap above the per-trade limit, expected to revert on-chain
 //

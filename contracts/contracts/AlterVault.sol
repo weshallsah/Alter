@@ -20,7 +20,7 @@ interface IERC20Minimal {
     function balanceOf(address account) external view returns (uint256);
 }
 
-/// @title AlterWallet
+/// @title AlterVault
 /// @notice The owner's vault / smart wallet. It holds HBAR (the base token).
 ///         The owner has full control. The agent can only buy allowlisted
 ///         tokens on SaucerSwap with the wallet's HBAR, inside a per-trade
@@ -30,7 +30,7 @@ interface IERC20Minimal {
 ///         Enforced here: paused, allowlist, per-trade limit, daily cap.
 ///         NOT enforced here: slippage policy. The caller passes minAmountOut
 ///         and the router enforces that number; choosing it is agent-side.
-contract AlterWallet {
+contract AlterVault {
     address internal constant HTS = address(0x167);
     int64 internal constant HTS_SUCCESS = 22;
     int64 internal constant HTS_ALREADY_ASSOCIATED = 194;
