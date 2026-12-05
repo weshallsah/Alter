@@ -1,5 +1,6 @@
 "use client";
 
+import { useWallet } from "@/lib/wallet";
 import { AnimatePresence, motion, MotionConfig, type Variants } from "motion/react";
 import {
   useEffect,
@@ -34,6 +35,8 @@ interface TrayProps {
   onBack?: () => void;
   /** One line of plain words; its space is always reserved so nothing shifts. */
   error?: string | null;
+  /** Can't be closed or stepped back; also on by itself while the wallet is signing. */
+  locked?: boolean;
 }
 
 const surfaceId = (id: string) => `tray-surface-${id}`;
@@ -89,7 +92,8 @@ export function TrayTrigger({
   );
 }
 
-export function Tray({ tray, steps, step, onBack, error }: TrayProps) {
+export function Tray({ tray, steps, step, onBack, error, locked }: TrayProps) {
+  const signing = useWallet().status === "signing";
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
 
@@ -102,7 +106,7 @@ export function Tray({ tray, steps, step, onBack, error }: TrayProps) {
 
   if (!mounted) return null;
   return createPortal(
-    <AnimatePresence>{tray.open ? <TrayPanel key="tray" tray={tray} steps={steps} step={step} onBack={onBack} error={error} /> : null}</AnimatePresence>,
+    <AnimatePresence>{tray.open ? <TrayPanel key="tray" tray={tray} steps={steps} step={step} onBack={onBack} error={error} locked={locked || signing} /> : null}</AnimatePresence>,
     document.body,
   );
 }
@@ -115,7 +119,7 @@ const stepVariants: Variants = {
 
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
-function TrayPanel({ tray, steps, step, onBack, error }: TrayProps) {
+function TrayPanel({ tray, steps, step, onBack, error, locked }: TrayProps) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const current = steps[Math.min(step, steps.length - 1)];
@@ -142,12 +146,12 @@ function TrayPanel({ tray, steps, step, onBack, error }: TrayProps) {
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        close();
+        if (!locked) close();
       }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [close]);
+  }, [close, locked]);
 
   // When a step swap removes the focused control, keep focus inside the tray.
   useEffect(() => {
@@ -182,7 +186,7 @@ function TrayPanel({ tray, steps, step, onBack, error }: TrayProps) {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1, transition: { duration: 0.25, ease: "easeOut" } }}
           exit={{ opacity: 0, transition: { duration: 0.2, ease: "easeOut" } }}
-          onClick={tray.close}
+          onClick={locked ? undefined : tray.close}
           aria-hidden="true"
         />
         <div
@@ -227,7 +231,14 @@ function TrayPanel({ tray, steps, step, onBack, error }: TrayProps) {
                   </motion.span>
                 </AnimatePresence>
               </h2>
-              <button type="button" className="icon-btn" onClick={back ? onBack : tray.close} aria-label={back ? "Back" : "Close"}>
+              <button
+                type="button"
+                className={cx("icon-btn transition-opacity duration-200", locked && "pointer-events-none opacity-0")}
+                onClick={back ? onBack : tray.close}
+                aria-label={back ? "Back" : "Close"}
+                aria-hidden={locked || undefined}
+                tabIndex={locked ? -1 : undefined}
+              >
                 <CloseBackIcon back={back} />
               </button>
             </div>
