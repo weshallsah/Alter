@@ -72,16 +72,16 @@ export interface CardDraft {
   action: { tokenOut: string; sizeAmount: number };
 }
 
+export type CardStatus = "draft" | "armed" | "paused" | "rejected";
+
 export interface CardRow extends CardDraft {
   id: string;
-  status: "draft" | "armed" | "paused";
+  status: CardStatus;
   sentence: string;
   tokenSymbol: string;
+  /** The habit the card was drafted from; null for cards made before habits existed. */
+  habit?: Habit | null;
 }
-
-export type CompileResult =
-  | { status: "ok"; card: CardDraft; sentence: string; tokenSymbol: string; notes: string[] }
-  | { status: "questions"; questions: string[] };
 
 export type Verdict = "allow" | "ask" | "refuse";
 
@@ -113,11 +113,89 @@ export interface ApprovalRow {
   card: { id: string; sentence: string };
 }
 
-export interface ProposalRow {
+// ---------- Habits (GET /habits, see apps/api/src/routes/habits.ts) ----------
+
+export type Network = "testnet" | "mainnet";
+
+/** One swap. HBAR is written "HBAR"; other tokens by Hedera ID. Amounts are whole units. */
+export interface Trade {
+  ts: string;
+  tokenIn: string;
+  tokenOut: string;
+  amountIn: number;
+  amountOut: number;
+  txId: string;
+}
+
+/** A trade a habit rests on, with its HashScan link. `seeded`: made by the seed-history script. */
+export interface EvidenceTrade extends Trade {
+  url: string;
+  seeded: boolean;
+}
+
+export interface Habit {
+  token: string;
+  /** Negative: a drop. */
+  medianDipPct: number;
+  /** HBAR per buy. */
+  medianSize: number;
+  medianGapMin: number;
+  /** Shown only; never automated. */
+  takeProfitPct?: number;
+  count: number;
+  periodDays: number;
+  evidenceTxIds: string[];
+  windowMin: number;
+}
+
+/** Counts only: no profit or loss. */
+export interface ReplayReport {
+  fired: number;
+  coincided: number;
+  extra: number;
+  missed: number;
+  realTrades: number;
+  toleranceMin: number;
+  fires: { at: string; matchedTxId?: string }[];
+}
+
+/** What the owner already decided about a habit's token. */
+export interface HabitCard {
   id: string;
-  cardId: string;
-  reason: string;
-  summary: string;
-  currentSentence: string;
-  proposedSentence: string;
+  status: CardStatus;
+  evidenceHash: string | null;
+  sentence: string;
+}
+
+export interface FoundHabit {
+  habit: Habit;
+  /** What the owner did. */
+  sentence: string;
+  wordedBy: "code" | "llm";
+  tokenSymbol: string;
+  evidenceHash: string;
+  /** True when every evidence trade is seeded demo data. */
+  seeded: boolean;
+  evidence: EvidenceTrade[];
+  /** Every buy of the token in the period. `evidence`: it is one of the buys behind the habit. */
+  buys: (EvidenceTrade & { evidence: boolean })[];
+  draft: CardDraft;
+  /** What the agent would do. */
+  draftSentence: string;
+  replay: ReplayReport | null;
+  card: HabitCard | null;
+}
+
+export interface HabitsResponse {
+  account: string;
+  network: Network;
+  /** Arming is offered only for the owner's own testnet account. */
+  isOwner: boolean;
+  source: "live" | "sample";
+  label: string | null;
+  note: string | null;
+  period: { from: string; to: string };
+  tradeCount: number;
+  seededTradeCount: number;
+  habits: FoundHabit[];
 }

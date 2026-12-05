@@ -2,7 +2,7 @@ import type * as React from "react";
 import { cn } from "@/lib/utils";
 
 const field =
-  "border-input w-full min-w-0 rounded-md border bg-transparent px-3 text-sm shadow-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50";
+  "border-input w-full min-w-0 rounded-md border bg-transparent px-3 text-sm shadow-xs outline-none placeholder:text-muted-foreground focus-visible:border-foreground/60 focus-visible:ring-[3px] focus-visible:ring-foreground/30 disabled:cursor-not-allowed disabled:opacity-50";
 
 function Input({ className, ...props }: React.ComponentProps<"input">) {
   return <input data-slot="input" className={cn(field, "h-9 py-1", className)} {...props} />;

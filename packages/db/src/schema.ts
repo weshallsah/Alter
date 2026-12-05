@@ -1,7 +1,8 @@
-import type { CardAction, CardChange, CardConditions, Check } from "@alter/core";
+import type { CardAction, CardConditions, Check, Habit } from "@alter/core";
 import {
   bigint,
   bigserial,
+  boolean,
   doublePrecision,
   index,
   integer,
@@ -18,7 +19,7 @@ import {
 const amount = (name: string) => numeric(name, { precision: 20, scale: 8, mode: "number" });
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 
-export const cardStatus = pgEnum("card_status", ["draft", "armed", "paused"]);
+export const cardStatus = pgEnum("card_status", ["draft", "armed", "paused", "rejected"]);
 export const verdict = pgEnum("verdict", ["allow", "ask", "refuse"]);
 export const approvalStatus = pgEnum("approval_status", ["pending", "approved", "rejected"]);
 export const proposalStatus = pgEnum("proposal_status", ["pending", "accepted", "declined"]);
@@ -45,6 +46,12 @@ export const cards = pgTable("cards", {
   conditions: jsonb("conditions").$type<CardConditions>().notNull(),
   action: jsonb("action").$type<CardAction>().notNull(),
   status: cardStatus("status").notNull().default("draft"),
+  /** The habit this card was drafted from, as found in the owner's history. Null for cards made another way. */
+  habit: jsonb("habit").$type<Habit>(),
+  /** sha256 of the habit and its evidence trades; written to HCS with every decision of this card. */
+  evidenceHash: text("evidence_hash"),
+  /** True when the habit came from seeded demo history. */
+  seeded: boolean("seeded").notNull().default(false),
   createdAt: createdAt(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
@@ -133,16 +140,13 @@ export const workerStatus = pgTable("worker_status", {
   detail: jsonb("detail").$type<Record<string, unknown>>().notNull(),
 });
 
-/**
- * A rule change the agent suggests for a card after the owner rejected its
- * asks twice. Nothing changes unless the owner accepts it.
- */
+/** No longer written or read (the feedback feature was cut). Kept so existing rows are not dropped. */
 export const proposals = pgTable("proposals", {
   id: uuid("id").primaryKey().defaultRandom(),
   cardId: uuid("card_id")
     .notNull()
     .references(() => cards.id),
-  change: jsonb("change").$type<Pick<CardChange, "field" | "from" | "to">>().notNull(),
+  change: jsonb("change").$type<{ field: string; from: number; to: number }>().notNull(),
   reason: text("reason").notNull(),
   status: proposalStatus("status").notNull().default("pending"),
   /** Sequence number of the HCS entry that logged the accepted change. */

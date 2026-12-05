@@ -1,18 +1,17 @@
 import type { Db } from "@alter/db";
 import Fastify, { type FastifyInstance } from "fastify";
 import { z } from "zod";
-import type { Extraction } from "./compile.js";
 import { HttpError, type AppDeps } from "./deps.js";
 import { approvalRoutes } from "./routes/approvals.js";
 import { cardRoutes } from "./routes/cards.js";
 import { charterRoutes } from "./routes/charter.js";
 import { decisionRoutes } from "./routes/decisions.js";
+import { habitRoutes } from "./routes/habits.js";
 import { healthRoutes } from "./routes/health.js";
-import { proposalRoutes } from "./routes/proposals.js";
 import { statusRoutes } from "./routes/status.js";
 import { walletRoutes } from "./routes/wallet.js";
 
-export type { AppDeps, Db, Extraction };
+export type { AppDeps, Db };
 
 export function buildApp(deps: AppDeps): FastifyInstance {
   const app = Fastify({ logger: deps.logger ?? false });
@@ -34,9 +33,9 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.register(statusRoutes, deps);
   app.register(charterRoutes, deps);
   app.register(cardRoutes, deps);
+  app.register(habitRoutes, deps);
   app.register(decisionRoutes, deps);
   app.register(approvalRoutes, deps);
-  app.register(proposalRoutes, deps);
   app.register(walletRoutes, deps);
 
   return app;

@@ -1,0 +1,667 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ErrorNote, ExtLink, OkNote, SectionTitle, StatTile } from "@/components/bits";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input, Label } from "@/components/ui/input";
+import { api, fmt, timeAgo, useAction, usePoll } from "@/lib/client";
+import {
+  durationParts,
+  durationWords,
+  editFormOf,
+  habitsHeading,
+  habitsPath,
+  isAccountId,
+  parseEdit,
+  periodWords,
+  replayBar,
+  replaySummary,
+  replayTimeline,
+  tradeSpan,
+  type EditForm,
+  type TimelineRow,
+} from "@/lib/habits";
+import type { CardRow, CardStatus, EvidenceTrade, FoundHabit, HabitsResponse, Network } from "@/lib/types";
+
+type Target = { account: string; network: Network };
+
+const STATUS_LABEL: Record<CardStatus, string> = { armed: "Armed", paused: "Paused", rejected: "Rejected", draft: "Draft" };
+
+const SUMMARY = "text-sm underline decoration-dotted underline-offset-4 hover:decoration-solid";
+
+function SeededBadge() {
+  return (
+    <Badge variant="outline" className="border-ask/60 text-ask">
+      Seeded demo data
+    </Badge>
+  );
+}
+
+function EvidenceList({ evidence, symbol }: { evidence: EvidenceTrade[]; symbol: string }) {
+  return (
+    <details className="text-sm">
+      <summary className={SUMMARY}>
+        Evidence: the {evidence.length} trade{evidence.length === 1 ? "" : "s"} behind this habit
+      </summary>
+      <ul className="mt-2 space-y-1.5">
+        {evidence.map((t) => (
+          <li key={t.txId} className="flex flex-wrap items-baseline justify-between gap-x-3 text-xs">
+            <span className="tabular-nums">
+              <time dateTime={t.ts}>{new Date(t.ts).toLocaleString()}</time> · {fmt(t.amountIn)} HBAR in, {fmt(t.amountOut)} {symbol} out
+            </span>
+            <span className="flex items-baseline gap-2">
+              {t.seeded && <span className="text-ask">seeded</span>}
+              <ExtLink href={t.url}>HashScan</ExtLink>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+const EDIT_FIELDS: { key: keyof EditForm; label: string }[] = [
+  { key: "priceChangePct", label: "Trigger (%, negative)" },
+  { key: "windowMin", label: "Window (min)" },
+  { key: "minMinutesSinceLastTrade", label: "Wait (min)" },
+  { key: "maxExposurePct", label: "Max exposure (%)" },
+  { key: "sizeAmount", label: "Size (HBAR)" },
+];
+
+const clock = (iso: string) =>
+  new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+const ROW_STATE: Record<TimelineRow["kind"], { label: string; className: string }> = {
+  both: { label: "Both", className: "border-allow/60 text-allow" },
+  "card only": { label: "Card only", className: "border-ask/60 text-ask" },
+  "you only": { label: "You only", className: "text-foreground" },
+};
+
+/** The replay next to the owner's real buys: one row per moment, the card on the left, the owner on the right. */
+function SideBySide({ found, symbol }: { found: FoundHabit; symbol: string }) {
+  if (!found.replay) return null;
+  // An API that does not send `buys` still sends the trades behind the habit; the table then lists only those.
+  const allBuys = found.buys !== undefined;
+  const rows = replayTimeline(found.replay.fires, found.buys ?? found.evidence);
+  if (rows.length === 0) return null;
+  return (
+    <details open={rows.length <= 30}>
+      <summary className={SUMMARY}>Side by side: the card and your real buys ({rows.length} rows)</summary>
+      <div
+        className="focus-visible:ring-foreground/60 mt-2 max-h-[30rem] overflow-auto rounded-md border outline-none focus-visible:ring-2"
+        role="region"
+        aria-label="Side by side table, scrollable"
+        tabIndex={0}
+      >
+        <table className="w-full table-fixed text-left text-xs">
+          <caption className="sr-only">When the card would have fired, next to what you actually did</caption>
+          <thead className="bg-secondary sticky top-0">
+            <tr>
+              <th scope="col" className="w-[38%] px-2 py-1.5 font-medium">
+                The card would have
+              </th>
+              <th scope="col" className="px-2 py-1.5 font-medium">
+                You actually
+              </th>
+              <th scope="col" className="w-[5.5rem] px-2 py-1.5 text-right font-medium">
+                Who
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={`${r.at}-${r.buy?.txId ?? "fire"}`} className="border-t align-top">
+                <td className="px-2 py-1.5">
+                  {r.fireAt ? (
+                    <span>
+                      bought {fmt(found.draft.action.sizeAmount)} HBAR of {symbol}
+                      <span className="text-muted-foreground block tabular-nums">{clock(r.fireAt)}</span>
+                    </span>
+                  ) : (
+                    <span className="text-muted-foreground">done nothing</span>
+                  )}
+                </td>
+                <td className="px-2 py-1.5">
+                  {r.buy ? (
+                    <span>
+                      bought {fmt(r.buy.amountIn)} HBAR of {symbol}
+                      {r.buy.evidence === false && <span className="text-muted-foreground"> (no drop before it)</span>}
+                      <span className="text-muted-foreground block tabular-nums">
+                        {clock(r.buy.ts)} · <ExtLink href={r.buy.url}>HashScan</ExtLink>
+                      </span>
+                    </span>
+                  ) : r.kind === "both" ? (
+                    <span className="text-muted-foreground">bought (this buy is not listed)</span>
+                  ) : (
+                    <span className="text-muted-foreground">did not trade</span>
+                  )}
+                </td>
+                <td className="px-2 py-1.5 text-right">
+                  <Badge variant="outline" className={ROW_STATE[r.kind].className}>
+                    {ROW_STATE[r.kind].label}
+                  </Badge>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {!allBuys && (
+        <p className="text-muted-foreground mt-1 text-xs">Only the buys behind the habit are listed here, so missed buys may not appear.</p>
+      )}
+    </details>
+  );
+}
+
+/** The replay as three counts and one bar of the owner's real buys: matched or missed. */
+function Replay({ found, symbol }: { found: FoundHabit; symbol: string }) {
+  const r = found.replay;
+  if (!r) {
+    return (
+      <div className="space-y-1">
+        <SectionTitle>What this card would have done</SectionTitle>
+        <p className="text-muted-foreground text-xs">No replay: there were not enough price points for this token in the period.</p>
+      </div>
+    );
+  }
+  const bar = replayBar(r);
+  return (
+    <div className="space-y-3">
+      <div className="space-y-1">
+        <SectionTitle>What this card would have done</SectionTitle>
+        <p className="text-muted-foreground text-xs">
+          Replayed over the same period, the card would have fired {r.fired} time{r.fired === 1 ? "" : "s"}. A match is a fire that one of your real buys followed within{" "}
+          {fmt(r.toleranceMin, 1)} min.
+        </p>
+      </div>
+      <dl className="grid grid-cols-3 gap-2">
+        <StatTile label="Matched" value={r.coincided} note="card and you" />
+        <StatTile label="Extra" value={r.extra} note="card only" />
+        <StatTile label="Missed" value={r.missed} note="you only" />
+      </dl>
+      {bar.total > 0 && (
+        <div className="space-y-1.5">
+          <div role="img" aria-label={replaySummary(r)} className="bg-background flex h-3 overflow-hidden rounded-full border">
+            <div className="bg-allow h-full" style={{ width: `${bar.matchedPct}%` }} />
+            <div
+              className="h-full"
+              style={{
+                width: `${bar.missedPct}%`,
+                backgroundImage: "repeating-linear-gradient(135deg, var(--ask) 0 3px, transparent 3px 6px)",
+              }}
+            />
+          </div>
+          <div className="flex flex-wrap justify-between gap-x-4 text-xs">
+            <span className="flex items-center gap-1.5">
+              <span aria-hidden className="bg-allow inline-block size-2.5 rounded-sm" />
+              Matched {r.coincided}
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span
+                aria-hidden
+                className="inline-block size-2.5 rounded-sm border"
+                style={{ backgroundImage: "repeating-linear-gradient(135deg, var(--ask) 0 2px, transparent 2px 4px)" }}
+              />
+              Missed {r.missed}
+            </span>
+          </div>
+          <p className="text-sm">{bar.label}</p>
+        </div>
+      )}
+      {bar.total === 0 && <p className="text-sm">{bar.label}</p>}
+      <SideBySide found={found} symbol={symbol} />
+      <p className="text-muted-foreground text-xs">
+        The card was fitted to this same history, so a high match shows consistency, not prediction.
+      </p>
+    </div>
+  );
+}
+
+function HabitItem({
+  found,
+  isOwner,
+  liveCard,
+  onChanged,
+}: {
+  found: FoundHabit;
+  isOwner: boolean;
+  /** The card's row from the 3-second /cards poll, when it has one. Its status is newer than the habits read. */
+  liveCard: CardRow | undefined;
+  onChanged: () => void;
+}) {
+  const { habit: h, tokenSymbol: symbol } = found;
+  const action = useAction();
+  const [editing, setEditing] = useState(false);
+  const [form, setForm] = useState<EditForm>(() => editFormOf(found.draft));
+  const fieldId = (key: string) => `habit-${h.token}-${key}`;
+
+  const card = found.card ? { ...found.card, ...(liveCard ? { status: liveCard.status, sentence: liveCard.sentence } : {}) } : null;
+  const decided = card !== null && card.status !== "draft";
+  // One main action per state: arm a new or changed habit; otherwise re-arm or pause the card already decided on.
+  const showArm = editing || !decided || card?.status === "rejected" || (card?.evidenceHash ?? null) !== found.evidenceHash;
+
+  const arm = () =>
+    action.run(async () => {
+      let edit = {};
+      if (editing) {
+        const parsed = parseEdit(form, found.draft);
+        if (!parsed.ok) throw new Error(parsed.error);
+        edit = parsed.edit;
+      }
+      const res = await api<{ card: { sentence: string } }>("/habits/arm", "POST", { token: h.token, evidenceHash: found.evidenceHash, edit });
+      setEditing(false);
+      onChanged();
+      return `Armed. The agent now runs this card: ${res.card.sentence}`;
+    });
+
+  const reject = () =>
+    action.run(async () => {
+      await api("/habits/reject", "POST", { token: h.token });
+      setEditing(false);
+      onChanged();
+      return "Rejected. No card runs for this habit.";
+    });
+
+  const setStatus = (status: "armed" | "paused") =>
+    action.run(async () => {
+      if (!card) return;
+      await api(`/cards/${card.id}/status`, "PATCH", { status });
+      onChanged();
+    });
+
+  const gap = durationParts(h.medianGapMin);
+
+  return (
+    <li className="space-y-4 rounded-lg border p-3 sm:p-4">
+      <div className="space-y-2">
+        {found.seeded && <SeededBadge />}
+        <p className="text-base leading-snug font-semibold sm:text-lg">{found.sentence}</p>
+        <p className="text-muted-foreground text-xs">
+          Token: {symbol}
+          {symbol !== h.token && ` (${h.token})`}
+          {found.wordedBy === "llm" && " · Sentence built by code; an LLM only picked which of three wordings to show."}
+        </p>
+      </div>
+
+      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-2">
+        <StatTile label="Usual dip" value={`${fmt(h.medianDipPct, 2)}%`} note={`median, within ${h.windowMin} min`} />
+        <StatTile label="Usual size" value={fmt(h.medianSize)} unit="HBAR" note="median per buy" />
+        <StatTile label="Usual gap" value={gap.value} unit={gap.unit} note="median between buys" />
+        <StatTile label="Buys that fit" value={h.count} unit={h.count === 1 ? "buy" : "buys"} note={`over ${durationWords(h.periodDays * 1440)}`} />
+      </dl>
+      {h.takeProfitPct !== undefined && (
+        <p className="text-muted-foreground text-xs">
+          Median sell above buy: <span className="tabular-nums">{fmt(h.takeProfitPct, 2)}%</span> (shown only, not automated)
+        </p>
+      )}
+
+      <EvidenceList evidence={found.evidence} symbol={symbol} />
+
+      <Replay found={found} symbol={symbol} />
+
+      <div className="bg-secondary/50 space-y-3 rounded-md border p-3">
+        <div className="space-y-1">
+          <SectionTitle>Proposed card</SectionTitle>
+          <p className="text-sm font-medium">{found.draftSentence}</p>
+        </div>
+
+        {decided && card && (
+          <div className="space-y-1 border-t pt-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-muted-foreground text-xs">Your decision</span>
+              <Badge variant={card.status === "armed" ? "default" : "secondary"}>{STATUS_LABEL[card.status]}</Badge>
+            </div>
+            {card.status !== "rejected" && <p className="text-sm">Card now: {card.sentence}</p>}
+            {card.status === "rejected" && (
+              <p className="text-muted-foreground text-xs">You turned this habit down. You can still arm it below.</p>
+            )}
+            {card.evidenceHash && card.evidenceHash !== found.evidenceHash && (
+              <p className="text-muted-foreground text-xs">
+                The history has changed since that decision. The draft above is from the history as it is now.
+              </p>
+            )}
+          </div>
+        )}
+
+        {isOwner ? (
+          <>
+            {editing && (
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3">
+                {EDIT_FIELDS.map((f) => (
+                  <div key={f.key} className="space-y-1">
+                    <Label htmlFor={fieldId(f.key)} className="text-xs">
+                      {f.label}
+                    </Label>
+                    <Input
+                      id={fieldId(f.key)}
+                      inputMode="decimal"
+                      value={form[f.key]}
+                      onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
+                    />
+                  </div>
+                ))}
+                <p className="text-muted-foreground col-span-full text-xs">
+                  The Charter still applies: a size above the per-trade limit makes the agent ask you each time.
+                </p>
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {showArm && (
+                <Button disabled={action.busy} onClick={arm}>
+                  {action.busy ? "Working…" : editing ? "Arm with these numbers" : decided ? "Arm the new draft" : "Arm this card"}
+                </Button>
+              )}
+              {card?.status === "paused" && !editing && (
+                <Button variant={showArm ? "outline" : "default"} disabled={action.busy} onClick={() => setStatus("armed")}>
+                  Re-arm
+                </Button>
+              )}
+              <Button
+                variant="outline"
+                disabled={action.busy}
+                aria-expanded={editing}
+                onClick={() => {
+                  if (!editing) setForm(editFormOf(found.draft));
+                  setEditing(!editing);
+                }}
+              >
+                {editing ? "Cancel edit" : "Edit"}
+              </Button>
+              {card?.status === "armed" && (
+                <Button variant="outline" disabled={action.busy} onClick={() => setStatus("paused")}>
+                  Pause
+                </Button>
+              )}
+              {card?.status !== "rejected" && (
+                <Button
+                  variant="ghost"
+                  className="text-refuse hover:bg-refuse/10 hover:text-refuse ml-auto px-2 underline decoration-dotted underline-offset-4"
+                  disabled={action.busy}
+                  onClick={reject}
+                >
+                  Reject
+                </Button>
+              )}
+            </div>
+            {showArm && decided && card?.status !== "rejected" && (
+              <p className="text-muted-foreground text-xs">
+                Arming the draft replaces the card above: the earlier one is paused, so one card runs per token.
+              </p>
+            )}
+          </>
+        ) : (
+          <p className="text-muted-foreground text-xs">View only: habits can be armed only for the owner&apos;s own testnet account.</p>
+        )}
+        <ErrorNote>{action.error}</ErrorNote>
+        <OkNote>{action.note}</OkNote>
+      </div>
+    </li>
+  );
+}
+
+function TryAccount({ viewing, busy, onLook, onBack }: { viewing: Target | null; busy: boolean; onLook: (t: Target) => void; onBack: () => void }) {
+  const [account, setAccount] = useState("");
+  const [network, setNetwork] = useState<Network>("testnet");
+  const [error, setError] = useState<string | null>(null);
+
+  return (
+    <form
+      className="space-y-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!isAccountId(account)) {
+          setError("Enter a Hedera account ID like 0.0.1234.");
+          return;
+        }
+        setError(null);
+        onLook({ account: account.trim(), network });
+      }}
+    >
+      <SectionTitle>Try any account ID</SectionTitle>
+      <div className="grid grid-cols-[1fr_auto] gap-2">
+        <div className="space-y-1.5">
+          <Label htmlFor="tryAccount" className="block">Account ID</Label>
+          <Input
+            id="tryAccount"
+            placeholder="0.0.x"
+            value={account}
+            aria-invalid={error !== null}
+            onChange={(e) => setAccount(e.target.value)}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="tryNetwork" className="block">Network</Label>
+          <select
+            id="tryNetwork"
+            className="border-input h-9 rounded-md border bg-transparent px-2 text-sm"
+            value={network}
+            onChange={(e) => setNetwork(e.target.value as Network)}
+          >
+            <option value="testnet">testnet</option>
+            <option value="mainnet">mainnet</option>
+          </select>
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" variant="secondary" disabled={busy}>
+          Read its history
+        </Button>
+        {viewing && (
+          <Button variant="outline" disabled={busy} onClick={onBack}>
+            Back to my account
+          </Button>
+        )}
+      </div>
+      <ErrorNote>{error}</ErrorNote>
+      <p className="text-muted-foreground text-xs">Read only. Nothing is signed or sent, on testnet or mainnet.</p>
+    </form>
+  );
+}
+
+/** Cards without a habit item on screen can still be paused or re-armed here. */
+function OtherCards({ cards, onChanged }: { cards: CardRow[]; onChanged: () => void }) {
+  const action = useAction();
+  if (cards.length === 0) return null;
+  const setStatus = (card: CardRow, status: "armed" | "paused") =>
+    action.run(async () => {
+      await api(`/cards/${card.id}/status`, "PATCH", { status });
+      onChanged();
+    });
+  return (
+    <details>
+      <summary className={SUMMARY}>Other cards ({cards.length})</summary>
+      <p className="text-muted-foreground mt-2 text-xs">Cards that do not belong to a habit shown above. They can be paused or re-armed here.</p>
+      <ErrorNote>{action.error}</ErrorNote>
+      <ul className="mt-2 space-y-2">
+        {cards.map((card) => {
+          const armed = card.status === "armed";
+          return (
+            <li key={card.id} className="rounded-md border px-3 py-2">
+              <div className="flex items-start justify-between gap-3">
+                <p className="text-xs">{card.sentence}</p>
+                <Badge variant={armed ? "default" : "secondary"}>{STATUS_LABEL[card.status]}</Badge>
+              </div>
+              <Button size="sm" variant="outline" className="mt-2" disabled={action.busy} onClick={() => setStatus(card, armed ? "paused" : "armed")}>
+                {armed ? "Pause" : "Re-arm"}
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+    </details>
+  );
+}
+
+/** Seconds since the read began. Decorative: the status line next to it carries the message. */
+function Elapsed() {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setSeconds((n) => n + 1), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <span aria-hidden className="tabular-nums">
+      {seconds}s
+    </span>
+  );
+}
+
+function LoadingSkeleton() {
+  return (
+    <div aria-hidden className="space-y-3 rounded-lg border p-4 motion-safe:animate-pulse">
+      <div className="bg-secondary h-5 w-11/12 rounded" />
+      <div className="bg-secondary h-5 w-3/4 rounded" />
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-2">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="bg-secondary h-16 rounded-md" />
+        ))}
+      </div>
+      <div className="bg-secondary h-3 rounded-full" />
+      <div className="bg-secondary h-24 rounded-md" />
+    </div>
+  );
+}
+
+export function HabitsPanel() {
+  const [target, setTarget] = useState<Target | null>(null);
+  const [data, setData] = useState<HabitsResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [readAt, setReadAt] = useState<string | null>(null);
+  const latest = useRef(0);
+  const cards = usePoll<{ cards: CardRow[] }>("/cards");
+
+  // A history read is slow (up to about 20 s), so it runs on mount, on Refresh and after a decision: never on the poll.
+  // `quiet` keeps the current result on screen while the new one loads.
+  const load = useCallback(async (t: Target | null, quiet = false, fresh = false) => {
+    const call = ++latest.current;
+    if (!quiet) {
+      setLoading(true);
+      setData(null);
+    }
+    setError(null);
+    try {
+      const path = habitsPath(t);
+      const next = await api<HabitsResponse>(fresh ? `${path}${path.includes("?") ? "&" : "?"}refresh=1` : path);
+      if (call !== latest.current) return;
+      setData(next);
+      setReadAt(new Date().toISOString());
+    } catch (err) {
+      if (call === latest.current) setError(err instanceof Error ? err.message : "Could not read the history.");
+    } finally {
+      if (call === latest.current) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load(target);
+    return () => {
+      latest.current++;
+    };
+  }, [load, target]);
+
+  const onChanged = () => {
+    cards.refresh();
+    void load(target, true);
+  };
+
+  const cardList = cards.data?.cards ?? [];
+  // Cards with no habit item above them still need a pause control: older cards, and an armed habit card while
+  // another account is on screen. Paused cards that a newer habit card replaced are left out.
+  const shownIds = new Set((data?.isOwner ? data.habits : []).map((f) => f.card?.id).filter(Boolean));
+  const otherCards = cardList.filter((c) => !shownIds.has(c.id) && (c.habit == null || c.status === "armed"));
+  const span = data ? tradeSpan(data.habits.flatMap((f) => (f.buys?.length ? f.buys : f.evidence))) : null;
+  const anySeeded = !!data && (data.seededTradeCount > 0 || data.habits.some((f) => f.seeded || f.evidence.some((t) => t.seeded)));
+
+  return (
+    <Card id="habits">
+      <CardHeader>
+        <CardTitle className="text-lg">Habits</CardTitle>
+        <CardDescription>
+          What your own trade history shows you do, found by code, not by a model. A habit becomes a card only when you arm it.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-6">
+        <div className="space-y-3" aria-busy={loading}>
+          <div className="flex items-start justify-between gap-3">
+            <h3 className="text-lg font-semibold" aria-live="polite">
+              {data ? habitsHeading(data.habits.length, data.tradeCount) : loading ? "Reading history" : "No result"}
+            </h3>
+            <Button size="sm" variant="outline" disabled={loading} onClick={() => void load(target, false, true)}>
+              Refresh
+            </Button>
+          </div>
+
+          <p role="status" className="text-muted-foreground text-sm empty:hidden">
+            {loading ? (
+              <>
+                Reading your SaucerSwap trades and prices from the Hedera mirror node. This usually takes 15 to 40 seconds. <Elapsed />
+              </>
+            ) : null}
+          </p>
+          {loading && !data && <LoadingSkeleton />}
+          <ErrorNote>{error}</ErrorNote>
+
+          {data && (
+            <>
+              {data.source === "sample" && (
+                <p role="note" className="border-ask/50 bg-ask/10 rounded-md border px-3 py-2 text-sm font-medium">
+                  Sample data, not read from the network
+                  {data.label && <span className="text-muted-foreground block text-xs font-normal">{data.label}</span>}
+                </p>
+              )}
+              {anySeeded && (
+                <div role="note" className="border-ask/50 bg-ask/10 space-y-1 rounded-md border px-3 py-2">
+                  <SeededBadge />
+                  <p className="text-xs">
+                    These are real testnet swaps made by a script to stage a history
+                    {data.seededTradeCount > 0 ? ` (${data.seededTradeCount} of ${data.tradeCount} trades).` : "."}
+                  </p>
+                </div>
+              )}
+              <p className="text-muted-foreground text-xs">
+                <span className="text-foreground">{data.account}</span>
+                {data.isOwner ? " (yours)" : " (view only)"} · {data.network} · {data.tradeCount} trade{data.tradeCount === 1 ? "" : "s"} read ·{" "}
+                {span ? `buys from ${periodWords(span.from, span.to)}` : `prices checked from ${periodWords(data.period.from, data.period.to)}`}
+                {readAt && ` · read ${timeAgo(readAt)}`}
+              </p>
+              {data.note && <p className="text-muted-foreground text-xs">{data.note}</p>}
+              {data.habits.length === 0 && (
+                <p className="rounded-md border px-3 py-3 text-sm">
+                  A habit needs at least 5 buys of one token that follow a price drop.
+                  <span className="text-muted-foreground block text-xs">
+                    This history has none, and nothing is made up when there is none. Try another account below.
+                  </span>
+                </p>
+              )}
+              <ul className="space-y-3 empty:hidden">
+                {data.habits.map((found) => (
+                  <HabitItem
+                    key={`${data.network}:${data.account}:${found.habit.token}:${found.evidenceHash}`}
+                    found={found}
+                    isOwner={data.isOwner}
+                    liveCard={cardList.find((c) => c.id === found.card?.id)}
+                    onChanged={onChanged}
+                  />
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+
+        <hr />
+        <TryAccount viewing={target} busy={loading} onLook={setTarget} onBack={() => setTarget(null)} />
+
+        <ErrorNote>{cards.error}</ErrorNote>
+        {otherCards.length > 0 && (
+          <>
+            <hr />
+            <OtherCards cards={otherCards} onChanged={cards.refresh} />
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}

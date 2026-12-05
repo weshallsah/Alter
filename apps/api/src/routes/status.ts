@@ -1,3 +1,4 @@
+import { safeTokenSymbol } from "@alter/core";
 import {
   getAccount,
   getPool,
@@ -42,7 +43,7 @@ async function readChain() {
           .catch(() => null);
         return {
           tokenId: t.tokenId,
-          symbol: info.symbol,
+          symbol: safeTokenSymbol(info.symbol, t.tokenId),
           amount,
           priceHbar,
           valueHbar: priceHbar === null ? null : amount * priceHbar,
@@ -99,7 +100,7 @@ export const statusRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
       /** How an approved ask is executed: the owner signs a transaction the agent scheduled. */
       approvalPath: "scheduled-transaction",
       ownerKeyInBackend: Boolean(deps.owner),
-      llmConfigured: Boolean(deps.extract),
+      llmConfigured: Boolean(deps.word),
       chainError,
       ...(chain ?? { wallet: null, agent: null, owner: null, topic: null }),
       worker: worker

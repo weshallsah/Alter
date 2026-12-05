@@ -1,5 +1,7 @@
+import type { Network } from "@alter/core";
 import { factoryAbi, pairAbi, routerAbi } from "./abi.js";
 import { requireEnv } from "./env.js";
+import { NETWORKS } from "./networks.js";
 import { getToken, idToAddress, readContract, type Address, type TokenInfo } from "./mirror.js";
 
 export const HBAR_DECIMALS = 8;
@@ -21,15 +23,26 @@ export interface PoolState {
 
 const pairCache = new Map<string, { pair: Address; hbarIsToken0: boolean }>();
 
-async function findPair(token: TokenInfo) {
-  const hit = pairCache.get(token.tokenId);
+/** Thrown when a token has no SaucerSwap V1 HBAR pool. */
+export class NoPoolError extends Error {}
+
+/**
+ * The token's V1 HBAR pair. Without `network` the router and WHBAR come from env
+ * (testnet, as before); with it they come from NETWORKS, so mainnet can be read.
+ */
+export async function findPair(token: TokenInfo, network?: Network) {
+  const key = `${network ?? ""}:${token.tokenId}`;
+  const hit = pairCache.get(key);
   if (hit) return hit;
-  const factory = (await readContract(routerAddress(), routerAbi, "factory")) as Address;
-  const pair = (await readContract(factory, factoryAbi, "getPair", [whbarAddress(), token.address])) as Address;
-  if (/^0x0+$/.test(pair)) throw new Error(`no SaucerSwap V1 HBAR pool for token ${token.tokenId}`);
-  const token0 = (await readContract(pair, pairAbi, "token0")) as Address;
-  const found = { pair, hbarIsToken0: token0.toLowerCase() === whbarAddress().toLowerCase() };
-  pairCache.set(token.tokenId, found);
+  const whbar = network ? idToAddress(NETWORKS[network].whbarTokens[0]!) : whbarAddress();
+  const factory = network
+    ? idToAddress(NETWORKS[network].v1Factory)
+    : ((await readContract(routerAddress(), routerAbi, "factory")) as Address);
+  const pair = (await readContract(factory, factoryAbi, "getPair", [whbar, token.address], network)) as Address;
+  if (/^0x0+$/.test(pair)) throw new NoPoolError(`no SaucerSwap V1 HBAR pool for token ${token.tokenId}`);
+  const token0 = (await readContract(pair, pairAbi, "token0", [], network)) as Address;
+  const found = { pair, hbarIsToken0: token0.toLowerCase() === whbar.toLowerCase() };
+  pairCache.set(key, found);
   return found;
 }
 

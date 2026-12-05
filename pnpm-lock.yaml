@@ -294,6 +294,9 @@ importers:
 
   packages/chain:
     dependencies:
+      '@alter/core':
+        specifier: workspace:*
+        version: link:../core
       '@hashgraph/sdk':
         specifier: ^2.81.0
         version: 2.81.0(bn.js@5.2.3)(react-native@0.88.1(@babel/core@7.29.17(supports-color@8.1.1))(@types/react@19.3.3)(react@19.3.1)(supports-color@8.1.1))(supports-color@8.1.1)
@@ -304,6 +307,9 @@ importers:
       '@types/node':
         specifier: ^22.0.0
         version: 22.20.7
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
       typescript:
         specifier: ^7.0.2
         version: 7.0.2

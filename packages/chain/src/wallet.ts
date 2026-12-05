@@ -50,6 +50,8 @@ export interface TxOutcome {
 export interface CallOptions {
   gas?: number;
   payableTinybar?: bigint;
+  /** Transaction memo, public on the network. */
+  memo?: string;
 }
 
 /** Send a state-changing call and wait for its receipt. A contract revert is returned, not thrown. */
@@ -67,6 +69,7 @@ export async function sendContractTx(
     .setGas(opts.gas ?? 400_000)
     .setFunctionParameters(hexToBytes(data));
   if (opts.payableTinybar) tx.setPayableAmount(Hbar.fromTinybars(opts.payableTinybar.toString()));
+  if (opts.memo) tx.setTransactionMemo(opts.memo);
   const response = await tx.execute(client);
   const txId = response.transactionId.toString();
   try {

@@ -42,7 +42,18 @@ const VERDICT: Record<Verdict, { label: string; className: string }> = {
   refuse: { label: "Refused", className: "bg-refuse text-white" },
 };
 
-export function VerdictBadge({ verdict, event }: { verdict: Verdict; event?: "evaluated" | "approved" | "rejected" }) {
+export function VerdictBadge({
+  verdict,
+  event,
+  txStatus,
+}: {
+  verdict: Verdict;
+  event?: "evaluated" | "approved" | "rejected";
+  txStatus?: string | null;
+}) {
+  // The owner signed, but the scheduled trade did not go through: never show that as a plain approval.
+  if (event === "approved" && txStatus && txStatus !== "SUCCESS")
+    return <Badge className="bg-refuse border-transparent text-white">Signed, trade failed</Badge>;
   if (event === "approved") return <Badge className="bg-allow border-transparent text-white">Owner approved</Badge>;
   if (event === "rejected") return <Badge className="bg-refuse border-transparent text-white">Owner rejected</Badge>;
   const v = VERDICT[verdict];
@@ -61,4 +72,18 @@ export function Row({ label, children }: { label: string; children: ReactNode })
 
 export function SectionTitle({ children }: { children: ReactNode }) {
   return <h3 className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">{children}</h3>;
+}
+
+/** A small bordered tile: a large number, its unit, a label and an optional note. */
+export function StatTile({ label, value, unit, note, className }: { label: string; value: ReactNode; unit?: string; note?: ReactNode; className?: string }) {
+  return (
+    <div className={cn("bg-background min-w-0 rounded-md border px-3 py-2", className)}>
+      <dt className="text-muted-foreground text-xs">{label}</dt>
+      <dd className="mt-0.5">
+        <span className="text-xl leading-tight font-semibold tabular-nums">{value}</span>
+        {unit && <span className="text-muted-foreground text-xs"> {unit}</span>}
+        {note && <span className="text-muted-foreground block text-xs">{note}</span>}
+      </dd>
+    </div>
+  );
 }

@@ -2,7 +2,7 @@
 
 import { ActivityPanel } from "@/components/activity-panel";
 import { ErrorNote } from "@/components/bits";
-import { TeachPanel } from "@/components/teach-panel";
+import { HabitsPanel } from "@/components/habits-panel";
 import { WalletPanel } from "@/components/wallet-panel";
 import { usePoll } from "@/lib/client";
 import type { Status } from "@/lib/types";
@@ -24,29 +24,57 @@ function AgentLine({ status }: { status: Status }) {
   );
 }
 
-/** The whole dashboard: three panels over data polled every 3 seconds. */
+const STEPS = [
+  { name: "Learn", text: "reads your SaucerSwap history" },
+  { name: "Propose", text: "one card per habit found" },
+  { name: "Prove", text: "replays the card on your past" },
+  { name: "Act", text: "the agent trades inside your limits" },
+  { name: "Ask", text: "bigger trades wait for your signature" },
+];
+
+/** The whole dashboard: Habits, Activity and Wallet. Status is polled every 3 seconds; the history read behind Habits is not. */
 export function Dashboard() {
   const status = usePoll<Status>("/status");
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <div>
-          <h1 className="text-2xl font-semibold">Alter</h1>
-          <p className="text-muted-foreground text-sm">Your trading agent, under your Charter. Limits are enforced on-chain.</p>
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+          <div>
+            <h1 className="text-2xl font-semibold">Alter</h1>
+            <p className="max-w-2xl text-sm">
+              Learns how you trade from your own Hedera history, then trades like you, inside rules you sign.
+            </p>
+          </div>
+          <p className="text-muted-foreground text-xs" aria-live="polite">
+            {status.data ? <AgentLine status={status.data} /> : "Connecting…"}
+          </p>
         </div>
-        <p className="text-muted-foreground text-xs" aria-live="polite">
-          {status.data ? <AgentLine status={status.data} /> : "Connecting…"}
-        </p>
+        <ol aria-label="How it works" className="text-muted-foreground grid grid-cols-1 gap-x-4 gap-y-1 border-y py-2 text-xs sm:grid-cols-2 lg:grid-cols-5">
+          {STEPS.map((step, i) => (
+            <li key={step.name} className="flex gap-1.5">
+              <span className="tabular-nums">{i + 1}.</span>
+              <span>
+                <span className="text-foreground font-medium">{step.name}:</span> {step.text}
+              </span>
+            </li>
+          ))}
+        </ol>
       </div>
 
       <ErrorNote>{status.error}</ErrorNote>
       <ErrorNote>{status.data?.chainError}</ErrorNote>
 
-      <div className="grid items-start gap-4 lg:grid-cols-3">
-        <WalletPanel status={status} />
-        <TeachPanel status={status} />
-        <ActivityPanel status={status} />
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
+        <div className="min-w-0 lg:col-span-5">
+          <HabitsPanel />
+        </div>
+        <div className="min-w-0 lg:col-span-4">
+          <ActivityPanel status={status} />
+        </div>
+        <div className="min-w-0 lg:col-span-3">
+          <WalletPanel status={status} />
+        </div>
       </div>
     </div>
   );

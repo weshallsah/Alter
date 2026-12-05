@@ -1,15 +1,41 @@
 # Alter
 
-**Your trading alter ego, under your rules.** Alter is a control dashboard for a personal trading agent on Hedera testnet, built for the ETHGlobal Agentic Markets hackathon (Hedera track).
+**Alter learns how you trade, then trades like you, inside rules you sign.**
 
-- The owner writes a **Charter**: allowed tokens, banned tokens, a per-trade limit, a daily cap, a maximum slippage, and a statement in their own words.
-- The owner teaches **pattern cards** in plain language ("when SAUCE rises 0.5% within 1 minute, buy 1 HBAR of it"). An LLM turns the text into a structured rule; the owner reads it back as one sentence and approves it.
-- The agent has its own Hedera account and trades on SaucerSwap **only through the owner's wallet contract**, which enforces the limits on-chain.
-- Every decision, including refusals, is written to a Hedera Consensus Service (HCS) topic.
+Every trading agent asks you to write rules. Alter reads your real SaucerSwap history on Hedera, finds the habits you actually act on, and turns each one into a card you arm, edit or reject. Before a card goes live, Alter replays it against your own past and shows what it would have done next to what you did. Built for the ETHGlobal Agentic Markets hackathon (Hedera track).
 
-> **Testnet only.** This is a hackathon project. It is not financial advice, it holds no real funds, and it must not be pointed at mainnet. The code refuses to start a signer on any network other than testnet.
+> **Testnet only.** This is a hackathon project. It is not financial advice, it holds no real funds, and nothing in it signs on mainnet. Mainnet is read-only: you can look at any account's history there, nothing more.
 
-## Three levels of autonomy
+## How it works
+
+| Step | What happens | Where |
+|---|---|---|
+| **Learn** | Alter reads an account's SaucerSwap swaps and the pool's price history from the Hedera mirror node (free, no key). Code, not a model, pulls out habits: which token you buy after a drop, how deep the drop usually is, your usual size, how often, and how far above your buy you usually sell. | `packages/chain/src/history.ts`, `prices.ts`, `packages/core/src/habits.ts` |
+| **Propose** | Each habit becomes a draft card with its evidence trades linked to HashScan: "In 16 trades over 28 minutes you bought SAUCE after it fell about 0.5% within 1 minute, usually with 1 HBAR, about every 1.5 minutes.". You arm it, edit its numbers, or reject it. | `apps/api/src/routes/habits.ts`, the Habits panel |
+| **Prove** | Before you arm, the card is replayed over the same period with the same matching code the live agent uses. You see when it would have fired, side by side with your real trades: matched, extra, missed. Counts only, no profit or loss figures. | `packages/core/src/replay.ts` |
+| **Act** | The agent watches the pool every 5 seconds. When an armed card matches, it swaps through your wallet contract, which enforces your limits on-chain. | `apps/worker`, `contracts/AlterWallet.sol` |
+| **Ask** | A trade above your per-trade limit becomes a Hedera scheduled transaction that runs only when you sign it, in the dashboard or in any Hedera wallet. | `packages/chain/src/schedule.ts` |
+
+Every decision, including every refusal, is written to a Hedera Consensus Service (HCS) topic together with the hash of the evidence the card was built from.
+
+### What a habit is, exactly
+
+- A **buy** is a swap of HBAR for a token. Its **dip** is the pool's price change over a window just before the buy.
+- The window is the shortest of 1, 5, 15, 60 or 240 minutes that explains at least 5 buys and at least 80% as many as the best of them, where a buy counts if it follows a drop of at least 0.2%.
+- A habit needs **at least 5** such buys of one token. Fewer gives "0 habits found", not a forced one.
+- A buy that follows the account's own sell of that token inside the window does not count: a drop you made yourself is not a dip you reacted to. (Sells for HBAR that together are worth less than half the buy are ignored. The rule looks only inside the window, so a sell just before it is not seen.)
+- The draft card triggers at 0.8 x the median dip, buys the median size, and waits half the median gap between trades. Every number can be edited before arming.
+- "Take profit" (how far above your buy you usually sold) is shown when there are at least 3 matched sells. It is **not automated**: the wallet contract gives the agent no way to sell.
+
+### What the replay does and does not show
+
+The card is fitted to the same history it is replayed on, so a high match says the card is consistent with what you did. It does not predict anything. The replay runs from one window before your first buy of the token to two minutes after your last, checks the card at every recorded pool price, assumes the wallet held none of the token, and simulates no trades. A fire is "matched" when you made a real buy at or after it, within the card's window; each buy is matched once, and a buy made before the fire never counts. Two limits follow: with a long window (hours) a fire can be matched with a later buy that had another cause, and a buy made a moment before the fire shows as one extra and one missed.
+
+### Where the LLM is, and is not
+
+Habits, cards, the replay and every trading decision are plain code. An LLM is used in one optional place: choosing which of three code-built sentences describing a habit reads best. The model writes nothing that is shown. Its answer is kept only if it is exactly one of those three sentences (`sentenceUsesOnlyHabitNumbers` in `packages/core`); otherwise the first is shown. Free re-wording by the model was tried and removed: two reviews showed that no word filter could stop a re-worded sentence from claiming a result or giving advice. Without `LLM_API_KEY` the first sentence is always shown.
+
+## The limits the agent runs inside
 
 | Situation | Verdict | What happens |
 |---|---|---|
@@ -17,7 +43,7 @@
 | Above the per-trade limit, everything else fine | **ask** | The agent schedules the trade on Hedera. It runs only if the owner signs. |
 | Against the Charter: paused, banned token, token not on the allowed list, slippage too high, daily cap used up | **refuse** | Nothing is traded. The decision names the rule that was broken. |
 
-**The LLM never approves a trade.** It is used in exactly one place: reading the owner's card text into fields at teach time. Whether a trade happens is decided by deterministic code (`evaluate()` in `packages/core`) and by the wallet contract.
+The Charter is the owner's limits: allowed tokens, banned tokens, a per-trade limit, a daily cap, a maximum slippage.
 
 ## Live on Hedera testnet
 
@@ -29,7 +55,16 @@
 | Owner account | 0.0.11722872 | https://hashscan.io/testnet/account/0.0.11722872 |
 | Market-mover account (demo only, see below) | 0.0.11733146 | https://hashscan.io/testnet/account/0.0.11733146 |
 
-Examples from the build, all real testnet transactions:
+From the last full run on 2026-12-04 (UTC, the last entry in the log; two earlier entries are failed runs, kept. In one the mirror node answered 404 for a schedule created seconds before, and the script's price-return step then read a stale price and tried a second move, which failed for lack of HBAR, so nothing moved. In the other the above-limit trade was refused instead of asked, correctly: earlier runs had used up the day's 10 HBAR cap. The script now waits for the mirror node and sizes the run's daily cap to what was already spent), `scripts/gate-run.ts`, all real testnet transactions (log: [docs/gate_run.md](docs/gate_run.md)):
+
+- The owner's seeded history, 20 swaps, each with the memo `alter:seeded-demo-data`: [docs/seed_run.md](docs/seed_run.md). First one: https://hashscan.io/testnet/transaction/0.0.11722872@1796420084.837517396
+- The habit found in it: 16 buys of SAUCE within 1 minute of a drop of about 0.5%, 1 HBAR each. Replayed over the same period, the drafted card fires 16 times, each fire paired with one of those 16 buys, and it does not fire for the 4 buys that followed no drop. `gate all` checks this pairing by transaction ID.
+- A staged 0.55% drop (market mover): https://hashscan.io/testnet/transaction/0.0.11733146@1796424777.430050119 and the agent's swap in answer, inside the limits: https://hashscan.io/testnet/transaction/0.0.11733148@1796424781.560622725
+- Its HCS entry, message 42, carrying the habit's evidence hash: https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11734142/messages/42
+- An above-limit trade as a scheduled transaction, not run until the owner signed, then run: https://hashscan.io/testnet/schedule/0.0.11736081
+- A refusal with the token banned (no transaction; HCS message 46): https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11734142/messages/46
+
+Earlier examples from the first build:
 
 - Agent trade inside the limits (1 HBAR → SAUCE): https://hashscan.io/testnet/transaction/0.0.11733148@1796415770.396236667
 - Contract rejecting an over-limit call with `OverPerTradeLimit(200000001, 200000000)`: https://hashscan.io/testnet/transaction/0.0.11733148@1796414674.184927433
@@ -42,7 +77,7 @@ Examples from the build, all real testnet transactions:
 ```
             ┌────────────┐   HTTP    ┌────────────┐  owner-signed calls (demo key)
   Owner ──▶ │  apps/web  │ ────────▶ │  apps/api  │ ─────────────────────────────┐
-            │  Next.js   │           │  Fastify   │ ──▶ LLM (card text → fields)  │
+            │  Next.js   │           │  Fastify   │ ──▶ mirror node (history)     │
             └────────────┘           └─────┬──────┘                               │
                                            ▼                                      ▼
                                      ┌──────────┐                          ┌─────────────┐
@@ -57,14 +92,14 @@ Examples from the build, all real testnet transactions:
 
 | Package | What it is |
 |---|---|
-| `packages/core` | Pure code, no I/O: zod schemas, `evaluate(intent, charter, state)`, `matchCard(card, market, agent)`, the card sentence renderer, the feedback rule. |
-| `packages/chain` | Hedera helpers shared by api, worker and scripts: mirror-node reads, pool price and quotes, wallet calls with decoded reverts, scheduled transactions. |
+| `packages/core` | Pure code, no I/O: zod schemas, habit extraction (`extractHabits`), habit to card, the replay (`replayCard`), `matchCard(card, market, agent)`, `evaluate(intent, charter, state)`, the sentence renderers. |
+| `packages/chain` | Hedera helpers: the swap-history reader and pool price series (testnet and mainnet, read-only), mirror-node reads, pool price and quotes, wallet calls with decoded reverts, scheduled transactions. |
 | `packages/db` | Drizzle schema and migrations. `decisions` is append-only (database triggers reject UPDATE, DELETE and TRUNCATE). |
-| `apps/api` | REST API: Charter, cards and LLM compile, decisions, approvals, wallet controls. The only process that reads `OWNER_KEY`. |
+| `apps/api` | REST API: habits (read, arm, reject), Charter, cards, decisions, approvals, wallet controls. The only process that reads `OWNER_KEY`. |
 | `apps/worker` | The agent loop and the HCS writer. The only process that reads `AGENT_KEY`. |
-| `apps/web` | The dashboard: Wallet, Teach, Activity and Controls. Polls every 3 seconds. |
+| `apps/web` | The dashboard: Wallet (with the Charter), Habits, Activity. |
 | `contracts` | `AlterWallet.sol`, its Hardhat (Solidity) tests. |
-| `scripts` | `deploy-wallet`, `create-topic`, `market-mover`, `demo-seed`, `fund`, `check-env`, `wallet-smoke`, `schedule-check`, `create-account`. |
+| `scripts` | `seed-history`, `gate`, `gate-run`, `market-mover`, `deploy-wallet`, `create-topic`, `fund`, `check-env`, `wallet-smoke`, `schedule-check`, `create-account`, `demo-seed`. |
 
 ### What the agent does every 5 seconds
 
@@ -109,20 +144,25 @@ The API has no login. It binds to localhost and is meant for a local demo.
 The topic's submit key is the agent's key and it has no admin key, so only the agent can add entries and nobody can edit or delete them. Entries are JSON under 1 KB:
 
 ```json
-{"v":1,"type":"decision","agent":"0.0.11733148","intentHash":"…","cardId":"…","verdict":"refuse","failedCheck":"token_banned","charterHash":"…","txId":null,"ts":"2026-12-04T20:25:23.000Z"}
+{"v":1,"type":"decision","agent":"0.0.11733148","intentHash":"…","cardId":"…","verdict":"refuse","failedCheck":"token_banned","charterHash":"…","txId":null,"evidenceHash":"…","ts":"2026-12-04T20:25:23.000Z"}
 ```
 
 - `type: "charter"` — the hash of each Charter version, written before any decision made under it.
 - `type: "decision"` — every allow, ask and refuse; a second entry with `event: "approved"` or `"rejected"` when the owner answers an ask.
-- `type: "card_update"` — the diff when the owner confirms a change to a card.
+- `evidenceHash` on a decision is the sha256 of the habit and its evidence trade IDs: it ties what the agent did to the trades it learned from.
+- `type: "card_update"` — written by an earlier version (a feedback feature that was removed). Old entries stay on the topic; nothing writes this type now.
 
 The log is **tamper-evident, nothing more**. It shows what the agent recorded, in order, with consensus timestamps. It does not prove the agent's reasoning was right, and it is not a claim of verified reasoning, learning or profit.
 
-## Feedback (stretch)
+## Reading any account
 
-After the owner rejects two asks from the same card, the agent suggests one rule change: lower the card's size to the per-trade limit, so it stops asking. This is a fixed rule in `packages/core/src/feedback.ts`, not a model. Nothing changes unless the owner confirms; the confirmed diff is logged to HCS.
+The Habits panel has a "try any account ID" box. Give it any Hedera account on testnet or mainnet and it reads that account's SaucerSwap V1 history and shows the habits it finds, view only. Arming is offered only for the owner's own testnet account.
 
-Not built: choosing between two cards that match at once (today each matching card is evaluated on its own, in the order it was created) and the historical backtest script.
+Limits of the reader, stated plainly:
+
+- Only direct calls to a SaucerSwap **V1** router count. V2 swaps and swaps made through another contract (including Alter's own wallet) are not read.
+- At most the 200 most recent swaps in the last 365 days, and prices for the 6 most traded tokens.
+- A busy mainnet pool's price series is cut to its most recent 3000 points, so older trades can lack price context. The panel says so when it happens.
 
 ## Run it
 
@@ -164,7 +204,7 @@ pnpm dev:web                # http://localhost:3000
 ### Tests
 
 ```sh
-pnpm --filter "!@alter/contracts" -r test    # 109 unit tests: core, chain, api, worker, web
+pnpm --filter "!@alter/contracts" -r test    # unit tests for core, chain, api, worker and web
 sh contracts/docker.sh test                  # 27 Solidity tests, one per revert path and more
 ```
 
@@ -175,7 +215,10 @@ Hardhat runs in a Linux container (`contracts/docker.sh`) because Hardhat's nati
 | Command | What it does |
 |---|---|
 | `pnpm --filter @alter/scripts market-mover 0.6` | Moves the SAUCE pool price up about 0.6% with one real swap from the market-mover account. Negative moves it down. |
-| `pnpm --filter @alter/scripts demo-seed` | Writes a demo Charter and one armed card straight to the database. |
+| `pnpm --filter @alter/scripts seed-history` | **Seeded demo data.** Makes about 20 real testnet swaps for the owner that show one habit (see Disclosures). Takes about 35 minutes. |
+| `pnpm --filter @alter/scripts gate all` | The read-only gates: unit tests, live history read, the three sample accounts through the API. |
+| `pnpm --filter @alter/scripts gate-run` | The whole flow on testnet against the running stack: history, habits, replay, arm, a real swap, a scheduled transaction, a refusal. Sends real transactions. |
+| `pnpm --filter @alter/scripts demo-seed` | Writes a demo Charter and one armed card straight to the database (older demo; the card has no habit). |
 | `pnpm --filter @alter/scripts wallet-smoke` | One real agent swap through the wallet, then an over-limit call that must revert. |
 | `pnpm --filter @alter/scripts schedule-check` | Proves a scheduled `ownerSwap()` runs only after the owner signs. |
 | `pnpm --filter @alter/scripts fund AGENT 20` | Sends test HBAR from the owner to another account in `.env`. |
@@ -185,10 +228,12 @@ Hardhat runs in a Linux container (`contracts/docker.sh`) because Hardhat's nati
 
 - **Testnet only.** Test HBAR and testnet SAUCE have no value.
 - **The price move in the demo is induced.** The testnet HBAR/SAUCE pool barely moves on its own, so `scripts/market-mover.ts` makes a real swap from a second account we control (0.0.11733146) to move the price by a chosen percent. It is a separate account, not part of the agent, and the agent is not told when it runs: it only sees the pool price change. The agent's reaction is real; the market event is staged.
-- **Synthetic demo data.** `scripts/demo-seed.ts` can write a demo Charter and card to the database. Nothing else is seeded: every decision, transaction and HCS entry shown in the dashboard comes from a real run on testnet. Card thresholds in the demo are small (0.3% to 0.6%) because moving the pool further costs more test HBAR than the accounts hold.
+- **Seeded demo data.** A new wallet has no history, so `scripts/seed-history.ts` gave the owner account one: about 20 real testnet buys of SAUCE, 16 of them a few seconds after a drop of about 0.5% that the market-mover account made on purpose, 4 with no drop before them. They are real swaps on real testnet liquidity, and they are staged. Each carries the memo `alter:seeded-demo-data`; the dashboard marks them and any habit built on them "Seeded demo data". The full list with links is in [docs/seed_run.md](docs/seed_run.md).
+- **Small numbers.** Dips in the demo are about 0.5% and trades about 1 HBAR, because moving the pool further costs more test HBAR than the accounts hold.
 - **Demo-only owner key** in the backend, as described above.
-- **No free-text inputs to the agent** other than the owner's own card text at teach time. No social feeds, no token metadata in prompts. The LLM returns the token name exactly as the owner wrote it and code maps it to a token ID.
-- **No claims of learning or profit.** The agent follows the owner's rules. The feedback feature is a fixed rule.
+- **No free-text inputs to the agent.** Cards come from trade history, not from text. No social feeds and no token metadata reach a prompt; a token's symbol is shown only if it is a short plain name.
+- **What "learns" means here.** Alter measures what the owner did (medians over their own trades) and proposes a rule the owner must approve. It is not a trained model, and it makes no claim about profit: there are no profit or loss figures anywhere.
+- **Approving later can fail.** A scheduled trade fixes its smallest acceptable output at the price the agent saw. If the price has moved back up by the time the owner signs, the swap can revert; nothing is traded in that case.
 - **Unconfirmed:** the hackathon deadline and track rules could not be read by the tooling (see [STEP0_REPORT.md](STEP0_REPORT.md)); check them on the event page.
 
 ## Configuration
@@ -200,6 +245,8 @@ Every variable is listed with a one-line comment in [.env.example](.env.example)
 - [DEMO.md](DEMO.md): the exact commands and clicks for a 3-minute demo.
 - [AI_USAGE.md](AI_USAGE.md): which files were AI-written and how.
 - [STEP0_REPORT.md](STEP0_REPORT.md): what was verified before building, with sources.
+- [docs/brief.md](docs/brief.md), [docs/harness.md](docs/harness.md): the plan for the history pivot, its stages and gates.
+- [docs/gate_log.md](docs/gate_log.md), [docs/gate_run.md](docs/gate_run.md), [docs/review_log.md](docs/review_log.md): what the gates and the independent reviews found.
 
 ## License
 

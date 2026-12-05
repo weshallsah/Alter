@@ -1,5 +1,5 @@
 import type { Db } from "@alter/db";
-import type { Extraction } from "./compile.js";
+import type { Habit, Network, PricePoint, Trade } from "@alter/core";
 import type { OwnerOps } from "./owner.js";
 
 export interface AppDeps {
@@ -8,9 +8,26 @@ export interface AppDeps {
   db?: Db;
   /** Owner-signed wallet actions (demo-only shortcut). Null when OWNER_KEY or the wallet address is not set. */
   owner?: OwnerOps | null;
-  /** Ask the LLM to read the owner's card text. Absent when no LLM key is set. */
-  extract?: (ownerText: string) => Promise<Extraction>;
+  /** Read an account's swap history and the price series of the tokens it traded. */
+  history?: (accountId: string, network: Network) => Promise<HistoryResult>;
+  /** Display symbol of a token. Defaults to a mirror-node lookup. */
+  tokenSymbol?: (tokenId: string, network: Network) => Promise<string>;
+  /** Ask the LLM to re-word a habit sentence. Absent when no LLM key is set. The result is checked by code. */
+  word?: (habit: Habit, tokenSymbol: string, sentence: string) => Promise<string>;
   logger?: boolean;
+}
+
+/** What the history reader returns (see getHistory in @alter/chain). */
+export interface HistoryResult {
+  source: "live" | "sample";
+  label?: string;
+  note?: string;
+  trades: Trade[];
+  pricesByToken: Record<string, PricePoint[]>;
+  from: string;
+  to: string;
+  /** Transaction IDs made by scripts/seed-history.ts (seeded demo data). */
+  seededTxIds?: string[];
 }
 
 /** An error with an HTTP status and a message that is safe to show the owner. */

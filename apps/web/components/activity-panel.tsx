@@ -1,6 +1,8 @@
 "use client";
 
-import { ErrorNote, ExtLink, Row, SectionTitle, VerdictBadge } from "@/components/bits";
+import { useState } from "react";
+import { ErrorNote, ExtLink, SectionTitle, VerdictBadge } from "@/components/bits";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { api, fmt, timeAgo, useAction, usePoll, type Poll } from "@/lib/client";
@@ -22,8 +24,8 @@ function Controls({ status }: { status: Poll<Status> }) {
       <SectionTitle>Controls</SectionTitle>
       {wallet ? (
         <>
-          <div className="flex items-center justify-between gap-3 rounded-md border px-3 py-3">
-            <div>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border px-3 py-3">
+            <div className="min-w-0">
               <p className="text-sm font-medium">{wallet.paused ? "The agent is paused" : "The agent is active"}</p>
               <p className="text-muted-foreground text-xs">
                 {wallet.paused
@@ -40,22 +42,6 @@ function Controls({ status }: { status: Poll<Status> }) {
             </Button>
           </div>
           <ErrorNote>{action.error}</ErrorNote>
-          <div className="space-y-1.5">
-            <Row label="Per-trade limit">
-              <span className="tabular-nums">{fmt(wallet.perTradeLimit)} HBAR</span>
-            </Row>
-            <Row label="Daily cap">
-              <span className="tabular-nums">{fmt(wallet.dailyCap)} HBAR</span>
-            </Row>
-            <Row label="Max slippage">
-              {s?.charter ? `${fmt(s.charter.maxSlippageBps / 100, 2)}%` : "–"}
-              <span className="text-muted-foreground"> (checked by the agent)</span>
-            </Row>
-            <p className="text-muted-foreground text-xs">
-              Pause, the token list, the per-trade limit and the daily cap are enforced by the wallet contract. Change
-              them in the Charter.
-            </p>
-          </div>
         </>
       ) : (
         <p className="text-muted-foreground text-sm">Controls appear once a wallet is configured.</p>
@@ -75,30 +61,45 @@ function Approvals({ approvals, onAnswered }: { approvals: Poll<{ approvals: App
       onAnswered();
     });
 
+  const waiting = list.length > 0;
+
   return (
-    <div className="space-y-3">
-      <SectionTitle>Waiting for you</SectionTitle>
+    <div
+      className={waiting ? "border-ask bg-ask/10 space-y-3 rounded-lg border-2 p-3" : "space-y-2"}
+      aria-live="polite"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <SectionTitle>
+          <span className={waiting ? "text-foreground" : undefined}>Waiting for you</span>
+        </SectionTitle>
+        {waiting && <Badge className="bg-ask border-transparent text-white">{list.length} to sign</Badge>}
+      </div>
       <ErrorNote>{approvals.error ?? action.error}</ErrorNote>
-      {list.length === 0 && <p className="text-muted-foreground text-sm">Nothing is waiting for your approval.</p>}
-      <ul className="space-y-3">
+      {!waiting && <p className="text-sm">Nothing is waiting for your approval.</p>}
+      <ul className="space-y-3 empty:hidden">
         {list.map((a) => (
-          <li key={a.id} className="border-ask/50 bg-ask/10 space-y-2 rounded-md border px-3 py-3">
-            <p className="text-sm font-medium">
+          <li key={a.id} className="bg-background space-y-2 rounded-md border px-3 py-3">
+            <p className="text-base leading-snug font-semibold">
               The agent wants to buy {a.intent.tokenOutSymbol ?? a.intent.tokenOut} with {fmt(a.intent.amountIn)} HBAR
             </p>
             <p className="text-sm">That is above your per-trade limit, so it needs your approval.</p>
-            <p className="text-muted-foreground text-xs">
-              Card: {a.card.sentence} · {timeAgo(a.createdAt)}
+            <p className="text-muted-foreground line-clamp-2 text-xs" title={a.card.sentence}>
+              Card: {a.card.sentence}
             </p>
-            {a.scheduleUrl && (
-              <p className="text-xs">
-                <ExtLink href={a.scheduleUrl}>Scheduled transaction {a.scheduleId}</ExtLink>
-                <span className="text-muted-foreground"> runs only if you sign it.</span>
-              </p>
-            )}
-            <div className="flex gap-2">
+            <p className="text-muted-foreground text-xs">
+              Asked {timeAgo(a.createdAt)}
+              {a.scheduleUrl && (
+                <>
+                  {" · "}
+                  <ExtLink href={a.scheduleUrl} className="text-foreground">
+                    Scheduled transaction {a.scheduleId}
+                  </ExtLink>
+                </>
+              )}
+            </p>
+            <div className="flex flex-wrap gap-2">
               <Button disabled={action.busy} onClick={() => answer(a, true)}>
-                {action.busy ? "Waiting for Hedera…" : "Approve"}
+                {action.busy ? "Waiting for Hedera…" : "Approve and sign"}
               </Button>
               <Button variant="outline" disabled={action.busy} onClick={() => answer(a, false)}>
                 Reject
@@ -107,12 +108,19 @@ function Approvals({ approvals, onAnswered }: { approvals: Poll<{ approvals: App
           </li>
         ))}
       </ul>
+      <p className={waiting ? "text-xs" : "text-muted-foreground text-xs"}>
+        This is a Hedera scheduled transaction. It runs only when you sign, here or in any Hedera wallet.
+      </p>
     </div>
   );
 }
 
+const FEED_SHORT = 6;
+
 function Feed({ decisions }: { decisions: Poll<{ decisions: DecisionRow[] }> }) {
   const list = decisions.data?.decisions ?? null;
+  const [all, setAll] = useState(false);
+  const shown = all ? list : (list?.slice(0, FEED_SHORT) ?? null);
   return (
     <div className="space-y-3">
       <SectionTitle>Decisions</SectionTitle>
@@ -121,17 +129,23 @@ function Feed({ decisions }: { decisions: Poll<{ decisions: DecisionRow[] }> }) 
       {list?.length === 0 && (
         <p className="text-muted-foreground text-sm">No decisions yet. One appears here each time an armed card matches the market.</p>
       )}
-      <ul className="space-y-3">
-        {list?.map((d) => (
-          <li key={d.id} className="space-y-1.5 rounded-md border px-3 py-3">
-            <div className="flex items-center justify-between gap-2">
-              <VerdictBadge verdict={d.verdict} event={d.event} />
-              <span className="text-muted-foreground text-xs">
-                {fmt(d.intent.amountIn)} HBAR → {d.intent.tokenOutSymbol ?? d.intent.tokenOut} · {timeAgo(d.createdAt)}
+      <ul className="space-y-2 empty:hidden">
+        {shown?.map((d) => (
+          <li key={d.id} className="space-y-1.5 rounded-md border px-3 py-2.5">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <VerdictBadge verdict={d.verdict} event={d.event} txStatus={d.txStatus} />
+              <span className="text-sm font-medium tabular-nums">
+                {fmt(d.intent.amountIn)} HBAR <span aria-hidden>→</span>
+                <span className="sr-only">to</span> {d.intent.tokenOutSymbol ?? d.intent.tokenOut}
               </span>
+              <time dateTime={d.createdAt} className="text-muted-foreground ml-auto text-xs">
+                {timeAgo(d.createdAt)}
+              </time>
             </div>
             <p className="text-sm">{d.explanation}</p>
-            <p className="text-muted-foreground text-xs">Card: {d.card.sentence}</p>
+            <p className="text-muted-foreground line-clamp-2 text-xs" title={d.card.sentence}>
+              Card: {d.card.sentence}
+            </p>
             <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
               {d.txUrl && <ExtLink href={d.txUrl}>Transaction{d.txStatus ? ` (${d.txStatus})` : ""}</ExtLink>}
               {d.hcsMessageUrl && <ExtLink href={d.hcsMessageUrl}>HCS entry #{d.hcsSequence}</ExtLink>}
@@ -141,6 +155,11 @@ function Feed({ decisions }: { decisions: Poll<{ decisions: DecisionRow[] }> }) 
           </li>
         ))}
       </ul>
+      {list && list.length > FEED_SHORT && (
+        <Button size="sm" variant="outline" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? `Show the latest ${FEED_SHORT}` : `Show all ${list.length} decisions`}
+        </Button>
+      )}
     </div>
   );
 }
@@ -151,12 +170,10 @@ export function ActivityPanel({ status }: { status: Poll<Status> }) {
   return (
     <Card id="activity">
       <CardHeader>
-        <CardTitle>Activity and controls</CardTitle>
-        <CardDescription>What the agent decided and why. Every entry is also written to Hedera.</CardDescription>
+        <CardTitle className="text-lg">Activity</CardTitle>
+        <CardDescription>What the agent asks you, and what it decided and why. Every decision is also written to Hedera.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
-        <Controls status={status} />
-        <hr />
         <Approvals
           approvals={approvals}
           onAnswered={() => {
@@ -164,6 +181,8 @@ export function ActivityPanel({ status }: { status: Poll<Status> }) {
             status.refresh();
           }}
         />
+        <hr />
+        <Controls status={status} />
         <hr />
         <Feed decisions={decisions} />
       </CardContent>

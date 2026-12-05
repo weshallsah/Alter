@@ -1,5 +1,7 @@
 import { decodeFunctionResult, encodeFunctionData, type Abi, type Hex } from "viem";
+import type { Network } from "@alter/core";
 import { mirrorUrl } from "./env.js";
+import { NETWORKS } from "./networks.js";
 
 export type Address = `0x${string}`;
 
@@ -10,10 +12,28 @@ export function idToAddress(id: string): Address {
   return `0x${BigInt(m[1]!).toString(16).padStart(40, "0")}`;
 }
 
-export async function mirrorGet<T>(path: string): Promise<T> {
-  const res = await fetch(`${mirrorUrl()}${path}`, { signal: AbortSignal.timeout(10_000) });
-  if (!res.ok) throw new MirrorError(res.status, `mirror node GET ${path}: HTTP ${res.status}`);
-  return (await res.json()) as T;
+/** Mirror node base URL: the env one (testnet) when no network is given. */
+export const mirrorBase = (network?: Network) => (network ? NETWORKS[network].mirror : mirrorUrl());
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** GET from the mirror node. `retries` > 0 retries 429, 5xx and timeouts with a growing pause. */
+export async function mirrorGet<T>(path: string, network?: Network, retries = 0): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    let res: Response;
+    try {
+      res = await fetch(`${mirrorBase(network)}${path}`, { signal: AbortSignal.timeout(10_000) });
+    } catch (err) {
+      if (attempt >= retries) throw err;
+      await sleep(500 * 2 ** attempt);
+      continue;
+    }
+    if (res.ok) return (await res.json()) as T;
+    if (attempt >= retries || (res.status !== 429 && res.status < 500)) {
+      throw new MirrorError(res.status, `mirror node GET ${path}: HTTP ${res.status}`);
+    }
+    await sleep(500 * 2 ** attempt);
+  }
 }
 
 export class MirrorError extends Error {
@@ -23,8 +43,8 @@ export class MirrorError extends Error {
 }
 
 /** Read-only contract call through the mirror node (no key, no fee). */
-export async function ethCall(to: Address, data: Hex): Promise<Hex> {
-  const res = await fetch(`${mirrorUrl()}/api/v1/contracts/call`, {
+export async function ethCall(to: Address, data: Hex, network?: Network): Promise<Hex> {
+  const res = await fetch(`${mirrorBase(network)}/api/v1/contracts/call`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ to, data, block: "latest" }),
@@ -36,9 +56,15 @@ export async function ethCall(to: Address, data: Hex): Promise<Hex> {
   return body.result;
 }
 
-export async function readContract(to: Address, abi: Abi, functionName: string, args: unknown[] = []): Promise<unknown> {
+export async function readContract(
+  to: Address,
+  abi: Abi,
+  functionName: string,
+  args: unknown[] = [],
+  network?: Network,
+): Promise<unknown> {
   const data = encodeFunctionData({ abi, functionName, args });
-  return decodeFunctionResult({ abi, functionName, data: await ethCall(to, data) });
+  return decodeFunctionResult({ abi, functionName, data: await ethCall(to, data, network) });
 }
 
 export interface AccountInfo {
@@ -66,13 +92,32 @@ export interface TokenInfo {
 }
 
 const tokenCache = new Map<string, TokenInfo>();
-export async function getToken(tokenId: string): Promise<TokenInfo> {
-  const hit = tokenCache.get(tokenId);
+export async function getToken(tokenId: string, network?: Network): Promise<TokenInfo> {
+  const key = `${network ?? ""}:${tokenId}`;
+  const hit = tokenCache.get(key);
   if (hit) return hit;
-  const body = await mirrorGet<{ symbol: string; decimals: string }>(`/api/v1/tokens/${tokenId}`);
+  const body = await mirrorGet<{ symbol: string; decimals: string }>(`/api/v1/tokens/${tokenId}`, network, network ? 2 : 0);
   const info = { tokenId, address: idToAddress(tokenId), symbol: body.symbol, decimals: Number(body.decimals) };
-  tokenCache.set(tokenId, info);
+  tokenCache.set(key, info);
   return info;
+}
+
+/** Long-zero EVM address back to "0.0.x". Null for a real (non long-zero) EVM address. */
+export function addressToId(address: string): string | null {
+  const m = /^0x0{24}([0-9a-f]{16})$/i.exec(address);
+  return m ? `0.0.${BigInt(`0x${m[1]}`)}` : null;
+}
+
+/** Mirror consensus timestamp "seconds.nanos" as an ISO string (millisecond precision). */
+export function consensusToIso(ts: string): string {
+  const [sec, nanos = "0"] = ts.split(".");
+  return new Date(Number(sec) * 1000 + Math.floor(Number(nanos.padEnd(9, "0")) / 1e6)).toISOString();
+}
+
+/** The mirror node's "0.0.1-1700000000-000000001" as "0.0.1@1700000000.000000001". */
+export function txIdFromMirror(mirrorTxId: string): string {
+  const m = /^(\d+\.\d+\.\d+)-(\d+)-(\d+)$/.exec(mirrorTxId);
+  return m ? `${m[1]}@${m[2]}.${m[3]}` : mirrorTxId;
 }
 
 /** "0.0.1@1700000000.000000001" as the mirror node writes it: "0.0.1-1700000000-000000001". */

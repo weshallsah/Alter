@@ -38,7 +38,8 @@ export type CharterInput = z.infer<typeof CharterInputSchema>;
 
 // ---------- Card ----------
 
-export const CardStatusSchema = z.enum(["draft", "armed", "paused"]);
+/** "rejected": the owner turned the habit down; it is kept so it is not offered again. */
+export const CardStatusSchema = z.enum(["draft", "armed", "paused", "rejected"]);
 export type CardStatus = z.infer<typeof CardStatusSchema>;
 
 export const CardConditionsSchema = z.object({
@@ -191,6 +192,8 @@ export const HcsDecisionMessageSchema = z.object({
   failedCheck: CheckNameSchema.nullable(),
   charterHash: z.string(),
   txId: z.string().nullable(),
+  /** sha256 of the evidence (the habit and its trades) the card was built from. Absent on cards without a habit. */
+  evidenceHash: z.string().optional(),
   /** Set on follow-up entries: the owner's answer to an "ask". */
   event: z.enum(["approved", "rejected"]).optional(),
   ts: IsoDateTimeSchema,
@@ -208,7 +211,7 @@ export const HcsCharterMessageSchema = z.object({
 });
 export type HcsCharterMessage = z.infer<typeof HcsCharterMessageSchema>;
 
-/** Written when the owner confirms a change to a card. */
+/** Written when the owner confirmed a suggested change to a card. Nothing writes this any more; old entries stay readable. */
 export const HcsCardUpdateMessageSchema = z.object({
   v: z.literal(1),
   type: z.literal("card_update"),
@@ -226,3 +229,63 @@ export const HcsMessageSchema = z.discriminatedUnion("type", [
   HcsCardUpdateMessageSchema,
 ]);
 export type HcsMessage = z.infer<typeof HcsMessageSchema>;
+
+// ---------- History, habits, replay ----------
+
+export const NetworkSchema = z.enum(["testnet", "mainnet"]);
+export type Network = z.infer<typeof NetworkSchema>;
+
+/**
+ * One swap of an account, normalised. Amounts are decimal numbers of whole
+ * units. HBAR is written "HBAR"; every other token is a Hedera token ID.
+ */
+export const TradeSchema = z.object({
+  /** Consensus time of the swap. */
+  ts: IsoDateTimeSchema,
+  tokenIn: z.union([z.literal(BASE_TOKEN), TokenIdSchema]),
+  tokenOut: z.union([z.literal(BASE_TOKEN), TokenIdSchema]),
+  amountIn: AmountSchema,
+  amountOut: AmountSchema,
+  /** Hedera transaction ID, "0.0.x@seconds.nanos". */
+  txId: z.string().min(1),
+});
+export type Trade = z.infer<typeof TradeSchema>;
+
+/** A repeated way of buying one token, found in an account's history by code (no LLM). */
+export const HabitSchema = z.object({
+  token: TokenIdSchema,
+  /** Median price change before the supporting buys, in percent. Negative: a drop. */
+  medianDipPct: z.number().finite().negative(),
+  /** Median HBAR spent per supporting buy. */
+  medianSize: AmountSchema,
+  /** Median minutes between consecutive supporting buys. */
+  medianGapMin: z.number().min(0).finite(),
+  /** Median gain of sells over their matching buys, in percent. Shown only; never automated. */
+  takeProfitPct: z.number().finite().optional(),
+  /** Number of supporting buys. */
+  count: z.number().int().min(1),
+  /** Days from the first to the last supporting buy. */
+  periodDays: z.number().min(0).finite(),
+  /** Transaction IDs of the supporting buys, oldest first. */
+  evidenceTxIds: z.array(z.string().min(1)).min(1),
+  /** The window, in minutes, the dip was measured over. */
+  windowMin: z.number().int().positive().max(1440),
+});
+export type Habit = z.infer<typeof HabitSchema>;
+
+/** What replaying a card over past prices found. Counts only: no profit or loss. */
+export const ReplayReportSchema = z.object({
+  /** Times the card would have fired. */
+  fired: z.number().int().min(0),
+  /** Fires within the tolerance of one of the owner's real buys. */
+  coincided: z.number().int().min(0),
+  /** Fires with no real buy nearby. */
+  extra: z.number().int().min(0),
+  /** Real buys with no fire nearby. */
+  missed: z.number().int().min(0),
+  /** Real buys of the card's token in the period. */
+  realTrades: z.number().int().min(0),
+  toleranceMin: z.number().positive(),
+  fires: z.array(z.object({ at: IsoDateTimeSchema, matchedTxId: z.string().optional() })),
+});
+export type ReplayReport = z.infer<typeof ReplayReportSchema>;

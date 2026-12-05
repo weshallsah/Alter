@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { CharterSection } from "@/components/charter-section";
 import { ErrorNote, ExtLink, OkNote, Row, SectionTitle } from "@/components/bits";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -24,13 +25,22 @@ export function WalletPanel({ status }: { status: Poll<Status> }) {
       return kind === "deposit" ? `Deposited ${n} HBAR into the wallet.` : `Withdrew ${n} HBAR to the owner account.`;
     });
 
+  // The Charter form stays folded away until the owner opens it, or until it is found that no Charter is saved yet.
+  const [editOpen, setEditOpen] = useState(false);
+  const noCharter = !!s && !s.charter;
+  useEffect(() => {
+    if (noCharter) setEditOpen(true);
+  }, [noCharter]);
+  const charter = s?.charter ?? null;
+  const symbolOf = (tokenId: string) => wallet?.tokens.find((t) => t.tokenId === tokenId)?.symbol;
+
   const spentPct = wallet && wallet.dailyCap > 0 ? Math.min(100, (wallet.spentToday / wallet.dailyCap) * 100) : 0;
 
   return (
     <Card id="wallet">
       <CardHeader>
-        <CardTitle>Wallet</CardTitle>
-        <CardDescription>The contract that holds the funds. The agent can only trade through it.</CardDescription>
+        <CardTitle className="text-lg">Wallet</CardTitle>
+        <CardDescription>The contract that holds the funds and enforces your limits. The agent can only trade through it.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
         {!s && !status.error && <p className="text-muted-foreground text-sm">Loading…</p>}
@@ -85,8 +95,8 @@ export function WalletPanel({ status }: { status: Poll<Status> }) {
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
               />
-              <div className="flex gap-2">
-                <Button disabled={action.busy} onClick={() => move("deposit")}>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="secondary" disabled={action.busy} onClick={() => move("deposit")}>
                   Deposit
                 </Button>
                 <Button variant="outline" disabled={action.busy} onClick={() => move("withdraw")}>
@@ -103,6 +113,49 @@ export function WalletPanel({ status }: { status: Poll<Status> }) {
           </>
         )}
 
+        <hr />
+        <div className="space-y-2">
+          <SectionTitle>Your limits</SectionTitle>
+          {charter ? (
+            <>
+              <div className="space-y-1">
+                <Row label="Per trade">
+                  <span className="tabular-nums">{fmt(wallet?.perTradeLimit ?? charter.maxTradeAmount)} HBAR</span>
+                </Row>
+                <Row label="Per day">
+                  <span className="tabular-nums">{fmt(wallet?.dailyCap ?? charter.dailyCapAmount)} HBAR</span>
+                </Row>
+                <Row label="Max slippage">
+                  <span className="tabular-nums">{fmt(charter.maxSlippageBps / 100, 2)}%</span>
+                </Row>
+                <Row label="Allowed tokens">
+                  {charter.allowedTokens.length === 0
+                    ? "none"
+                    : charter.allowedTokens.map((id) => (symbolOf(id) ? `${symbolOf(id)} (${id})` : id)).join(", ")}
+                </Row>
+                {charter.bannedTokens.length > 0 && (
+                  <Row label="Banned tokens">
+                    {charter.bannedTokens.map((id) => (symbolOf(id) ? `${symbolOf(id)} (${id})` : id)).join(", ")}
+                  </Row>
+                )}
+              </div>
+              <p className="text-muted-foreground text-xs">
+                Above the per-trade limit the agent must ask you. The token list, the per-trade limit, the daily cap and
+                pause are enforced by the wallet contract; slippage is checked by the agent.
+              </p>
+            </>
+          ) : (
+            s && <p className="text-sm">No limits are saved yet. The agent does nothing without them.</p>
+          )}
+          <details open={editOpen} onToggle={(e) => setEditOpen(e.currentTarget.open)}>
+            <summary className="text-sm underline decoration-dotted underline-offset-4 hover:decoration-solid">Edit limits (Charter)</summary>
+            <div className="mt-3">
+              <CharterSection status={status} />
+            </div>
+          </details>
+        </div>
+        <hr />
+
         {s && (
           <div className="space-y-1.5">
             <SectionTitle>On Hedera testnet</SectionTitle>
@@ -114,7 +167,7 @@ export function WalletPanel({ status }: { status: Poll<Status> }) {
             {s.agent && (
               <Row label="Agent account">
                 <ExtLink href={s.agent.url}>{s.agent.accountId}</ExtLink>
-                <span className="text-muted-foreground"> · {fmt(s.agent.balanceHbar, 2)} HBAR for fees</span>
+                <span className="text-muted-foreground block text-xs">{fmt(s.agent.balanceHbar, 2)} HBAR for fees</span>
               </Row>
             )}
             {s.owner && (

@@ -79,4 +79,17 @@
   body {
     @apply bg-background text-foreground;
   }
+  /* Links and disclosure summaries get a visible keyboard focus; buttons and inputs carry their own ring. */
+  a:focus-visible,
+  summary:focus-visible {
+    outline: 2px solid var(--foreground);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+  summary {
+    cursor: pointer;
+  }
+  :target {
+    scroll-margin-top: 1rem;
+  }
 }

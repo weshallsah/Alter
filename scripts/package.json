@@ -13,7 +13,10 @@
     "wallet-smoke": "tsx wallet-smoke.ts",
     "fund": "tsx fund.ts",
     "demo-seed": "tsx demo-seed.ts",
-    "schedule-check": "tsx schedule-check.ts"
+    "schedule-check": "tsx schedule-check.ts",
+    "seed-history": "tsx seed-history.ts",
+    "gate": "tsx gate.ts",
+    "gate-run": "tsx gate-run.ts"
   },
   "dependencies": {
     "@hashgraph/sdk": "^2.81.0",

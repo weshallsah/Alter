@@ -9,7 +9,7 @@ import {
   type Address,
   type TxOutcome,
 } from "@alter/chain";
-import type { CharterInput } from "@alter/core";
+import { safeTokenSymbol, type CharterInput } from "@alter/core";
 
 // DEMO-ONLY SHORTCUT. Everything in this file signs with OWNER_KEY, held by the
 // backend. In a real product the owner signs these in their own wallet and the
@@ -75,7 +75,7 @@ export function createOwnerOps(env: NodeJS.ProcessEnv = process.env): OwnerOps |
         if ((await isTokenAllowed(wallet, token.address)) === wanted) continue;
         steps.push(
           step(
-            `${wanted ? "allow" : "disallow"} ${token.symbol} (${tokenId})`,
+            `${wanted ? "allow" : "disallow"} ${safeTokenSymbol(token.symbol, tokenId)} (${tokenId})`,
             // Allowing a token also associates the wallet with it, which costs more gas.
             await sendWalletTx(client(), wallet, "setTokenAllowed", [token.address, wanted], { gas: 1_000_000 }),
           ),
