@@ -39,11 +39,13 @@ export function SignTray({ tray, form, reviewTitle, reviewNote, emptyNote, plan,
   const first: Phase = form ? "form" : "review";
   const [phase, setPhase] = useState<Phase>(first);
   const [calls, setCalls] = useState<Call[] | null>(null);
-  const [signed, setSigned] = useState(0);
+  // Signed calls stay signed: a retry never asks the wallet for them again.
   const [txIds, setTxIds] = useState<string[]>([]);
+  const [commitFailed, setCommitFailed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Bumped on close or back, so a late answer from an abandoned step is dropped.
   const run = useRef(0);
+  const planKey = useRef("");
   const planRef = useRef(plan);
   useEffect(() => {
     planRef.current = plan;
@@ -55,9 +57,10 @@ export function SignTray({ tray, form, reviewTitle, reviewNote, emptyNote, plan,
     const t = setTimeout(() => {
       setPhase(first);
       setCalls(null);
-      setSigned(0);
       setTxIds([]);
+      setCommitFailed(false);
       setError(null);
+      planKey.current = "";
     }, 300);
     return () => clearTimeout(t);
   }, [tray.open, first]);
@@ -69,7 +72,15 @@ export function SignTray({ tray, form, reviewTitle, reviewNote, emptyNote, plan,
     setPhase("review");
     try {
       const next = await planRef.current();
-      if (id === run.current) setCalls(next);
+      if (id !== run.current) return;
+      // Signatures belong to the exact calls; a changed plan starts unsigned.
+      const key = JSON.stringify(next);
+      if (key !== planKey.current) {
+        setTxIds([]);
+        setCommitFailed(false);
+      }
+      planKey.current = key;
+      setCalls(next);
     } catch (err) {
       if (id === run.current) setError((err as Error).message);
     }
@@ -80,28 +91,41 @@ export function SignTray({ tray, form, reviewTitle, reviewNote, emptyNote, plan,
     // Only on open: openReview handles its own retries.
   }, [tray.open]);
 
+  /** Signs only the calls not yet signed, then commits; once all are signed a retry only commits. */
   async function execute() {
     if (!calls) return;
     const id = run.current;
-    const ids: string[] = [];
+    const ids = [...txIds];
     setError(null);
-    setSigned(0);
+    setCommitFailed(false);
     if (!hold) setPhase("signing");
     try {
-      for (const call of calls) {
+      for (const call of calls.slice(ids.length)) {
         ids.push(await wallet.signCall(call));
-        if (id === run.current) setSigned(ids.length);
+        if (id === run.current) setTxIds([...ids]);
       }
+    } catch (err) {
+      const words = (err as Error).message;
+      const failedTx = (err as { txId?: string }).txId ?? ids.at(-1);
+      toast({ title: words, tone: "error", view: failedTx ? { href: txUrl(failedTx), label: "View" } : undefined });
+      if (id === run.current) {
+        setError(words);
+        setPhase("review");
+      }
+      if (hold) throw err;
+      return;
+    }
+    try {
       await commit(ids);
       if (id !== run.current) return;
-      setTxIds(ids);
       setPhase("done");
       toast({ title: done.toast, view: ids.length ? { href: txUrl(ids[ids.length - 1]) } : undefined });
     } catch (err) {
-      const words = (err as Error).message;
+      const words = ids.length ? `Your signatures are done, but Alter could not save them: ${(err as Error).message}` : (err as Error).message;
       toast({ title: words, tone: "error", view: ids.length ? { href: txUrl(ids[ids.length - 1]), label: "View" } : undefined });
       if (id === run.current) {
         setError(words);
+        setCommitFailed(true);
         setPhase("review");
       }
       if (hold) throw err;
@@ -110,7 +134,9 @@ export function SignTray({ tray, form, reviewTitle, reviewNote, emptyNote, plan,
 
   const payer = wallet.me?.accountId ?? null;
   const count = calls?.length ?? 0;
-  const signLabel = count === 0 ? "Save" : count === 1 ? "Sign" : `Sign ${count} calls`;
+  const signed = txIds.length;
+  const allSigned = calls !== null && signed >= count && (signed > 0 || commitFailed);
+  const signLabel = allSigned ? "Try again" : count === 0 ? "Save" : signed > 0 ? "Sign the rest" : count === 1 ? "Sign" : `Sign ${count} calls`;
 
   const steps: TrayStep[] = [];
   if (form) {
@@ -150,16 +176,18 @@ export function SignTray({ tray, form, reviewTitle, reviewNote, emptyNote, plan,
         ) : calls.length === 0 ? (
           <p className="rounded-[14px] bg-field px-4 py-3 text-[15px] leading-[1.4] text-ink">{emptyNote ?? "Nothing to sign."}</p>
         ) : (
-          <CallReview calls={calls} payer={payer} />
+          <CallReview calls={calls} payer={payer} txIds={txIds} />
         )}
-        {hold ? (
+        {hold && !allSigned ? (
           <div className="mt-5 flex justify-center pb-1">
             <HoldButton {...hold} disabled={!calls || calls.length === 0} onComplete={execute} className="w-full" />
           </div>
         ) : null}
       </div>
     ),
-    primary: hold
+    primary: allSigned
+      ? { label: "Try again", onClick: () => void execute() }
+      : hold
       ? undefined
       : calls === null
         ? error
@@ -176,7 +204,7 @@ export function SignTray({ tray, form, reviewTitle, reviewNote, emptyNote, plan,
           <Art name="hourglass" height={80} className="flex-none" />
           <div>
             <p className="text-[15px] leading-[1.4] tracking-[-0.01em] text-ink">
-              {count === 0 ? "Saving your Charter." : `Signing ${Math.min(signed + 1, count)} of ${count}.`}
+              {count === 0 ? "Saving your Charter." : signed >= count ? "Signed. Saving what you signed." : `Signing ${signed + 1} of ${count}.`}
             </p>
             <p className="mt-1.5 text-[13px] leading-[1.4] text-sub">Each call waits for Hedera to confirm it, a few seconds each.</p>
           </div>
