@@ -55,7 +55,7 @@ export function parseHabitForm(f: HabitForm): { ok: true; edit: HabitEditValues 
   const size = num(f.size);
   const wait = num(f.wait);
   if (!Number.isFinite(dip) || dip <= 0) return { ok: false, error: "The dip must be a percent above 0, like 0.5." };
-  if (dip > 50) return { ok: false, error: "A dip above 50% would almost never fire." };
+  if (dip > 50) return { ok: false, error: "Alter would almost never buy after a dip above 50%." };
   if (!Number.isFinite(size) || size <= 0) return { ok: false, error: "The size must be an amount of HBAR above 0." };
   if (size > 100_000) return { ok: false, error: "The size can be at most 100,000 HBAR." };
   if (!Number.isInteger(wait) || wait < 0) return { ok: false, error: "The wait must be whole minutes, 0 or more." };

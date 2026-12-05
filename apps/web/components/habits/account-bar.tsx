@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent, type KeyboardEvent } from "react";
 import { TextMorph } from "@/components/tray";
+import { useAdvanced } from "@/lib/advanced";
 import { cx } from "@/lib/cx";
 import { isAccountId } from "@/lib/habits";
 import type { Network } from "@/lib/types";
@@ -22,6 +23,7 @@ export function AccountBar({
   const [account, setAccount] = useState(initial?.account ?? "");
   const [network, setNetwork] = useState<Network>(initial?.network ?? "testnet");
   const [touched, setTouched] = useState(false);
+  const advanced = useAdvanced();
 
   const valid = isAccountId(account);
   const error = touched && account.trim() !== "" && !valid ? "Type an account ID like 0.0.1234." : null;
@@ -58,25 +60,27 @@ export function AccountBar({
             aria-describedby="account-error"
             className="min-w-0 flex-1 bg-transparent font-mono text-[16px] text-ink outline-none placeholder:text-grey"
           />
-          <div role="radiogroup" aria-label="Network" className="flex flex-none gap-0.5 rounded-full bg-chip p-0.5" onKeyDown={moveNetwork}>
-            {NETWORKS.map((n) => (
-              <button
-                key={n}
-                type="button"
-                role="radio"
-                aria-checked={network === n}
-                tabIndex={network === n ? 0 : -1}
-                data-net={n}
-                onClick={() => setNetwork(n)}
-                className={cx(
-                  "h-[26px] rounded-full px-2.5 text-[13px] capitalize transition-colors duration-150",
-                  network === n ? "bg-tray text-ink shadow-[0_1px_2px_rgba(0,0,0,0.08)]" : "text-sub hover:text-ink",
-                )}
-              >
-                {n}
-              </button>
-            ))}
-          </div>
+          {advanced ? (
+            <div role="radiogroup" aria-label="Network" className="flex flex-none gap-0.5 rounded-full bg-chip p-0.5" onKeyDown={moveNetwork}>
+              {NETWORKS.map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  role="radio"
+                  aria-checked={network === n}
+                  tabIndex={network === n ? 0 : -1}
+                  data-net={n}
+                  onClick={() => setNetwork(n)}
+                  className={cx(
+                    "h-[26px] rounded-full px-2.5 text-[13px] capitalize transition-colors duration-150",
+                    network === n ? "bg-tray text-ink shadow-[0_1px_2px_rgba(0,0,0,0.08)]" : "text-sub hover:text-ink",
+                  )}
+                >
+                  {n}
+                </button>
+              ))}
+            </div>
+          ) : null}
         </label>
         <button type="submit" className="btn btn-fill h-[52px] min-w-[148px] px-6 transition-opacity disabled:opacity-60" disabled={busy}>
           <TextMorph>{busy ? "Reading" : "Read history"}</TextMorph>
