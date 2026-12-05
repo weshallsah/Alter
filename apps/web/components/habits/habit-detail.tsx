@@ -68,7 +68,7 @@ export function HabitDetail({
               <ReplayChart prices={prices.points} period={period} buys={found.buys} replay={replay} tokenSymbol={found.tokenSymbol} onCounts={(n) => setCounts((c) => (c && c.matched === n.matched && c.extra === n.extra && c.missed === n.missed ? c : n))} />
             ) : (
               <p className="flex min-h-[60px] items-center text-[14px] text-sub">
-                {prices?.error ?? (found.replay === null ? "The api had no prices for this token, so there is no replay." : "No buys to replay.")}
+                {prices?.error ?? (found.replay === null ? "No price history for this token, so there is nothing to replay." : "No buys to replay.")}
               </p>
             )}
           </div>
@@ -80,8 +80,8 @@ export function HabitDetail({
                 {edited
                   ? "Replayed with your numbers on the same prices."
                   : prices?.agrees === false
-                    ? "The chart is drawn from prices read here; they differ from the api's, so it may not line up. The counts are the api's."
-                    : `The api's replay, ${replay.toleranceMin} min tolerance.`}
+                    ? "The line may sit a little off the fires; the counts above are exact."
+                    : `A fire counts as matched when you bought within ${replay.toleranceMin} min of it.`}
               </p>
             </div>
           ) : null}

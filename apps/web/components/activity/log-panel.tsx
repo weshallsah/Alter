@@ -9,7 +9,7 @@ import type { DecisionRow, Verdict } from "@/lib/types";
 import { verdictColor } from "./decisions-panel";
 import { Panel, PanelEmpty } from "./panel";
 import { agoText, hbar } from "./scale";
-import { RULES, VERDICTS, type ActivityCard } from "./types";
+import { RULES, shownExplanation, shownVerdict, VERDICTS, type ActivityCard } from "./types";
 
 type VerdictFilter = Verdict | "all";
 
@@ -18,7 +18,7 @@ const FILTERS: { id: VerdictFilter; label: string }[] = [{ id: "all", label: "Al
 function headline(d: DecisionRow): string {
   if (d.event === "approved") return "You signed";
   if (d.event === "rejected") return "You declined";
-  return VERDICTS.find((v) => v.id === d.verdict)!.label;
+  return VERDICTS.find((v) => v.id === shownVerdict(d).verdict)!.label;
 }
 
 /** Every decision for your vault, newest first, as the agent wrote it to HCS. */
@@ -40,7 +40,7 @@ export function LogPanel({
   const reduce = useReducedMotion();
   const [verdict, setVerdict] = useState<VerdictFilter>("all");
   const [card, setCard] = useState<string>("all");
-  const rows = (data ?? []).filter((d) => (verdict === "all" || d.verdict === verdict) && (card === "all" || d.card.id === card));
+  const rows = (data ?? []).filter((d) => (verdict === "all" || shownVerdict(d).verdict === verdict) && (card === "all" || d.card.id === card));
   const cardOptions = [...new Map([...cards.map((c) => [c.id, c.sentence] as const), ...(data ?? []).map((d) => [d.card.id, d.card.sentence] as const)])];
 
   return (
@@ -130,18 +130,19 @@ export function LogPanel({
 
 function LogRow({ d, now }: { d: DecisionRow; now: number }) {
   const amount = `${hbar(d.intent.amountIn)} HBAR of ${d.intent.tokenOutSymbol ?? d.intent.tokenOut}`;
-  const rule = d.verdict === "refuse" && d.failedCheck ? RULES[d.failedCheck] ?? d.failedCheck : null;
+  const shown = shownVerdict(d);
+  const rule = shown.rule ? (RULES[shown.rule] ?? shown.rule) : null;
   return (
     <>
       <div className="flex items-center gap-2">
-        <span aria-hidden="true" className="size-2 flex-none rounded-full" style={{ background: verdictColor(d.verdict) }} />
+        <span aria-hidden="true" className="size-2 flex-none rounded-full" style={{ background: verdictColor(shown.verdict) }} />
         <span className="text-[14px] font-medium tracking-[-0.005em] text-ink">{headline(d)}</span>
         <span className="truncate text-[13px] text-sub">{rule ? `${rule} · ${amount}` : amount}</span>
         <time dateTime={d.createdAt} className="ml-auto flex-none text-[12px] text-grey" title={new Date(d.createdAt).toLocaleString()}>
           {agoText(now - Date.parse(d.createdAt))}
         </time>
       </div>
-      <p className="mt-1 line-clamp-2 pl-4 text-[13px] leading-[18px] text-sub">{d.explanation}</p>
+      <p className="mt-1 line-clamp-2 pl-4 text-[13px] leading-[18px] text-sub">{shownExplanation(d)}</p>
       <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 pl-4 font-mono text-[11.5px]">
         {d.hcsUrl && d.hcsSequence !== null ? (
           <a href={d.hcsUrl} target="_blank" rel="noreferrer" className="more">
@@ -152,7 +153,7 @@ function LogRow({ d, now }: { d: DecisionRow; now: number }) {
         )}
         {d.txUrl ? (
           <a href={d.txUrl} target="_blank" rel="noreferrer" className="more">
-            Trade ›
+            {shown.rule === "onchain_rejected" ? "Rejected trade" : "Trade"} ›
           </a>
         ) : null}
       </div>

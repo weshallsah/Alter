@@ -5,7 +5,15 @@ export interface DecisionEvent {
   cardId: string;
   event: "evaluated" | "approved" | "rejected";
   verdict: Verdict;
+  /** The trade's status when the row carries it; an allowed trade that did not succeed was refused by the vault. */
+  txStatus?: string | null;
   createdAt: Date | string;
+}
+
+/** The verdict as it played out: an allowed trade the vault contract rejected (say, after the agent key was revoked) counts as refused. */
+export function shownVerdict(e: Pick<DecisionEvent, "event" | "verdict" | "txStatus">): Verdict {
+  if (e.event === "evaluated" && e.verdict === "allow" && e.txStatus !== undefined && e.txStatus !== "SUCCESS") return "refuse";
+  return e.verdict;
 }
 
 /**
@@ -48,8 +56,9 @@ export function cardMetrics(rows: DecisionEvent[]): Map<string, CardMetrics> {
     else if (r.event === "rejected") m.rejected++;
     else {
       m.fires++;
-      if (r.verdict === "allow") m.allowed++;
-      else if (r.verdict === "ask") m.asked++;
+      const verdict = shownVerdict(r);
+      if (verdict === "allow") m.allowed++;
+      else if (verdict === "ask") m.asked++;
       else m.refused++;
       const at = new Date(r.createdAt).toISOString();
       if (m.lastFiredAt === null || at > m.lastFiredAt) m.lastFiredAt = at;

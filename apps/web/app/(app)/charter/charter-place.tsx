@@ -79,7 +79,7 @@ function CharterBody({ view, charter, reload }: { view: VaultView; charter: Char
         />
         <EditRow
           label="Daily cap"
-          sub="Most Alter spends alone in a UTC day"
+          sub="Most Alter spends alone in a day"
           value={`${hbarText(charter.dailyCapAmount)} HBAR`}
           charter={charter}
           reload={reload}

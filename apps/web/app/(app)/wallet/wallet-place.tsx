@@ -317,7 +317,7 @@ function RevokeTray({ agentSet }: { agentSet: boolean }) {
         reviewTitle="Revoke the agent"
         reviewNote="The agent can no longer trade from your vault. Funds and limits stay, and you can hand the key back later."
         plan={async () => (await api<AgentPlan>("/wallet/agent/revoke", "POST", { confirm: "revoke" })).calls}
-        hold={{ label: "Hold to revoke", busyLabel: "Revoking", doneLabel: "Revoked", description: "Press and hold to sign setAgent with the zero address." }}
+        hold={{ label: "Hold to revoke", busyLabel: "Revoking", doneLabel: "Revoked", description: "Press and hold to take the agent's key away from your vault." }}
         commit={async (txIds) => {
           await api("/wallet/agent/confirm", "POST", { agent: ZERO_ADDRESS, txIds });
           await vault.refresh();

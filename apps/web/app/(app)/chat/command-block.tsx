@@ -41,7 +41,7 @@ export function CommandBlock({ command, done, onDone }: { command: Command; done
                 Signed · View <span aria-hidden="true">›</span>
               </a>
             ) : (
-              "Done"
+              "Confirmed, nothing signed"
             )
           ) : (
             note

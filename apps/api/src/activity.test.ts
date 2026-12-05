@@ -144,22 +144,23 @@ describe("GET /activity", () => {
     }
   });
 
+  // The allowed trade that reverted on-chain (mins 4) counts as refused, by the vault.
   it("shows alice only her own decisions, cards, fires and spend", async () => {
     const body = (await get("/activity?range=1h", "alice")).json();
     const sum = (k: "allow" | "ask" | "refuse") => body.decisions.reduce((n: number, b: Record<string, number>) => n + b[k], 0);
-    expect({ allow: sum("allow"), ask: sum("ask"), refuse: sum("refuse") }).toEqual({ allow: 2, ask: 0, refuse: 1 });
+    expect({ allow: sum("allow"), ask: sum("ask"), refuse: sum("refuse") }).toEqual({ allow: 1, ask: 0, refuse: 2 });
 
     expect(body.cards.map((c: { id: string }) => c.id).sort()).toEqual([seeded.alice.card, seeded.alice.pausedCard].sort());
     const armed = body.cards.find((c: { id: string }) => c.id === seeded.alice.card);
-    expect(armed.metrics).toMatchObject({ fires: 3, allowed: 2, refused: 1, asked: 0 });
+    expect(armed.metrics).toMatchObject({ fires: 3, allowed: 1, refused: 2, asked: 0 });
     expect(armed.trades).toBe(1);
-    expect(armed.refusedByRule).toEqual({ daily_cap: 1 });
+    expect(armed.refusedByRule).toEqual({ daily_cap: 1, onchain_rejected: 1 });
     expect(Date.parse(armed.metrics.lastFiredAt)).toBeGreaterThan(Date.now() - 4 * 60_000);
 
     expect(body.prices).toHaveLength(1);
     expect(body.prices[0]).toMatchObject({ tokenId: TOKEN, symbol: "SAUCE", cardIds: [seeded.alice.card] });
     expect(body.prices[0].points.map((p: { price: number }) => p.price)).toEqual([0.021, 0.02]);
-    expect(body.prices[0].fires.map((f: { verdict: string }) => f.verdict)).toEqual(["refuse", "allow", "allow"]);
+    expect(body.prices[0].fires.map((f: { verdict: string }) => f.verdict)).toEqual(["refuse", "refuse", "allow"]);
     expect(body.prices[0].fires.every((f: { cardId: string }) => f.cardId === seeded.alice.card)).toBe(true);
 
     expect(body.spend).toMatchObject({ today: 1.5, cap: 10, perTrade: 2, source: "vault" });
@@ -171,8 +172,8 @@ describe("GET /activity", () => {
   it("widens with the range", async () => {
     const day = (await get("/activity?range=24h", "alice")).json();
     const card = day.cards.find((c: { id: string }) => c.id === seeded.alice.card);
-    expect(card.metrics).toMatchObject({ fires: 5, asked: 1, refused: 2 });
-    expect(card.refusedByRule).toEqual({ daily_cap: 2 });
+    expect(card.metrics).toMatchObject({ fires: 5, asked: 1, refused: 3 });
+    expect(card.refusedByRule).toEqual({ daily_cap: 2, onchain_rejected: 1 });
   });
 
   it("shows bob only his", async () => {
@@ -218,7 +219,7 @@ describe("GET /network", () => {
       vaults: 2,
       armedCards: 2,
       ticks: 2,
-      decisions: { allow: 2, ask: 2, refuse: 2 },
+      decisions: { allow: 1, ask: 2, refuse: 3 },
       agentBalanceHbar: 10,
       hcsMessages: 321,
     });

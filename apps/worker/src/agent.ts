@@ -29,6 +29,7 @@ import {
 import { schema, type Db } from "@alter/db";
 import { and, asc, desc, eq, gte, inArray, isNull, lt, ne } from "drizzle-orm";
 import { backingOff, refusalBackoff } from "./backoff.js";
+import { revertWords } from "./revert-words.js";
 import type { WorkerConfig } from "./config.js";
 import { sha256, submitHcsMessage } from "./hcs.js";
 import { buildIntent, expectedSlippageBps, exposurePct, fromTinybar, minOutFor, spotOut, toTinybar } from "./intent.js";
@@ -268,7 +269,7 @@ async function runCard(
     state.spentTodayAmount += intent.amountIn;
     deps.log(`traded ${intent.amountIn} HBAR -> ${safeTokenSymbol(pool.token.symbol, tokenId)} from ${ctx.vault}: ${acted.tx.txId}`);
   } else if (acted.tx) {
-    explanation += ` The wallet contract rejected the trade on-chain: ${acted.tx.revert ?? acted.tx.status}.`;
+    explanation += ` ${revertWords(acted.tx.revert, acted.tx.status)}`;
   }
 
   const intentHash = sha256(intentHashInput(intent));
@@ -437,16 +438,16 @@ async function logOwnerAnswers(deps: AgentDeps): Promise<void> {
       event: approved ? "approved" : "rejected",
       ts: now.toISOString(),
     });
-    const how = approval.scheduleId
-      ? "by signing the transaction the agent had scheduled"
-      : "and the backend sent the trade with the owner's key (old demo shortcut)";
+    const what = approval.scheduleId
+      ? "the trade the agent proposed above your per-trade limit"
+      : "the trade above your per-trade limit, sent with your key (old demo shortcut)";
     const explanation = approved
       ? approval.txStatus === "SUCCESS"
-        ? `The owner approved this above-limit trade ${how}. Result: SUCCESS.`
-        : `The owner signed this above-limit trade ${how}, but the trade failed on-chain and nothing was bought. Result: ${approval.txStatus}.`
+        ? `You signed ${what}, and it went through.`
+        : `You signed ${what}, but it failed on-chain and nothing was bought (${approval.txStatus}).`
       : gone
-        ? `${approval.note}. The owner did not sign it. Nothing was traded.`
-        : `The owner rejected this above-limit trade. Nothing was traded.${approval.note ? ` Note: ${approval.note}` : ""}`;
+        ? `${approval.note}. You did not sign it, so nothing was traded.`
+        : `You turned down ${what}. Nothing was traded.${approval.note ? ` Note: ${approval.note}` : ""}`;
 
     await db.transaction(async (tx) => {
       await tx.insert(decisions).values({

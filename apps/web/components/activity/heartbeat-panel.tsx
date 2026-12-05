@@ -48,7 +48,7 @@ export function HeartbeatPanel({
           </div>
         </div>
       ) : last === null ? (
-        <PanelEmpty className="min-h-[170px]" title="The agent hasn't checked in yet." hint="When the worker runs, every check shows up here." />
+        <PanelEmpty className="min-h-[170px]" title="The agent hasn't checked in yet." hint="Once the agent is running, every check shows up here." />
       ) : (
         <>
           <div className="mt-4 flex items-baseline gap-2">
