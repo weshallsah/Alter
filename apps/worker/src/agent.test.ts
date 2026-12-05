@@ -1,9 +1,9 @@
 import type { Address, PoolState, WalletState } from "@alter/chain";
 import { HcsMessageSchema, type HcsMessage } from "@alter/core";
-import { createTestDatabase, schema, type TestDatabase } from "@alter/db";
+import { createDb, createTestDatabase, schema, type TestDatabase } from "@alter/db";
 import type { Client } from "@hashgraph/sdk";
 import { eq } from "drizzle-orm";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { tick, type AgentDeps, type ChainOps } from "./agent.js";
 import { encodeHcsMessage } from "./hcs.js";
 
@@ -325,6 +325,197 @@ describe("worker tick with per-user vaults", () => {
     await tick(deps(ops));
     expect(calls.readWallet).toEqual([A.vault]);
     expect((await decisionsByCard()).get(pending.id)).toMatchObject({ verdict: "refuse", failedCheck: "token_allowlisted" });
+  });
+
+  it("lets only one of two concurrent workers run a tick", async () => {
+    await addVault(A);
+    await addCharter(A.owner, 2);
+    await addCard(A.owner);
+    await seedRise();
+    const { ops, calls } = fakeChain(new Map([[A.vault, wallet(A.vault)]]));
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const swap = ops.swap;
+    ops.swap = async (...args) => {
+      const out = await swap(...args);
+      await gate;
+      return out;
+    };
+    // The second worker is another process: its own pool, same database.
+    const other = createDb(db.url);
+    try {
+      const first = tick(deps(ops));
+      await vi.waitFor(() => expect(calls.swaps).toHaveLength(1));
+      const second = await tick({ ...deps(ops), db: other.db });
+      expect(second).toMatchObject({ skipped: true, vaultsRead: 0 });
+      release();
+      expect(await first).toMatchObject({ vaultsRead: 1 });
+      expect(calls.swaps).toHaveLength(1);
+      // The lock is freed after the tick, so the other worker can take over.
+      expect((await tick({ ...deps(ops), db: other.db })).skipped).toBeUndefined();
+    } finally {
+      release();
+      await other.close();
+    }
+  });
+
+  it("stores the intent before the trade is sent and tags the trade with it", async () => {
+    await addVault(A);
+    await addCharter(A.owner, 2);
+    const card = await addCard(A.owner);
+    await seedRise();
+    const { ops, calls } = fakeChain(new Map([[A.vault, wallet(A.vault)]]));
+    const seen: { memo?: string; intents: string[]; decisions: number }[] = [];
+    const swap = ops.swap;
+    ops.swap = async (client, address, args, memo) => {
+      const stored = await db.db.select().from(schema.intents).where(eq(schema.intents.cardId, card.id));
+      seen.push({ memo, intents: stored.map((i) => i.id), decisions: (await db.db.select().from(schema.decisions)).length });
+      return swap(client, address, args, memo);
+    };
+
+    await tick(deps(ops));
+
+    expect(calls.swaps).toHaveLength(1);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.intents).toHaveLength(1);
+    expect(seen[0]!.decisions).toBe(0);
+    expect(seen[0]!.memo).toBe(`alter intent ${seen[0]!.intents[0]}`);
+    expect((await decisionsByCard()).get(card.id)).toMatchObject({ verdict: "allow", txId: "0.0.9@1.0" });
+  });
+
+  it("keeps a card in cooldown after a crash left its intent without a decision", async () => {
+    await addVault(A);
+    await addCharter(A.owner, 2);
+    const card = await addCard(A.owner);
+    await seedRise();
+    // What a worker that died after sending the swap leaves behind.
+    await db.db
+      .insert(schema.intents)
+      .values({ cardId: card.id, tokenIn: "HBAR", tokenOut: SAUCE, amountIn: 1, expectedSlippageBps: 1, hash: "crashed", reason: "r", createdAt: new Date(Date.now() - 60_000) });
+    const { ops, calls } = fakeChain(new Map([[A.vault, wallet(A.vault)]]));
+
+    await tick(deps(ops));
+
+    expect(calls.swaps).toEqual([]);
+    expect(await db.db.select().from(schema.intents)).toHaveLength(1);
+  });
+
+  it("stores the txId of a trade whose receipt timed out, with an unknown status", async () => {
+    await addVault(A);
+    await addCharter(A.owner, 2);
+    const card = await addCard(A.owner);
+    await seedRise();
+    const { ops, calls } = fakeChain(new Map([[A.vault, wallet(A.vault)]]));
+    ops.swap = async () => ({ ok: false, txId: "0.0.9@5.0", status: "UNKNOWN", error: "timeout" });
+
+    await tick(deps(ops));
+
+    const [row] = await db.db.select().from(schema.decisions);
+    expect(row).toMatchObject({ verdict: "allow", txId: "0.0.9@5.0", txStatus: "UNKNOWN" });
+    expect(row!.explanation).toMatch(/sent as 0\.0\.9@5\.0.*may or may not have gone through/);
+    const logged = calls.hcs.find((m) => m.type === "decision" && m.cardId === card.id);
+    expect(logged).toMatchObject({ txId: "0.0.9@5.0" });
+  });
+
+  it("closes a signed ask whose schedule expired before it ran and logs it once", async () => {
+    await addVault(B);
+    await addCharter(B.owner, 0.5);
+    const cardB = await addCard(B.owner);
+    await seedRise();
+    const wallets = new Map([[B.vault, wallet(B.vault)]]);
+    await tick(deps(fakeChain(wallets).ops));
+    const [ask] = await db.db.select().from(schema.approvals);
+    // What the API stores when the owner signs in the dashboard.
+    await db.db
+      .update(schema.approvals)
+      .set({ status: "approved", txId: "0.0.9101@1.2", txStatus: "SIGNED_NOT_YET_EXECUTED", note: "ok", decidedAt: new Date() })
+      .where(eq(schema.approvals.id, ask!.id));
+
+    const later = fakeChain(wallets, { [ask!.scheduleId!]: { executedAt: null, result: null, gone: "expired" } });
+    await tick(deps(later.ops));
+    await tick(deps(later.ops));
+
+    const [closed] = await db.db.select().from(schema.approvals);
+    expect(closed).toMatchObject({ status: "approved", txStatus: "SCHEDULE_EXPIRED" });
+    expect(closed!.note).toMatch(/expired before it ran.*Your note: ok/);
+    expect(closed!.loggedAt).not.toBeNull();
+    const answers = later.calls.hcs.filter((m) => m.type === "decision" && m.cardId === cardB.id && m.event);
+    expect(answers).toEqual([expect.objectContaining({ event: "approved", txId: "0.0.9101@1.2" })]);
+    expect(later.calls.deleted).toEqual([]);
+    const logged = await db.db.select().from(schema.decisions).where(eq(schema.decisions.event, "approved"));
+    expect(logged).toHaveLength(1);
+    expect(logged[0]!.explanation).toMatch(/schedule is gone \(expired\).*nothing was bought/);
+  });
+
+  it("neither trades nor asks for a vault whose agent was revoked, and says so", async () => {
+    const ZERO = "0x0000000000000000000000000000000000000000" as Address;
+    await addVault(A);
+    await addVault(B);
+    await addCharter(A.owner, 2);
+    await addCharter(B.owner, 0.5); // would be an ask
+    const cardA = await addCard(A.owner);
+    const cardB = await addCard(B.owner);
+    await seedRise();
+    const { ops, calls } = fakeChain(new Map([[A.vault, wallet(A.vault, { agent: ZERO })], [B.vault, wallet(B.vault, { agent: ZERO })]]));
+
+    await tick(deps(ops));
+
+    expect(calls.swaps).toEqual([]);
+    expect(calls.schedules).toEqual([]);
+    expect(await db.db.select().from(schema.approvals)).toEqual([]);
+    const byCard = await decisionsByCard();
+    for (const id of [cardA.id, cardB.id]) {
+      expect(byCard.get(id)).toMatchObject({ verdict: "refuse", failedCheck: "paused" });
+      expect(JSON.stringify(byCard.get(id)!.checks)).toContain("You revoked the agent's key");
+    }
+    const refused = calls.hcs.filter((m) => m.type === "decision");
+    expect(refused).toHaveLength(2);
+    expect(refused.every((m) => m.type === "decision" && m.verdict === "refuse" && m.failedCheck === "paused")).toBe(true);
+  });
+
+  it("refuses a revoked agent at most once per dip", async () => {
+    const ZERO = "0x0000000000000000000000000000000000000000" as Address;
+    for (const o of [A, B]) {
+      await addVault(o);
+      await addCharter(o.owner, 2);
+    }
+    await seedRise();
+    // No cooldown, so only the backoff (2 minutes after one refusal) and the 5-minute window apply.
+    const refusedCard = async (owner: string, minutesAgo: number) => {
+      const [card] = await db.db
+        .insert(schema.cards)
+        .values({
+          ownerAccountId: owner,
+          sourceText: `refused ${minutesAgo} min ago`,
+          conditions: { priceChangePct: 0.5, windowMin: 5, minMinutesSinceLastTrade: 0, maxExposurePct: 60 },
+          action: { tokenOut: SAUCE, sizeAmount: 1 },
+          status: "armed",
+        })
+        .returning();
+      const at = new Date(Date.now() - minutesAgo * 60_000);
+      const [intent] = await db.db
+        .insert(schema.intents)
+        .values({ cardId: card!.id, tokenIn: "HBAR", tokenOut: SAUCE, amountIn: 1, expectedSlippageBps: 1, hash: `r${minutesAgo}`, reason: "r", createdAt: at })
+        .returning();
+      await db.db
+        .insert(schema.decisions)
+        .values({ intentId: intent!.id, verdict: "refuse", failedCheck: "paused", checks: [], charterHash: "h", explanation: "e", createdAt: at });
+      return card!;
+    };
+    const sameDip = await refusedCard(A.owner, 3);
+    const newDip = await refusedCard(B.owner, 6);
+    const { ops, calls } = fakeChain(new Map([[A.vault, wallet(A.vault, { agent: ZERO })], [B.vault, wallet(B.vault, { agent: ZERO })]]));
+
+    await tick(deps(ops));
+
+    const rows = await db.db
+      .select({ cardId: schema.intents.cardId })
+      .from(schema.decisions)
+      .innerJoin(schema.intents, eq(schema.decisions.intentId, schema.intents.id));
+    expect(rows.filter((r) => r.cardId === sameDip.id)).toHaveLength(1);
+    expect(rows.filter((r) => r.cardId === newDip.id)).toHaveLength(2);
+    expect(calls.swaps).toEqual([]);
+    expect(calls.hcs.filter((m) => m.type === "decision")).toEqual([expect.objectContaining({ cardId: newDip.id, verdict: "refuse", failedCheck: "paused" })]);
   });
 
   it("reconciles each owner's asks from the mirror node and logs them with owner and vault", async () => {

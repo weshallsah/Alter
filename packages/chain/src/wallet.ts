@@ -46,7 +46,12 @@ export interface TxOutcome {
   status: string;
   /** Decoded revert reason when the contract reverted, e.g. "OverPerTradeLimit(300000000, 200000000)". */
   revert?: string;
+  /** Why the receipt could not be read, when the status is TX_STATUS_UNKNOWN. */
+  error?: string;
 }
+
+/** The transaction was submitted but its receipt never came (e.g. a timeout): it may still have run. */
+export const TX_STATUS_UNKNOWN = "UNKNOWN";
 
 export interface CallOptions {
   gas?: number;
@@ -55,7 +60,7 @@ export interface CallOptions {
   memo?: string;
 }
 
-/** Send a state-changing call and wait for its receipt. A contract revert is returned, not thrown. */
+/** Send a state-changing call and wait for its receipt. A revert or a lost receipt is returned with the txId, not thrown. */
 export async function sendContractTx(
   client: Client,
   contract: Address,
@@ -77,7 +82,9 @@ export async function sendContractTx(
     const receipt = await response.getReceipt(client);
     return { ok: true, txId, status: receipt.status.toString() };
   } catch (err) {
-    if (!(err instanceof ReceiptStatusError)) throw err;
+    if (!(err instanceof ReceiptStatusError)) {
+      return { ok: false, txId, status: TX_STATUS_UNKNOWN, error: err instanceof Error ? err.message : String(err) };
+    }
     return { ok: false, txId, status: err.status.toString(), revert: await revertReason(txId, abi) };
   }
 }

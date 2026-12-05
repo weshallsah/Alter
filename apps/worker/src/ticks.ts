@@ -9,6 +9,8 @@ export interface TickSummary {
   vaultsRead: number;
   /** A card or vault that failed inside an otherwise finished tick. */
   error?: string | null;
+  /** Another worker held the tick lock, so nothing ran. */
+  skipped?: boolean;
 }
 
 /**
@@ -44,6 +46,8 @@ export async function recordTick(
     failure = err;
   }
 
+  // The worker holding the lock writes the row for this tick.
+  if (failure === null && summary?.skipped) return;
   try {
     const [made] = await db.select({ n: count() }).from(decisions).where(gt(decisions.id, lastId));
     await db.insert(workerTicks).values({

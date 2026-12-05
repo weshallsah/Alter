@@ -8,6 +8,7 @@ import {
   quoteHbarToToken,
   readWallet,
   sendWalletTx,
+  TX_STATUS_UNKNOWN,
   type Address,
   type PoolState,
   type TxOutcome,
@@ -44,7 +45,7 @@ export interface ChainOps {
   readWallet: (wallet: Address) => Promise<WalletState>;
   getPool: (tokenId: string) => Promise<PoolState>;
   quoteHbarToToken: (amountInTinybar: bigint, tokenAddress: Address) => Promise<bigint>;
-  swap: (client: Client, wallet: Address, args: [Address, bigint, bigint]) => Promise<TxOutcome>;
+  swap: (client: Client, wallet: Address, args: [Address, bigint, bigint], memo?: string) => Promise<TxOutcome>;
   createOwnerSwapSchedule: typeof createOwnerSwapSchedule;
   getScheduleExecution: typeof getScheduleExecution;
   deleteSchedule: typeof deleteSchedule;
@@ -55,7 +56,7 @@ export const hederaOps: ChainOps = {
   readWallet,
   getPool,
   quoteHbarToToken,
-  swap: (client, wallet, args) => sendWalletTx(client, wallet, "swap", args),
+  swap: (client, wallet, args, memo) => sendWalletTx(client, wallet, "swap", args, { memo }),
   createOwnerSwapSchedule,
   getScheduleExecution,
   deleteSchedule,
@@ -178,8 +179,24 @@ async function act(deps: AgentDeps, ctx: VaultCtx, decision: Decision, intent: I
     }
   }
   if (decision.verdict !== "allow") return {};
-  const tx = await ops(deps).swap(deps.client, ctx.vault, [pool.token.address, toTinybar(intent.amountIn), minOut]);
+  // The memo ties the transaction to its intent, so a trade sent before a crash can be found on the mirror node.
+  const tx = await ops(deps).swap(deps.client, ctx.vault, [pool.token.address, toTinybar(intent.amountIn), minOut], `alter intent ${intent.id}`);
   return { tx };
+}
+
+const ZERO_ADDRESS = /^0x0{40}$/i;
+const REVOKED_DETAIL = "You revoked the agent's key on your vault, so it no longer trades or asks.";
+
+/** The owner revoked the agent: the vault's agent is the zero address. */
+export const agentRevoked = (wallet: WalletState) => ZERO_ADDRESS.test(wallet.agent);
+
+/** Core has no revoke check, so a revoked agent is refused on the "paused" check with its own wording. */
+function refusedRevoked(decision: Decision): Decision {
+  return {
+    ...decision,
+    checks: decision.checks.map((c) => (c.name === "paused" ? { ...c, detail: REVOKED_DETAIL } : c)),
+    explanation: `Refused. ${REVOKED_DETAIL}`,
+  };
 }
 
 async function runCard(
@@ -222,11 +239,16 @@ async function runCard(
   if (backingOff(refusalBackoff(recent, card.conditions.minMinutesSinceLastTrade), now)) return;
 
   const windowStart = new Date(now.getTime() - card.conditions.windowMin * 60_000);
+  const revoked = agentRevoked(wallet);
+  // A revoked agent refuses once per dip: the move behind the last refusal is still inside the card's window.
+  const [newest] = recent;
+  if (revoked && newest?.verdict === "refuse" && newest.failedCheck === "paused" && newest.createdAt >= windowStart) return;
   const history = await db
     .select({ at: pricePoints.at, price: pricePoints.price })
     .from(pricePoints)
     .where(and(eq(pricePoints.tokenId, tokenId), gte(pricePoints.at, windowStart)))
     .orderBy(asc(pricePoints.at));
+  // Every intent counts, also one still pending (no decision yet) from a run that crashed mid-trade.
   const [last] = await db
     .select({ createdAt: intents.createdAt })
     .from(intents)
@@ -254,9 +276,25 @@ async function runCard(
     agent: cardState,
     slippageBps: expectedSlippageBps(spot, quoted),
   });
-  const decision = evaluate(intent, charter, state);
+  // No trade and no ask while revoked: an ownerSwap schedule needs no agent role, so the vault alone would not stop it.
+  const decision = revoked ? refusedRevoked(evaluate(intent, charter, { ...state, paused: true })) : evaluate(intent, charter, state);
   const minOut = minOutFor(spot, charter.maxSlippageBps);
   deps.log(`card ${card.id.slice(0, 8)} matched -> ${decision.verdict}${decision.failedCheck ? ` (${decision.failedCheck})` : ""}`);
+
+  // Stored before anything is sent: after a crash this intent, still without a decision, keeps the card in cooldown.
+  const intentHash = sha256(intentHashInput(intent));
+  await db.insert(intents).values({
+    id: intent.id,
+    cardId: card.id,
+    tokenIn: intent.tokenIn,
+    tokenOut: intent.tokenOut,
+    tokenOutSymbol: intent.tokenOutSymbol ?? null,
+    amountIn: intent.amountIn,
+    expectedSlippageBps: intent.expectedSlippageBps,
+    hash: intentHash,
+    reason: intent.reason,
+    createdAt: now,
+  });
 
   let acted: Acted = {};
   let explanation = decision.explanation;
@@ -268,11 +306,15 @@ async function runCard(
   if (acted.tx?.ok) {
     state.spentTodayAmount += intent.amountIn;
     deps.log(`traded ${intent.amountIn} HBAR -> ${safeTokenSymbol(pool.token.symbol, tokenId)} from ${ctx.vault}: ${acted.tx.txId}`);
+  } else if (acted.tx?.status === TX_STATUS_UNKNOWN) {
+    // It may have gone through: count it against today's spend and keep its txId so it can be checked.
+    state.spentTodayAmount += intent.amountIn;
+    explanation += ` The trade was sent as ${acted.tx.txId}, but its result could not be read in time, so it may or may not have gone through.`;
+    deps.log(`trade ${acted.tx.txId} from ${ctx.vault} sent but unconfirmed: ${acted.tx.error ?? "no receipt"}`);
   } else if (acted.tx) {
     explanation += ` ${revertWords(acted.tx.revert, acted.tx.status)}`;
   }
 
-  const intentHash = sha256(intentHashInput(intent));
   const message: HcsDecisionMessage = {
     v: 1,
     type: "decision",
@@ -292,18 +334,6 @@ async function runCard(
   const hcsSequence = await logToHcs(deps, message);
 
   await db.transaction(async (tx) => {
-    await tx.insert(intents).values({
-      id: intent.id,
-      cardId: card.id,
-      tokenIn: intent.tokenIn,
-      tokenOut: intent.tokenOut,
-      tokenOutSymbol: intent.tokenOutSymbol ?? null,
-      amountIn: intent.amountIn,
-      expectedSlippageBps: intent.expectedSlippageBps,
-      hash: intentHash,
-      reason: intent.reason,
-      createdAt: now,
-    });
     await tx.insert(decisions).values({
       intentId: intent.id,
       event: "evaluated",
@@ -348,9 +378,19 @@ async function syncSignedSchedules(deps: AgentDeps): Promise<void> {
     .from(approvals)
     .where(and(eq(approvals.status, "approved"), eq(approvals.txStatus, SIGNED_NOT_YET_EXECUTED)));
   for (const a of unsettled) {
-    if (!a.scheduleId) continue;
     try {
-      const run = await ops(deps).getScheduleExecution(a.scheduleId);
+      const run = a.scheduleId ? await ops(deps).getScheduleExecution(a.scheduleId) : { executedAt: null, result: null, gone: "missing" as const };
+      if (run.gone) {
+        // Signed, but the schedule is gone without running: close it so it is logged once instead of waiting forever.
+        const note = `${SCHEDULE_GONE_NOTE} (${run.gone} before it ran)${a.note ? `. Your note: ${a.note}` : ""}`;
+        const closed = await deps.db
+          .update(approvals)
+          .set({ txStatus: `SCHEDULE_${run.gone.toUpperCase()}`, note })
+          .where(and(eq(approvals.id, a.id), eq(approvals.txStatus, SIGNED_NOT_YET_EXECUTED)))
+          .returning({ id: approvals.id });
+        if (closed.length) deps.log(`schedule ${a.scheduleId ?? "(none)"} ${run.gone} after it was signed; the ask is closed`);
+        continue;
+      }
       if (!run.executedAt || !run.result) continue;
       await deps.db.update(approvals).set({ txId: run.executedAt, txStatus: run.result }).where(eq(approvals.id, a.id));
     } catch (err) {
@@ -444,6 +484,8 @@ async function logOwnerAnswers(deps: AgentDeps): Promise<void> {
     const explanation = approved
       ? approval.txStatus === "SUCCESS"
         ? `You signed ${what}, and it went through.`
+        : approval.txStatus?.startsWith("SCHEDULE_")
+          ? `You signed ${what}, but its schedule is gone (${approval.txStatus.slice(9).toLowerCase()}) and never ran, so nothing was bought.`
         : `You signed ${what}, but it failed on-chain and nothing was bought (${approval.txStatus}).`
       : gone
         ? `${approval.note}. You did not sign it, so nothing was traded.`
@@ -469,8 +511,37 @@ async function logOwnerAnswers(deps: AgentDeps): Promise<void> {
   }
 }
 
-/** One pass of the agent loop: every owner with an armed card is run against its own vault and Charter. */
+/** Advisory lock key held for the length of a tick, so only one worker trades at a time. */
+export const TICK_LOCK_KEY = 0x414c5452;
+
+/**
+ * One pass of the agent loop, run by one worker at a time: a second worker (a rolling
+ * deploy, a stray replica) that finds the lock taken skips its tick.
+ */
 export async function tick(deps: AgentDeps): Promise<TickSummary> {
+  const conn = await deps.db.$client.connect();
+  let broken: Error | undefined;
+  try {
+    const { rows } = await conn.query<{ locked: boolean }>("select pg_try_advisory_lock($1) as locked", [TICK_LOCK_KEY]);
+    if (!rows[0]?.locked) {
+      deps.log("another worker is running a tick; skipped");
+      return { vaultsRead: 0, skipped: true };
+    }
+    try {
+      return await runTick(deps);
+    } finally {
+      await conn.query("select pg_advisory_unlock($1)", [TICK_LOCK_KEY]).catch((err: Error) => {
+        broken = err;
+      });
+    }
+  } finally {
+    // A connection that could not unlock is dropped, which frees the lock.
+    conn.release(broken);
+  }
+}
+
+/** Every owner with an armed card is run against its own vault and Charter. */
+async function runTick(deps: AgentDeps): Promise<TickSummary> {
   const { db } = deps;
   const now = new Date();
 

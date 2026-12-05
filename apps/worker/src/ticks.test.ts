@@ -61,6 +61,11 @@ describe("recordTick", () => {
     expect(await rows()).toEqual([expect.objectContaining({ vaultsRead: 2, error: "card failed" })]);
   });
 
+  it("writes no row for a tick skipped because another worker held the lock", async () => {
+    await recordTick(t.db, async () => ({ vaultsRead: 0, skipped: true }));
+    expect(await rows()).toEqual([]);
+  });
+
   it("prunes rows older than 7 days", async () => {
     const now = new Date("2026-12-05T10:00:00Z");
     await t.db.insert(schema.workerTicks).values([
