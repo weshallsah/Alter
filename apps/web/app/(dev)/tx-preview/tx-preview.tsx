@@ -53,7 +53,7 @@ export function TxPreview() {
     success: {
       key: "success",
       title: "Deposited",
-      content: <TxSuccess title="Deposited" text="The HBAR is in your vault." hbar={2} txIds={[TX]} confetti={confetti} />,
+      content: <TxSuccess text="The HBAR is in your vault." hbar={2} txIds={[TX]} confetti={confetti} />,
       primary: { label: "Done", onClick: tray.close },
     },
     error: {

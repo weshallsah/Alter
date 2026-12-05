@@ -280,7 +280,7 @@ export function SignTray({ tray, form, reviewTitle, reviewNote, emptyNote, plan,
   steps.push({
     key: "done",
     title: done.title,
-    content: <TxSuccess title={done.title} text={done.text} hbar={amount} txIds={txIds} confetti={celebrate} />,
+    content: <TxSuccess text={done.text} hbar={amount} txIds={txIds} confetti={celebrate} />,
     primary: { label: "Done", onClick: tray.close },
   });
 

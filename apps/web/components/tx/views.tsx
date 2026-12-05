@@ -211,7 +211,8 @@ function Badge({ ok }: { ok: boolean }) {
   );
 }
 
-/** 4. Success: a lime check, the amount in serif, the HashScan link. Confetti only for first-time moments. */
+/** 4. Success: a lime check, the amount in serif, the HashScan link. Confetti only for first-time moments.
+ *  Leave `title` out inside a tray whose header already says it, so it is said once. */
 export function TxSuccess({
   title,
   text,
@@ -220,7 +221,7 @@ export function TxSuccess({
   confetti,
   children,
 }: {
-  title: string;
+  title?: string;
   text?: ReactNode;
   /** The amount that moved; left out for changes that move none. */
   hbar?: number | null;
@@ -246,7 +247,7 @@ export function TxSuccess({
           {rate === null ? null : <p className="tx-figure__hbar">{hbarText(hbar)} HBAR</p>}
         </>
       ) : null}
-      <p className="tx-state__title">{title}</p>
+      {title ? <p className="tx-state__title">{title}</p> : null}
       {text ? <p className="tx-state__text">{text}</p> : null}
       {txIds.length ? (
         <div className="mt-4 flex flex-col items-center gap-2">
