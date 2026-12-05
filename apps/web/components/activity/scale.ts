@@ -15,9 +15,11 @@ export function niceTicks(max: number, count = 3, integer = false): number[] {
 
 /** Ticks spanning [min, max] for a line that does not start at zero (prices). */
 export function spanTicks(min: number, max: number, count = 3): number[] {
-  if (!(max > min)) {
-    const pad = Math.abs(min) * 0.01 || 1e-6;
-    return spanTicks(min - pad, max + pad, count);
+  // A line flatter than 0.1% gets a 0.1% band around its middle, so tick labels stay distinct.
+  const band = Math.abs(max) * 1e-3 || 1e-6;
+  if (!(max - min >= band * 0.999)) {
+    const mid = (min + max) / 2;
+    return spanTicks(mid - band / 2, mid + band / 2, count);
   }
   const raw = (max - min) / count;
   const pow = 10 ** Math.floor(Math.log10(raw));
