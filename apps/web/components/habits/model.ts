@@ -235,3 +235,16 @@ export function clockTime(iso: string): string {
 export function shortDate(iso: string): string {
   return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 }
+
+export type Confidence = "High" | "Medium" | "Low";
+
+/** How sure the habit is: share of your buys the replay matched, else how much evidence there is. Never money. */
+export function habitConfidence(found: Pick<FoundHabit, "replay" | "evidence">): Confidence {
+  const r = found.replay;
+  if (r && r.realTrades > 0) {
+    const share = r.coincided / r.realTrades;
+    return share >= 0.7 ? "High" : share >= 0.4 ? "Medium" : "Low";
+  }
+  const n = found.evidence.length;
+  return n >= 10 ? "High" : n >= 5 ? "Medium" : "Low";
+}

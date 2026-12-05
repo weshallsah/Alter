@@ -9,10 +9,10 @@ export function ReadingStages({ stages }: { stages: Stage[] }) {
   return (
     <ol role="status" aria-live="polite" aria-label="Reading history" className="flex flex-col">
       {stages.map((s) => (
-        <li key={s.key} className="flex min-h-[64px] items-start gap-4 border-b border-hair py-3 last:border-b-0">
+        <li key={s.key} className="flex min-h-[56px] items-start gap-4 py-2">
           <StageMark state={s.state} />
           <div className="min-w-0 flex-1">
-            <p className={cx("text-[16px] leading-[1.4] tracking-[-0.01em] transition-colors duration-200", s.state === "waiting" ? "text-grey" : "text-ink")}>
+            <p className={cx("text-[16px] leading-[1.4] tracking-[-0.01em] transition-colors duration-200", s.state === "waiting" ? "text-sub" : "text-ink")}>
               {s.label}
             </p>
             <p className="min-h-[18px] text-[13px] leading-[18px] text-sub">
@@ -36,7 +36,7 @@ function StageMark({ state }: { state: Stage["state"] }) {
     <span aria-label={state} className="relative mt-[3px] flex size-[18px] flex-none items-center justify-center">
       <AnimatePresence initial={false} mode="popLayout">
         {state === "active" ? (
-          <motion.span key="spin" className="absolute inset-[1px] animate-spin rounded-full border-2 border-hair border-t-ink motion-reduce:animate-none" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} />
+          <motion.span key="spin" className="absolute inset-[1px] animate-spin rounded-full border-2 border-line border-t-ink motion-reduce:animate-none" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} />
         ) : state === "done" ? (
           <motion.svg
             key="done"
@@ -57,7 +57,7 @@ function StageMark({ state }: { state: Stage["state"] }) {
             <path d="M7 7l10 10M17 7L7 17" />
           </motion.svg>
         ) : (
-          <motion.span key="wait" className="absolute inset-[5px] rounded-full bg-hair" initial={{ opacity: 0 }} animate={{ opacity: state === "skipped" ? 0.5 : 1 }} />
+          <motion.span key="wait" className="absolute inset-[5px] rounded-full bg-line" initial={{ opacity: 0 }} animate={{ opacity: state === "skipped" ? 0.5 : 1 }} />
         )}
       </AnimatePresence>
     </span>

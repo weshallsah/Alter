@@ -1,11 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { AnimatePresence, LayoutGroup, motion, useReducedMotion, type Variants } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion, type Variants } from "motion/react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArmTray, type PendingArm } from "@/components/arm/arm-tray";
 import { armRequest } from "@/components/arm/model";
+import { TokenMark } from "@/components/dashboard/rows";
+import { Tile, TileHead } from "@/components/dashboard/tile";
+import { CardsTile } from "@/components/dashboard/your-cards";
 import { PlaceState } from "@/components/place";
 import { useToast } from "@/components/toast";
 import { api } from "@/lib/client";
@@ -14,7 +17,7 @@ import { habitsHeading, isAccountId, SAMPLE_ACCOUNT } from "@/lib/habits";
 import type { CardRow, FoundHabit, Network } from "@/lib/types";
 import { useWallet } from "@/lib/wallet";
 import { AccountBar } from "./account-bar";
-import { Disclosure, TokenLogo } from "./bits";
+import { Disclosure } from "./bits";
 import { EditTray } from "./edit-tray";
 import { HabitCard, type CardState } from "./habit-card";
 import { HabitDetail } from "./habit-detail";
@@ -23,13 +26,12 @@ import { ReadingStages } from "./reading";
 import { CardMetricsSlot, TeachCardSlot } from "./slots";
 import { useHabitReading, type Target } from "./use-habits";
 import { useLocal } from "./use-local";
-import { YourCards } from "./your-cards";
 
 type ByTarget = Record<string, string[]>;
 
 const deal: Variants = {
-  hidden: { opacity: 0, y: 18, scale: 0.96 },
-  shown: { opacity: 1, y: 0, scale: 1, transition: spring },
+  hidden: { opacity: 0, y: 8 },
+  shown: { opacity: 1, y: 0, transition: spring },
 };
 
 function statusOf(status: string | undefined): CardState {
@@ -49,9 +51,7 @@ export function HabitsPlace() {
   const { reading, read } = useHabitReading();
 
   const urlAccount = params.get("account") ?? "";
-  const urlTarget: Target | null = isAccountId(urlAccount)
-    ? { account: urlAccount.trim(), network: params.get("network") === "mainnet" ? "mainnet" : "testnet" }
-    : null;
+  const urlTarget: Target | null = isAccountId(urlAccount) ? { account: urlAccount.trim(), network: params.get("network") === "mainnet" ? "mainnet" : "testnet" } : null;
   const defaultTarget: Target | null = urlTarget ?? (wallet.me ? { account: wallet.me.accountId, network: "testnet" } : null);
 
   // With an account set (the URL's, else the signed-in one, even one signed in just now), Learn starts on its own once.
@@ -85,11 +85,11 @@ export function HabitsPlace() {
   const [dealing, setDealing] = useState(true);
 
   // Statuses of the signed-in account's cards, for patterns armed through POST /cards.
-  const [cards, setCards] = useState<CardRow[]>([]);
+  const [cards, setCards] = useState<CardRow[] | null>(null);
   const [statuses, setStatuses] = useState<Record<string, string>>({});
   const loadCards = useCallback(() => {
     if (!wallet.me) {
-      setCards([]);
+      setCards(null);
       return setStatuses({});
     }
     api<{ cards: CardRow[] }>("/cards").then(
@@ -109,8 +109,7 @@ export function HabitsPlace() {
   const armKey = (f: FoundHabit) => `${mine}|${keyOf(f)}`;
 
   const isRejected = (f: FoundHabit) =>
-    (rejected[prefix] ?? []).includes(f.evidenceHash) ||
-    (own && f.card?.status === "rejected" && !(restored[prefix] ?? []).includes(f.evidenceHash));
+    (rejected[prefix] ?? []).includes(f.evidenceHash) || (own && f.card?.status === "rejected" && !(restored[prefix] ?? []).includes(f.evidenceHash));
 
   const stateOf = (f: FoundHabit): CardState => {
     const id = own ? f.card?.id : cardIds[armKey(f)];
@@ -118,7 +117,7 @@ export function HabitsPlace() {
     if (own) return statusOf(f.card?.status);
     // Armed from another browser: a card of yours with exactly these numbers.
     const d = editedDraft(f.draft, edits[keyOf(f)] ?? null);
-    const same = cards.find((c) => c.action.tokenOut === d.action.tokenOut && c.action.sizeAmount === d.action.sizeAmount && sameConditions(c.conditions, d.conditions));
+    const same = (cards ?? []).find((c) => c.action.tokenOut === d.action.tokenOut && c.action.sizeAmount === d.action.sizeAmount && sameConditions(c.conditions, d.conditions));
     return same ? statusOf(same.status) : null;
   };
 
@@ -153,63 +152,83 @@ export function HabitsPlace() {
 
   const network: Network = target?.network ?? "testnet";
 
+  const summary =
+    data && target && habits.length > 0 ? (
+      <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-1 text-[14px] leading-[1.4] text-sub" data-testid="read-summary">
+        <span>
+          <span className="text-ink tabular-nums">{data.account}</span> on {networkName(data.network)}: {data.tradeCount} swap{data.tradeCount === 1 ? "" : "s"}
+          {data.seededTradeCount > 0 ? `, ${data.seededTradeCount === data.tradeCount ? "all" : data.seededTradeCount} made by Alter's seed script` : ""}.
+        </span>
+        <button type="button" className="more rounded" onClick={() => onRead(target, true)}>
+          Read again <span aria-hidden="true">›</span>
+        </button>
+      </p>
+    ) : null;
+
   return (
-    <LayoutGroup>
-      {wallet.me ? <YourCards cards={cards} onChanged={loadCards} /> : null}
-      <AccountBar key={defaultTarget ? `${defaultTarget.network}:${defaultTarget.account}` : "none"} initial={defaultTarget} busy={reading.phase === "reading"} onRead={onRead} />
+    <div data-wide className="flex flex-col gap-4">
+      {opened ? null : (
+        <div className="flex flex-col gap-4 lg:grid lg:grid-cols-3 lg:items-start">
+          <AccountBar
+            key={defaultTarget ? `${defaultTarget.network}:${defaultTarget.account}` : "none"}
+            initial={defaultTarget}
+            busy={reading.phase === "reading"}
+            onRead={onRead}
+            className="lg:col-span-2"
+          >
+            {summary}
+          </AccountBar>
+          {wallet.me ? (
+            <CardsTile index={1} cards={cards} refresh={loadCards} addHref={null} />
+          ) : (
+            <SampleTile disabled={reading.phase === "reading"} onTry={() => onRead({ account: SAMPLE_ACCOUNT, network: "testnet" })} />
+          )}
+        </div>
+      )}
       <TeachCardSlot />
 
       <AnimatePresence mode="popLayout" initial={false}>
         {reading.phase === "idle" ? (
-          <motion.div key="idle" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: exitFast }} className="pt-10">
-            {wallet.checked ? <PlaceState art="book" artWidth={220} title="Type any Hedera account to read its trading habits." /> : null}
+          <motion.div key="idle" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: exitFast }}>
+            {wallet.checked ? <PlaceState title="Type any Hedera account to read its trading habits." hint="Found habits show up here as tiles, each with its replay." /> : null}
           </motion.div>
         ) : null}
 
         {reading.phase === "reading" || reading.phase === "error" ? (
-          <motion.div key="reading" initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, transition: exitFast }} className="pt-4">
-            <ReadingStages stages={reading.stages} />
-            {reading.phase === "error" ? (
-              <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
-                <p role="alert" className="text-[15px] leading-[1.4] text-refuse">
-                  {reading.error}
-                </p>
-                <button type="button" className="more rounded text-[15px]" onClick={() => onRead(reading.target, true)}>
-                  Try again <span aria-hidden="true">›</span>
-                </button>
+          <motion.div key="reading" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: exitFast }}>
+            <Tile label="Reading history" className="lg:w-2/3">
+              <TileHead title="Reading history" />
+              <div className="mt-4">
+                <ReadingStages stages={reading.stages} />
               </div>
-            ) : null}
+              {reading.phase === "error" ? (
+                <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <p role="alert" className="text-[15px] leading-[1.4] text-refuse">
+                    {reading.error}
+                  </p>
+                  <button type="button" className="pill pill-primary h-12" onClick={() => onRead(reading.target, true)}>
+                    Try again
+                  </button>
+                </div>
+              ) : null}
+            </Tile>
           </motion.div>
         ) : null}
 
         {data && target ? (
-          <motion.div key={`done-${prefix}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: exitFast }}>
-            {habits.length > 0 ? (
-              <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 pt-1 pb-6 text-[14px] leading-[1.4] text-sub" data-testid="read-summary">
-                <span>
-                  <span className="font-mono text-[13px] text-ink">{data.account}</span> on {networkName(data.network)}: {data.tradeCount} swap{data.tradeCount === 1 ? "" : "s"}
-                  {data.seededTradeCount > 0 ? `, ${data.seededTradeCount === data.tradeCount ? "all" : data.seededTradeCount} made by Alter's seed script` : ""}.
-                </span>
-                <button type="button" className="more rounded" onClick={() => onRead(target, true)}>
-                  Read again <span aria-hidden="true">›</span>
-                </button>
-              </p>
-            ) : null}
-
+          <motion.div key={`done-${prefix}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: exitFast }} className="flex flex-col gap-4">
             {habits.length === 0 ? (
               <PlaceState
-                art="book"
-                artWidth={220}
                 title={habitsHeading(0, data.tradeCount)}
                 hint={emptyReason(data.tradeCount, data.account, data.network)}
                 action={
                   <div className="flex flex-wrap justify-center gap-2">
                     {data.account !== SAMPLE_ACCOUNT ? (
-                      <button type="button" className="btn btn-sm bg-chip text-ink hover:bg-chip-hi" onClick={() => onRead({ account: SAMPLE_ACCOUNT, network: "testnet" })}>
+                      <button type="button" className="pill pill-primary" onClick={() => onRead({ account: SAMPLE_ACCOUNT, network: "testnet" })}>
                         Try a sample account
                       </button>
                     ) : null}
-                    <Link href="/chat" className="btn btn-sm bg-chip text-ink hover:bg-chip-hi">
+                    <Link href="/chat" className="pill pill-secondary">
                       Teach a card in Chat
                     </Link>
                   </div>
@@ -258,52 +277,49 @@ export function HabitsPlace() {
                         loadCards();
                       }}
                     />
-                    {stateOf(opened) === null ? (
-                      <EditTray
-                        current={editedDraft(opened.draft, edits[keyOf(opened)] ?? null)}
-                        original={opened.draft}
-                        tokenSymbol={opened.tokenSymbol}
-                        windowMin={opened.draft.conditions.windowMin}
-                        onSave={(e) =>
-                          setEdits((all) => {
-                            const next = { ...all };
-                            if (e) next[keyOf(opened)] = e;
-                            else delete next[keyOf(opened)];
-                            return next;
-                          })
-                        }
-                      />
-                    ) : null}
-                    {own || stateOf(opened) === null ? (
-                      <button type="button" className="ml-auto rounded px-1 text-[14px] text-sub hover:text-ink" onClick={() => void reject(opened)}>
-                        Reject
-                      </button>
-                    ) : null}
+                    <div className="flex gap-2">
+                      {stateOf(opened) === null ? (
+                        <EditTray
+                          current={editedDraft(opened.draft, edits[keyOf(opened)] ?? null)}
+                          original={opened.draft}
+                          tokenSymbol={opened.tokenSymbol}
+                          windowMin={opened.draft.conditions.windowMin}
+                          onSave={(e) =>
+                            setEdits((all) => {
+                              const next = { ...all };
+                              if (e) next[keyOf(opened)] = e;
+                              else delete next[keyOf(opened)];
+                              return next;
+                            })
+                          }
+                        />
+                      ) : null}
+                      {own || stateOf(opened) === null ? (
+                        <button type="button" className="pill pill-secondary flex-1" onClick={() => void reject(opened)}>
+                          Reject
+                        </button>
+                      ) : null}
+                    </div>
                   </>
                 }
               />
             ) : (
               <motion.ul
-                className="flex flex-col gap-4"
+                className="flex flex-col gap-4 md:grid md:grid-cols-2 lg:grid-cols-3"
                 initial={dealing && !reduce ? "hidden" : false}
                 animate="shown"
-                variants={{ shown: { transition: { staggerChildren: 0.07, delayChildren: 0.05 } } }}
+                variants={{ shown: { transition: { staggerChildren: 0.04 } } }}
                 onAnimationComplete={() => setDealing(false)}
                 data-testid="habit-list"
               >
                 {visible.length === 0 ? (
-                  <motion.li key="all-rejected" variants={deal} className="pt-6">
-                    <PlaceState art="book" artWidth={180} title={`You rejected ${hidden.length === 1 ? "the habit" : `all ${hidden.length} habits`} found here.`} />
+                  <motion.li key="all-rejected" variants={deal} className="md:col-span-2 lg:col-span-3">
+                    <PlaceState title={`You rejected ${hidden.length === 1 ? "the habit" : `all ${hidden.length} habits`} found here.`} hint="Restore one from the list below." />
                   </motion.li>
                 ) : null}
                 <AnimatePresence initial={dealing && !reduce} mode="popLayout">
                   {visible.map((f) => (
-                    <motion.li
-                      key={f.evidenceHash}
-                      layout
-                      variants={deal}
-                      exit={{ opacity: 0, scale: 0.96, x: -16, transition: { duration: 0.2, ease: [0.19, 1, 0.22, 1] } }}
-                    >
+                    <motion.li key={f.evidenceHash} layout variants={deal} exit={{ opacity: 0, scale: 0.98, transition: exitFast }}>
                       <HabitCard
                         found={f}
                         state={stateOf(f)}
@@ -318,26 +334,41 @@ export function HabitsPlace() {
             )}
 
             {hidden.length > 0 && !opened ? (
-              <motion.div layout className="mt-8">
-                <Disclosure label={`Rejected (${hidden.length})`}>
-                  <ul className="flex flex-col" data-testid="rejected-list">
-                    {hidden.map((f) => (
-                      <li key={f.evidenceHash} className="flex min-h-[56px] items-center gap-3 border-b border-hair py-2 last:border-b-0">
-                        <TokenLogo symbol={f.tokenSymbol} size={24} />
-                        <span className="min-w-0 flex-1 truncate text-[15px] text-ink">{f.sentence}</span>
-                        <button type="button" className="btn btn-sm bg-chip text-ink hover:bg-chip-hi" onClick={() => restore(f)}>
-                          Restore
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </Disclosure>
+              <motion.div layout>
+                <Tile label="Rejected habits">
+                  <Disclosure label={`Rejected (${hidden.length})`}>
+                    <ul className="flex flex-col gap-4 pt-3" data-testid="rejected-list">
+                      {hidden.map((f) => (
+                        <li key={f.evidenceHash} className="flex items-center gap-3">
+                          <TokenMark symbol={f.tokenSymbol} />
+                          <span className="min-w-0 flex-1 truncate text-[15px] text-ink">{f.sentence}</span>
+                          <button type="button" className="pill pill-secondary h-11 px-5 text-[15px]" onClick={() => restore(f)}>
+                            Restore
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </Disclosure>
+                </Tile>
               </motion.div>
             ) : null}
           </motion.div>
         ) : null}
       </AnimatePresence>
-    </LayoutGroup>
+    </div>
+  );
+}
+
+/** Signed out: one tap reads a known account, so the place never starts empty-handed. */
+function SampleTile({ onTry, disabled }: { onTry: () => void; disabled: boolean }) {
+  return (
+    <Tile index={1} label="Try a sample" className="flex flex-col">
+      <TileHead title="No account handy?" />
+      <p className="mt-2 text-[15px] leading-[1.4] text-sub">Read a testnet account that buys SAUCE on small dips, and see the habit Alter finds.</p>
+      <button type="button" className="pill pill-secondary mt-6 w-full" disabled={disabled} onClick={onTry}>
+        Try a sample account
+      </button>
+    </Tile>
   );
 }
 
@@ -347,12 +378,7 @@ function detailReplay(found: FoundHabit, edit: HabitEditValues | null, points: P
 }
 
 function sameConditions(a: CardRow["conditions"], b: CardRow["conditions"]): boolean {
-  return (
-    a.priceChangePct === b.priceChangePct &&
-    a.windowMin === b.windowMin &&
-    a.minMinutesSinceLastTrade === b.minMinutesSinceLastTrade &&
-    a.maxExposurePct === b.maxExposurePct
-  );
+  return a.priceChangePct === b.priceChangePct && a.windowMin === b.windowMin && a.minMinutesSinceLastTrade === b.minMinutesSinceLastTrade && a.maxExposurePct === b.maxExposurePct;
 }
 
 const networkName = (n: Network) => (n === "mainnet" ? "Mainnet" : "Testnet");

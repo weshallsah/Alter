@@ -386,10 +386,9 @@ export function ArmTray({
     },
     armed: {
       key: "armed",
-      title: "Armed",
+      title: `${tokenSymbol} card armed`,
       content: (
         <TxSuccess
-          title={`${tokenSymbol} card armed`}
           text={copy.sentence}
           hbar={fundTx ? Number(parseAmount(fund).ok ? fund : 0) || null : null}
           txIds={[...allowTxs, ...(fundTx ? [fundTx] : [])]}
@@ -413,21 +412,21 @@ export function ArmTray({
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+    <div className="flex flex-col gap-2">
       <TrayTrigger
         tray={tray}
         disabled={armed || disabledReason !== null}
-        radius={20}
-        surfaceClassName={armed || disabledReason ? "bg-chip" : "bg-accent group-hover:bg-accent-hi"}
-        className={cx("btn", armed || disabledReason ? "text-ink" : "text-on-accent", disabledReason && "opacity-60")}
+        radius={28}
+        surfaceClassName={armed || disabledReason ? "bg-tile-hi" : "bg-primary group-hover:bg-primary-hi"}
+        className={cx("pill w-full", armed || disabledReason ? "text-ink" : "text-on-primary", disabledReason && "opacity-60")}
         data-testid="arm-trigger"
       >
         <TextMorph>{armed ? "Armed" : "Arm card"}</TextMorph>
       </TrayTrigger>
-      {disabledReason ? <span className="text-[13px] text-sub">{disabledReason}</span> : null}
+      {disabledReason ? <span className="text-center text-[13px] text-sub">{disabledReason}</span> : null}
       {armed && me?.vault ? (
-        <a href={me.vault.url} target="_blank" rel="noreferrer" className="more rounded text-[14px]">
-          <span className="font-mono text-[13px]">{me.vault.contractId}</span> <span aria-hidden="true">›</span>
+        <a href={me.vault.url} target="_blank" rel="noreferrer" className="more justify-center rounded text-[14px]">
+          Trades from vault <span className="tabular-nums">{me.vault.contractId}</span> <span aria-hidden="true">›</span>
         </a>
       ) : null}
       <Tray

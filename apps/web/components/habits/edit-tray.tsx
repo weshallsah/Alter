@@ -83,7 +83,7 @@ export function EditTray({
 
   return (
     <>
-      <TrayTrigger tray={tray} surfaceClassName="bg-chip group-hover:bg-chip-hi" className="btn text-ink" radius={20}>
+      <TrayTrigger tray={tray} surfaceClassName="bg-tile-hi group-hover:bg-line" className="pill flex-1 text-ink" radius={28}>
         Edit
       </TrayTrigger>
       <Tray tray={tray} steps={steps} step={0} error={touched && !parsed.ok ? parsed.error : null} />

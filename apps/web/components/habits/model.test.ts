@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { FoundHabit } from "../../lib/types";
 import recorded from "./fixtures/sauce-0.0.11722872.json";
-import { buildChart, countsAt, editedDraft, formOf, isEdited, parseHabitForm, priceAt, replayPeriod, runReplay, sameReplay, type PricePoint } from "./model";
+import { buildChart, countsAt, editedDraft, formOf, habitConfidence, isEdited, parseHabitForm, priceAt, replayPeriod, runReplay, sameReplay, type PricePoint } from "./model";
 
 const found = recorded.habit as unknown as FoundHabit;
 const prices = recorded.prices as PricePoint[];
@@ -81,5 +81,20 @@ describe("edit form", () => {
     const d = editedDraft(found.draft, parsed.edit);
     expect(d.conditions).toEqual({ ...found.draft.conditions, priceChangePct: -0.8, minMinutesSinceLastTrade: 3 });
     expect(d.action).toEqual({ ...found.draft.action, sizeAmount: 2 });
+  });
+});
+
+describe("habit confidence", () => {
+  const base = { evidence: [] as FoundHabit["evidence"] };
+  it("reads the replay's match share first", () => {
+    expect(habitConfidence(found)).toBe("High");
+    expect(habitConfidence({ ...base, replay: { ...found.replay!, realTrades: 10, coincided: 5 } })).toBe("Medium");
+    expect(habitConfidence({ ...base, replay: { ...found.replay!, realTrades: 10, coincided: 2 } })).toBe("Low");
+  });
+  it("falls back to the evidence count without a replay", () => {
+    const ev = (n: number) => Array.from({ length: n }, () => found.evidence[0]!);
+    expect(habitConfidence({ replay: null, evidence: ev(12) })).toBe("High");
+    expect(habitConfidence({ replay: null, evidence: ev(6) })).toBe("Medium");
+    expect(habitConfidence({ replay: null, evidence: ev(2) })).toBe("Low");
   });
 });

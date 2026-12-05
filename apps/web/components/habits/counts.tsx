@@ -1,67 +1,46 @@
 "use client";
 
-import { AnimatePresence, motion } from "motion/react";
-import { useState } from "react";
+import { Tile } from "@/components/dashboard/tile";
+import { RollingNumber } from "@/components/rolling-number";
+import { cx } from "@/lib/cx";
 
-/** A number whose digits roll to the new value: up when it grows, down when it shrinks. */
-export function RollingNumber({ value, className }: { value: number; className?: string }) {
-  const [prev, setPrev] = useState(value);
-  const [dir, setDir] = useState(0);
-  if (value !== prev) {
-    setPrev(value);
-    setDir(value > prev ? 1 : -1);
-  }
-  const digits = String(value).split("");
-
-  return (
-    <span className={className} style={{ display: "inline-flex", position: "relative" }}>
-      <span className="sr-only">{value}</span>
-      {digits.map((d, i) => {
-        const place = digits.length - i;
-        return (
-          <span key={place} aria-hidden="true" style={{ position: "relative", display: "inline-block", overflow: "hidden" }}>
-            <AnimatePresence initial={false} mode="popLayout" custom={dir}>
-              <motion.span
-                key={d}
-                custom={dir}
-                style={{ display: "inline-block" }}
-                variants={{
-                  enter: (k: number) => ({ y: k * 18, opacity: 0, filter: "blur(2px)" }),
-                  center: { y: 0, opacity: 1, filter: "blur(0px)" },
-                  exit: (k: number) => ({ y: k * -18, opacity: 0, filter: "blur(2px)", transition: { duration: 0.14 } }),
-                }}
-                initial="enter"
-                animate="center"
-                exit="exit"
-              >
-                {d}
-              </motion.span>
-            </AnimatePresence>
-          </span>
-        );
-      })}
-    </span>
-  );
-}
-
-/** Matched, extra, missed: the replay's three counts, large. */
-export function ReplayCounts({ matched, extra, missed, realTrades }: { matched: number; extra: number; missed: number; realTrades: number }) {
+/** Matched, extra, missed: the replay's three counts, each a tile with its figure in serif. */
+export function ReplayCounts({
+  matched,
+  extra,
+  missed,
+  realTrades,
+  index = 0,
+  className,
+}: {
+  matched: number;
+  extra: number;
+  missed: number;
+  realTrades: number;
+  index?: number;
+  className?: string;
+}) {
   const items = [
-    { key: "matched", label: "Matched", value: matched, hint: "You bought then too" },
-    { key: "extra", label: "Extra", value: extra, hint: "Only Alter would have bought" },
-    { key: "missed", label: "Missed", value: missed, hint: `Of your ${realTrades} buys` },
+    { key: "matched", label: "Matched", value: matched, hint: "You bought then too", dot: "bg-purple" },
+    { key: "extra", label: "Extra", value: extra, hint: "Only Alter would have bought", dot: "bg-pink" },
+    { key: "missed", label: "Missed", value: missed, hint: `Of your ${realTrades} buys`, dot: "border-[1.5px] border-ink" },
   ];
   return (
-    <dl className="grid grid-cols-3 gap-4" data-testid="replay-counts">
-      {items.map((it) => (
-        <div key={it.key} className="flex flex-col" data-count={it.key} data-value={it.value}>
-          <dt className="order-2 text-[13px] leading-[18px] text-sub">{it.label}</dt>
-          <dd className="order-1 text-[44px] leading-[1.05] font-medium tracking-[-0.03em] text-ink tabular-nums md:text-[56px]">
-            <RollingNumber value={it.value} />
-          </dd>
-          <dd className="order-3 text-[12px] leading-[16px] text-grey">{it.hint}</dd>
-        </div>
+    <div className={cx("grid grid-cols-3 gap-2 md:gap-4", className)} data-testid="replay-counts">
+      {items.map((it, i) => (
+        <Tile key={it.key} index={index + i} label={it.label} className="flex flex-col !px-5 md:!px-7">
+          <dl className="flex flex-col" data-count={it.key} data-value={it.value}>
+            <dt className="order-1 flex items-center gap-2 text-[15px] leading-5 font-medium text-ink md:text-[17px]">
+              <span aria-hidden="true" className={cx("size-2.5 flex-none rounded-full", it.dot)} />
+              {it.label}
+            </dt>
+            <dd className="money order-2 mt-4 text-[40px] leading-[44px] text-ink md:text-[56px] md:leading-[62px]">
+              <RollingNumber value={it.value} />
+            </dd>
+            <dd className="order-3 mt-1 text-[13px] leading-[18px] text-sub">{it.hint}</dd>
+          </dl>
+        </Tile>
       ))}
-    </dl>
+    </div>
   );
 }
