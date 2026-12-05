@@ -1,0 +1,375 @@
+"use client";
+
+import { AnimatePresence, motion } from "motion/react";
+import Link from "next/link";
+import { useRef, useState, type ReactNode } from "react";
+import { NumberField } from "@/components/number-field";
+import { SignTray } from "@/components/sign-tray";
+import { Skeleton, SkeletonRow, SkeletonText } from "@/components/skeleton";
+import { TrayTrigger, useTray } from "@/components/tray";
+import { VaultGate } from "@/components/vault-gate";
+import { api } from "@/lib/client";
+import { cx } from "@/lib/cx";
+import { exitFast, spring } from "@/lib/motion";
+import type { AgentPlan, Call, Status, VaultView } from "@/lib/types";
+import { depositCall, hbarBig, hbarText, parseHbar, withdrawCall, ZERO_ADDRESS } from "@/lib/vault-calls";
+import { useVaultState } from "@/lib/vault-state";
+
+export function WalletPlace() {
+  return (
+    <VaultGate
+      art="pouch"
+      artWidth={170}
+      noVault={{ title: "Your vault appears when you arm your first habit.", hint: "It is yours: Alter holds a key you can revoke at any time." }}
+      skeleton={<WalletSkeleton />}
+    >
+      {(view) => <WalletBody view={view} />}
+    </VaultGate>
+  );
+}
+
+function WalletBody({ view }: { view: VaultView }) {
+  const used = Math.min(1, view.dailyCap > 0 ? view.spentToday / view.dailyCap : 0);
+  return (
+    <div>
+      <section aria-label="Balance">
+        <BigHbar value={view.balanceHbar} />
+        <p className="mt-3 text-[13px] leading-4 text-sub">
+          In your vault{" "}
+          <a href={view.url} target="_blank" rel="noreferrer" className="font-mono text-ink underline-offset-2 hover:underline">
+            {view.vaultId}
+          </a>
+        </p>
+        <div className="mt-8 flex flex-wrap items-center gap-3">
+          <DepositTray view={view} />
+          <WithdrawTray view={view} />
+        </div>
+      </section>
+
+      <Group label="Today">
+        <p className="text-[17px] leading-[1.35] tracking-[-0.01em] text-ink tabular-nums">
+          {hbarText(view.spentToday)} of {hbarText(view.dailyCap)} HBAR used
+        </p>
+        <div
+          className="mt-3 h-1.5 overflow-hidden rounded-full bg-chip"
+          role="meter"
+          aria-label="Spent today against the daily cap"
+          aria-valuemin={0}
+          aria-valuemax={view.dailyCap}
+          aria-valuenow={view.spentToday}
+        >
+          <motion.div
+            className="h-full origin-left rounded-full bg-accent"
+            initial={false}
+            animate={{ scaleX: used }}
+            transition={spring}
+          />
+        </div>
+        <p className="mt-2 text-[13px] leading-[1.4] text-sub">
+          {hbarText(view.remainingToday)} HBAR left · resets at midnight UTC
+        </p>
+      </Group>
+
+      {view.tokens.length > 0 ? (
+        <Group label="Tokens">
+          <ul>
+            {view.tokens.map((t) => (
+              <Row key={t.tokenId} label={t.symbol} sub={<span className="font-mono">{t.tokenId}</span>}>
+                <span className="text-[15px] text-ink tabular-nums">{hbarBig(t.amount)}</span>
+              </Row>
+            ))}
+          </ul>
+        </Group>
+      ) : null}
+
+      <Group label="Keys">
+        <ul>
+          <Row label="Owner" sub="You">
+            <IdLink id={view.owner.accountId ?? view.owner.address} href={view.owner.url} />
+          </Row>
+          <Row
+            label="Agent"
+            sub={view.agent ? (view.agent.isWorkerAgent ? "Alter" : "Not Alter's agent") : "Revoked"}
+          >
+            {view.agent ? <IdLink id={view.agent.accountId ?? view.agent.address} href={view.agent.url} /> : <span className="text-[15px] text-sub">None</span>}
+          </Row>
+          <Row label="Allowed tokens">
+            <span className="text-[15px] text-ink">{view.allowlist.length ? view.allowlist.map((t) => t.symbol).join(", ") : "None yet"}</span>
+          </Row>
+        </ul>
+        <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2">
+          {view.agent ? <RevokeTray /> : <RestoreAgentTray />}
+          <Link href="/charter" className="more rounded text-[15px]">
+            Limits and tokens <span aria-hidden="true">›</span>
+          </Link>
+        </div>
+      </Group>
+    </div>
+  );
+}
+
+/** The balance, large; a new value crossfades in with a small lift. */
+function BigHbar({ value }: { value: number }) {
+  const text = hbarBig(value);
+  return (
+    <p className="flex items-baseline gap-2.5 text-ink" aria-label={`${text} HBAR`}>
+      <span className="relative inline-flex overflow-hidden text-[64px] leading-[72px] font-medium tracking-[-0.045em] tabular-nums md:text-[76px] md:leading-[84px]">
+        <AnimatePresence mode="popLayout" initial={false}>
+          <motion.span
+            key={text}
+            aria-hidden="true"
+            initial={{ opacity: 0, y: 14, filter: "blur(3px)" }}
+            animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+            exit={{ opacity: 0, y: -14, filter: "blur(3px)", transition: exitFast }}
+          >
+            {text}
+          </motion.span>
+        </AnimatePresence>
+      </span>
+      <span aria-hidden="true" className="text-[22px] tracking-[-0.01em] text-sub">
+        HBAR
+      </span>
+    </p>
+  );
+}
+
+function Group({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <section className="mt-14" aria-label={label}>
+      <h2 className="mb-3 text-[13px] leading-4 text-sub">{label}</h2>
+      {children}
+    </section>
+  );
+}
+
+function Row({ label, sub, children }: { label: string; sub?: ReactNode; children: ReactNode }) {
+  return (
+    <li className="flex min-h-[60px] items-center justify-between gap-6 border-b border-hair py-2.5 last:border-b-0">
+      <div className="min-w-0">
+        <p className="text-[15px] leading-5 tracking-[-0.01em] text-ink">{label}</p>
+        {sub ? <p className="text-[13px] leading-[18px] text-sub">{sub}</p> : null}
+      </div>
+      <div className="min-w-0 flex-none text-right">{children}</div>
+    </li>
+  );
+}
+
+function IdLink({ id, href }: { id: string; href: string | null }) {
+  const cls = "font-mono text-[13.5px] text-ink";
+  return href ? (
+    <a href={href} target="_blank" rel="noreferrer" className={cx(cls, "underline-offset-2 hover:underline")}>
+      {id}
+    </a>
+  ) : (
+    <span className={cls}>{id}</span>
+  );
+}
+
+async function afterSign() {
+  await api("/wallet/refresh", "POST");
+}
+
+function DepositTray({ view }: { view: VaultView }) {
+  const tray = useTray();
+  const vault = useVaultState();
+  const [text, setText] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const amount = useRef("");
+
+  return (
+    <>
+      <TrayTrigger tray={tray} className="btn text-on-accent" radius={20}>
+        Deposit
+      </TrayTrigger>
+      <SignTray
+        tray={tray}
+        form={{
+          title: "Deposit",
+          content: (
+            <NumberField
+              label="Amount to deposit"
+              unit="HBAR"
+              value={text}
+              invalid={Boolean(error)}
+              onChange={(v) => {
+                setText(v);
+                setError(null);
+              }}
+            />
+          ),
+          next: () => {
+            const p = parseHbar(text);
+            if ("error" in p) return setError(p.error), p.error;
+            amount.current = p.hbar;
+            return null;
+          },
+        }}
+        formError={error}
+        reviewTitle="Review deposit"
+        plan={async () => [depositCall(view.vaultId, amount.current)]}
+        commit={async () => {
+          await afterSign();
+          await vault.refresh();
+          setText("");
+        }}
+        done={{ title: "Deposited", text: `${amount.current} HBAR is in your vault.`, toast: `Deposited ${amount.current} HBAR into your vault.` }}
+      />
+    </>
+  );
+}
+
+function WithdrawTray({ view }: { view: VaultView }) {
+  const tray = useTray();
+  const vault = useVaultState();
+  const [text, setText] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const amount = useRef("");
+  const empty = view.balanceHbar <= 0;
+
+  return (
+    <>
+      <TrayTrigger
+        tray={tray}
+        className={cx("btn text-ink", empty && "opacity-50")}
+        surfaceClassName="bg-chip group-hover:bg-chip-hi"
+        radius={20}
+        disabled={empty}
+        title={empty ? "The vault is empty" : undefined}
+      >
+        Withdraw
+      </TrayTrigger>
+      <SignTray
+        tray={tray}
+        form={{
+          title: "Withdraw",
+          content: (
+            <div>
+              <NumberField
+                label="Amount to withdraw"
+                unit="HBAR"
+                value={text}
+                invalid={Boolean(error)}
+                onChange={(v) => {
+                  setText(v);
+                  setError(null);
+                }}
+                hint={`The vault holds ${hbarText(view.balanceHbar)} HBAR.`}
+              />
+              <button
+                type="button"
+                className="more mt-2 rounded px-1 text-[15px]"
+                onClick={() => {
+                  setText(hbarText(view.balanceHbar));
+                  setError(null);
+                }}
+              >
+                Withdraw all <span aria-hidden="true">›</span>
+              </button>
+            </div>
+          ),
+          next: () => {
+            const p = parseHbar(text);
+            if ("error" in p) return setError(p.error), p.error;
+            if (p.value > view.balanceHbar) {
+              const words = `The vault holds ${hbarText(view.balanceHbar)} HBAR.`;
+              return setError(words), words;
+            }
+            amount.current = p.hbar;
+            return null;
+          },
+        }}
+        formError={error}
+        reviewTitle="Review withdrawal"
+        reviewNote="The amount is in tinybar: 1 HBAR is 100,000,000."
+        plan={async () => [withdrawCall(view.vaultId, amount.current)]}
+        commit={async () => {
+          await afterSign();
+          await vault.refresh();
+          setText("");
+        }}
+        done={{ title: "Withdrawn", text: `${amount.current} HBAR is back in your account.`, toast: `Withdrew ${amount.current} HBAR to your account.` }}
+      />
+    </>
+  );
+}
+
+function RevokeTray() {
+  const tray = useTray();
+  const vault = useVaultState();
+  return (
+    <>
+      <TrayTrigger tray={tray} className="more rounded text-[15px]" surfaceClassName="bg-transparent" radius={6}>
+        Revoke agent <span aria-hidden="true">›</span>
+      </TrayTrigger>
+      <SignTray
+        tray={tray}
+        reviewTitle="Revoke the agent"
+        reviewNote="The agent can no longer trade from your vault. Funds and limits stay, and you can hand the key back later."
+        plan={async () => (await api<AgentPlan>("/wallet/agent/revoke", "POST", { confirm: "revoke" })).calls}
+        hold={{ label: "Hold to revoke", busyLabel: "Revoking", doneLabel: "Revoked", description: "Press and hold to sign setAgent with the zero address." }}
+        commit={async (txIds) => {
+          await api("/wallet/agent/confirm", "POST", { agent: ZERO_ADDRESS, txIds });
+          await vault.refresh();
+        }}
+        done={{ title: "Agent revoked", text: "Nothing can trade from your vault now.", toast: "Agent revoked. Nothing can trade from your vault." }}
+      />
+    </>
+  );
+}
+
+function RestoreAgentTray() {
+  const tray = useTray();
+  const vault = useVaultState();
+  const target = useRef<string | null>(null);
+  return (
+    <>
+      <TrayTrigger tray={tray} className="more rounded text-[15px]" surfaceClassName="bg-transparent" radius={6}>
+        Hand the key back to Alter <span aria-hidden="true">›</span>
+      </TrayTrigger>
+      <SignTray
+        tray={tray}
+        reviewTitle="Hand the key back"
+        plan={async (): Promise<Call[]> => {
+          const status = await api<Status>("/status");
+          if (!status.agent) throw new Error("This server has no agent account set up.");
+          const plan = await api<AgentPlan>("/wallet/agent", "POST", { agent: status.agent.accountId, confirm: true });
+          target.current = plan.agent?.address ?? null;
+          return plan.calls;
+        }}
+        commit={async (txIds) => {
+          await api("/wallet/agent/confirm", "POST", { agent: target.current, txIds });
+          await vault.refresh();
+        }}
+        done={{ title: "Agent restored", text: "Alter's agent holds the key again.", toast: "Alter's agent can trade from your vault again." }}
+      />
+    </>
+  );
+}
+
+function WalletSkeleton() {
+  return (
+    <div role="status" aria-label="Loading your vault">
+      <span className="flex h-[72px] items-center md:h-[84px]">
+        <Skeleton className="h-[48px] w-[150px] md:h-[56px]" radius={10} />
+      </span>
+      <div className="mt-3">
+        <SkeletonText size={13} lineHeight={16 / 13} width={180} />
+      </div>
+      <div className="mt-8 flex gap-3">
+        <Skeleton className="h-10 w-[104px]" radius={20} />
+        <Skeleton className="h-10 w-[112px]" radius={20} />
+      </div>
+      <div className="mt-14">
+        <SkeletonText size={13} lineHeight={16 / 13} width={44} />
+        <div className="mt-3">
+          <SkeletonText size={17} width="44%" />
+        </div>
+        <Skeleton className="mt-3 h-1.5 w-full" radius={3} />
+      </div>
+      <div className="mt-14">
+        <SkeletonRow />
+        <SkeletonRow />
+      </div>
+    </div>
+  );
+}
