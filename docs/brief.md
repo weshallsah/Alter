@@ -44,7 +44,7 @@ between cards was never built.
 
 ## Constraints
 
-- No profit or loss figures anywhere.
+- No profit claims and no comparison against other strategies. Factual figures such as average buy price and value at current pool price are allowed and labelled as such.
 - Habit extraction and replay are pure code in `packages/core`. The LLM may only word a sentence, from the habit's numbers.
 - Seeded history is real testnet swaps and is labelled as seeded demo data wherever it is shown.
 - The docker stack (api, worker, web) is running now. A live worker with an armed card would react to the seed script's price moves, so cards are paused or the worker is stopped before seeding.

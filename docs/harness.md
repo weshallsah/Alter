@@ -23,7 +23,7 @@ install script or skill pack (this is one run in one repo), no Workflow fan-out 
 ## Rules that hold in every stage
 
 - Signers are testnet only (`assertTestnet()` stays). The history reader takes a `network` argument and never signs.
-- No profit or loss figures. Replay reports counts only.
+- No profit claims and no comparison against other strategies. Factual figures such as average buy price and value at current pool price are allowed and labelled as such. Replay reports counts only.
 - The LLM never decides a trade and never produces a number. The model only picks one of three code-built sentences; if the call fails or its answer is not exactly one of them, the first is used (changed in review round 3: no filter on free text held up).
 - Seeded data is labelled `seeded demo data` in the API response and in the dashboard.
 - State lives in files and the database, so a stage can be re-run.

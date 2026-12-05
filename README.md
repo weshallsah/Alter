@@ -269,7 +269,7 @@ Hardhat runs in a Linux container (`contracts/docker.sh`) because Hardhat's nati
 - **Free text is compiled to a card the owner confirms, and never reaches the executor.** A card comes from trade history or from the owner's own text; text is turned into card fields, shown with its assumptions, and armed only when the owner confirms. The worker executes cards, never text. No social feeds and no token metadata reach a prompt; a token's symbol is shown only if it is a short plain name.
 - **Self-hosted and single-user.** Keys live only in the owner's own environment.
 - **The vault limits loss, not judgment.** It caps what the agent can spend per trade and per day; it does not decide whether a trade is wise.
-- **What "learns" means here.** Alter measures what the owner did (medians over their own trades) and proposes a rule the owner must approve. It is not a trained model, and it makes no claim about profit: there are no profit or loss figures anywhere.
+- **What "learns" means here.** Alter measures what the owner did (medians over their own trades) and proposes a rule the owner must approve. It is not a trained model, and it makes no claim about profit and no comparison against other strategies. The metrics section shows factual figures only (such as average buy price and value at current pool price), each labelled as such.
 - **Approving later can fail.** A scheduled trade fixes its smallest acceptable output at the price the agent saw. If the price has moved back up by the time the owner signs, the swap can revert; nothing is traded in that case.
 - **Unconfirmed:** the hackathon deadline and track rules could not be read by the tooling (see [STEP0_REPORT.md](STEP0_REPORT.md)); check them on the event page.
 
