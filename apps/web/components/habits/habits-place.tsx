@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion, type Variants } from "motion/react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -198,11 +199,16 @@ export function HabitsPlace() {
                 title={habitsHeading(0, data.tradeCount)}
                 hint={emptyReason(data.tradeCount, data.account, data.network)}
                 action={
-                  data.account !== SAMPLE_ACCOUNT ? (
-                    <button type="button" className="btn btn-sm bg-chip text-ink hover:bg-chip-hi" onClick={() => onRead({ account: SAMPLE_ACCOUNT, network: "testnet" })}>
-                      Try a sample account
-                    </button>
-                  ) : null
+                  <div className="flex flex-wrap justify-center gap-2">
+                    {data.account !== SAMPLE_ACCOUNT ? (
+                      <button type="button" className="btn btn-sm bg-chip text-ink hover:bg-chip-hi" onClick={() => onRead({ account: SAMPLE_ACCOUNT, network: "testnet" })}>
+                        Try a sample account
+                      </button>
+                    ) : null}
+                    <Link href="/chat" className="btn btn-sm bg-chip text-ink hover:bg-chip-hi">
+                      Teach a card in Chat
+                    </Link>
+                  </div>
                 }
               />
             ) : opened ? (
