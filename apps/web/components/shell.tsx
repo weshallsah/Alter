@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { ConnectTray } from "@/components/connect-tray";
 import { MapRail } from "@/components/map-rail";
+import { PausedNote } from "@/components/paused-note";
 import { PlaceTransition } from "@/components/place-transition";
 import { ThemeButton } from "@/components/theme-button";
 import { Wordmark } from "@/components/wordmark";
@@ -20,6 +21,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
       <main className="px-5 pt-[104px] pb-[calc(112px+env(safe-area-inset-bottom))] md:pt-[128px] md:pr-10 md:pb-24 md:pl-[256px] xl:px-[256px]">
         <div className="mx-auto w-full max-w-[640px]">
+          <PausedNote />
           <PlaceTransition>{children}</PlaceTransition>
         </div>
       </main>
