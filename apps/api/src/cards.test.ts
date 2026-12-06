@@ -412,3 +412,33 @@ describe("sell cards", () => {
     expect(after.find((h: { habit: { side?: string } }) => h.habit.side === undefined).card.status).toBe("armed");
   });
 });
+
+describe("deleting a card", () => {
+  async function armedCard(account: TestAccount) {
+    const [row] = await h.db.db
+      .insert(schema.cards)
+      .values({ ownerAccountId: account.accountId, ...chatCard, status: "armed" })
+      .returning();
+    return row!;
+  }
+
+  it("takes the card out of the owner's list and stops it, keeping the row", async () => {
+    const card = await armedCard(alice);
+    const res = await post("alice", `/cards/${card.id}/delete`, {});
+    expect(res.statusCode).toBe(200);
+    expect(res.json().card.status).toBe("rejected");
+    expect((await get("alice", "/cards")).json().cards).toEqual([]);
+    const [row] = await h.db.db.select().from(schema.cards).where(eq(schema.cards.id, card.id));
+    expect(row!.status).toBe("rejected");
+    // Deleting twice is fine.
+    expect((await post("alice", `/cards/${card.id}/delete`, {})).statusCode).toBe(200);
+  });
+
+  it("cannot delete someone else's card, or without signing in", async () => {
+    const card = await armedCard(alice);
+    expect((await post("bob", `/cards/${card.id}/delete`, {})).statusCode).toBe(404);
+    expect((await h.app.inject({ method: "POST", url: `/cards/${card.id}/delete`, payload: {} })).statusCode).toBe(401);
+    const [row] = await h.db.db.select().from(schema.cards).where(eq(schema.cards.id, card.id));
+    expect(row!.status).toBe("armed");
+  });
+});

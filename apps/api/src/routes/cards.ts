@@ -268,6 +268,24 @@ export const cardRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     return { card: await present(row) };
   });
 
+  /**
+   * Delete a card. The row stays, as "rejected", because its intents and decisions (and the HCS log)
+   * point at it; every list already leaves rejected cards out and the agent only runs armed ones.
+   * A card learned from a habit then shows under Rejected habits, where it can be armed again.
+   * A pending ask for it stays in Approvals: the owner still answers it there.
+   */
+  app.post("/cards/:id/delete", async (req) => {
+    const accountId = requireAccount(deps, req);
+    const { id } = CardParamsSchema.parse(req.params);
+    const row = await requireDb(deps).transaction(async (tx) => {
+      const current = await ownCard(tx, accountId, id);
+      if (current.status === "rejected") return current;
+      const [updated] = await tx.update(cards).set({ status: "rejected", updatedAt: new Date() }).where(eq(cards.id, id)).returning();
+      return updated!;
+    });
+    return { card: await present(row) };
+  });
+
   /** After the browser signed setTokenAllowed: check the vault allows the token, then arm the card. */
   app.post("/cards/:id/confirm", async (req) => {
     const accountId = requireAccount(deps, req);

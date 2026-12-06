@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus } from "@phosphor-icons/react";
+import { Plus, Trash } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { useState } from "react";
@@ -40,6 +40,32 @@ export function useCardToggle(onChanged: () => void) {
   return { set, isOn, isBusy, error };
 }
 
+/**
+ * Delete a card (POST /cards/:id/delete), after the owner confirms in the row. The card is kept as rejected
+ * on the server, so its trades and log stay; it leaves every list and the agent stops running it.
+ */
+export function useCardDelete(onChanged: () => void) {
+  const [asking, setAsking] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function remove(card: CardRow) {
+    setBusy(card.id);
+    setError(null);
+    try {
+      await api(`/cards/${card.id}/delete`, "POST");
+      setAsking(null);
+      onChanged();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return { asking, ask: setAsking, remove, busy, error };
+}
+
 /** Your armed and paused cards, one row each with its on/off switch; "+" finds a habit to add. */
 export function CardsTile({
   index = 0,
@@ -64,6 +90,7 @@ export function CardsTile({
   className?: string;
 }) {
   const toggle = useCardToggle(refresh);
+  const del = useCardDelete(refresh);
   const shown = cards?.filter((c) => c.status === "armed" || c.status === "paused") ?? null;
   return (
     <Tile index={index} label="Your cards" className={className} data-testid="your-cards">
@@ -116,11 +143,43 @@ export function CardsTile({
                   className="flex items-center gap-3"
                 >
                   <TokenMark symbol={c.tokenSymbol} />
-                  <div className="min-w-0 flex-1">
-                    <p className="line-clamp-2 text-[15px] leading-5 text-ink">{c.sentence}</p>
-                    <p className="text-[13px] leading-[18px] text-sub">{on ? "On" : "Paused"}</p>
-                  </div>
-                  <Switch checked={on} onChange={(next) => void toggle.set(c, next)} disabled={toggle.isBusy(c)} label={`${c.sentence} ${on ? "is on" : "is paused"}`} />
+                  {del.asking === c.id ? (
+                    <>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[15px] leading-5 text-ink">Delete this card?</p>
+                        <p className="text-[13px] leading-[18px] text-sub">It stops trading. Past trades stay in your log.</p>
+                      </div>
+                      <button type="button" className="pill pill-secondary h-10 px-4 text-[14px]" onClick={() => del.ask(null)} disabled={del.busy === c.id}>
+                        Keep
+                      </button>
+                      <button
+                        type="button"
+                        className="pill pill-primary h-10 px-4 text-[14px]"
+                        onClick={() => void del.remove(c)}
+                        disabled={del.busy === c.id}
+                        aria-label={`Delete ${c.sentence}`}
+                      >
+                        {del.busy === c.id ? "Deleting" : "Delete"}
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <div className="min-w-0 flex-1">
+                        <p className="line-clamp-2 text-[15px] leading-5 text-ink">{c.sentence}</p>
+                        <p className="text-[13px] leading-[18px] text-sub">{on ? "On" : "Paused"}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => del.ask(c.id)}
+                        disabled={toggle.isBusy(c)}
+                        aria-label={`Delete card: ${c.sentence}`}
+                        className="flex size-10 flex-none items-center justify-center rounded-full text-sub transition-colors hover:bg-bg hover:text-refuse"
+                      >
+                        <Trash size={18} />
+                      </button>
+                      <Switch checked={on} onChange={(next) => void toggle.set(c, next)} disabled={toggle.isBusy(c)} label={`${c.sentence} ${on ? "is on" : "is paused"}`} />
+                    </>
+                  )}
                 </motion.li>
               );
             })}
@@ -128,7 +187,7 @@ export function CardsTile({
         </ul>
       )}
       <p aria-live="polite" className="min-h-[18px] pt-2 text-[13px] leading-[18px] text-refuse">
-        {toggle.error ?? ""}
+        {toggle.error ?? del.error ?? ""}
       </p>
     </Tile>
   );
