@@ -29,6 +29,7 @@ import {
   HcsMessageSchema,
   intentHashInput,
   matchCard,
+  OWNER_SELL_MAX_GAS,
   SCHEDULE_LIFE_MS,
   SIGNED_NOT_YET_EXECUTED,
   type AgentEventDetail,
@@ -85,7 +86,8 @@ export const hederaOps: ChainOps = {
   quoteHbarToToken,
   quoteTokenToHbar,
   swap: (client, wallet, args, memo) => sendWalletTx(client, wallet, "swap", args, { memo }),
-  sell: (client, wallet, args, memo) => sendWalletTx(client, wallet, "sell", args, { memo }),
+  // A sell goes through HTS several times and needs about 1.7M gas; the 400k default runs out.
+  sell: (client, wallet, args, memo) => sendWalletTx(client, wallet, "sell", args, { memo, gas: OWNER_SELL_MAX_GAS }),
   vaultVersion,
   createOwnerSwapSchedule,
   getScheduleExecution,

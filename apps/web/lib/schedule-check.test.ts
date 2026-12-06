@@ -3,7 +3,7 @@ import { encodeFunctionData, hexToBytes } from "viem";
 import { walletAbi } from "@alter/chain/abi";
 import { describe, expect, it } from "vitest";
 import { encodeScheduled, ownerSwapBody, VAULT } from "@/test/schedule-fixture";
-import { OWNER_SWAP_MAX_GAS, checkSchedule, decodeSchedule, fetchSchedule, longZero, toTinybar, toUnits, unitsText, type ScheduleExpect } from "./schedule-check";
+import { OWNER_SELL_MAX_GAS, OWNER_SWAP_MAX_GAS, checkSchedule, decodeSchedule, fetchSchedule, longZero, toTinybar, toUnits, unitsText, type ScheduleExpect } from "./schedule-check";
 
 const SAUCE_ID = "0.0.1183558";
 const SAUCE = longZero(SAUCE_ID)!;
@@ -103,6 +103,8 @@ describe("schedule check", () => {
     };
     expect(checkSchedule(body(OWNER_SWAP_MAX_GAS), expectDefault, live)).toEqual([]);
     expect(checkSchedule(body(OWNER_SWAP_MAX_GAS + 1), expectDefault, live)).toEqual(["It asks for 500,001 gas, above the 500,000 Alter allows."]);
+    // A sell needs about 1.7M gas, so its cap is higher; a buy may not borrow it.
+    expect(OWNER_SELL_MAX_GAS).toBe(2_000_000);
     expect(body(400_000, 5).maxFeeTinybar).toBe(500_000_000n);
     expect(checkSchedule(body(400_000, 5), expectDefault, live)).toEqual([]);
     expect(checkSchedule(body(400_000, 50), expectDefault, live)).toEqual(["It lets Hedera charge you up to 50 HBAR in fees, above the 5 HBAR Alter allows."]);

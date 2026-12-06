@@ -4,8 +4,10 @@ import { bytesToHex, decodeFunctionData, toFunctionSelector } from "viem";
 import { MIRROR_URL } from "./wallet/config";
 const OWNER_SWAP = toFunctionSelector("ownerSwap(address,uint256,uint256)");
 const OWNER_SELL = toFunctionSelector("ownerSell(address,uint256,uint256)");
-/** Mirrors OWNER_SWAP_MAX_GAS in @alter/core: the most gas a scheduled ownerSwap or ownerSell may ask for. */
+/** Mirrors OWNER_SWAP_MAX_GAS in @alter/core: the most gas a scheduled ownerSwap may ask for. */
 export const OWNER_SWAP_MAX_GAS = 500_000;
+/** Mirrors OWNER_SELL_MAX_GAS in @alter/core: a sell goes through HTS several times and needs about 1.7M gas. */
+export const OWNER_SELL_MAX_GAS = 2_000_000;
 /** The most a scheduled call may let Hedera charge its payer in fees: 5 HBAR. */
 export const SCHEDULE_MAX_FEE_TINYBAR = 500_000_000n;
 
@@ -112,7 +114,8 @@ export function checkSchedule(d: DecodedSchedule, e: ScheduleExpect, s: Omit<Mir
   const want = sell ? "ownerSell" : "ownerSwap";
   if (d.selector !== (sell ? OWNER_SELL : OWNER_SWAP) || d.fn !== want) problems.push(`It is not an ${want} call.`);
   if (d.payableTinybar !== 0n) problems.push("It sends HBAR with the call.");
-  if (d.gas > OWNER_SWAP_MAX_GAS) problems.push(`It asks for ${d.gas.toLocaleString("en-US")} gas, above the ${OWNER_SWAP_MAX_GAS.toLocaleString("en-US")} Alter allows.`);
+  const maxGas = sell ? OWNER_SELL_MAX_GAS : OWNER_SWAP_MAX_GAS;
+  if (d.gas > maxGas) problems.push(`It asks for ${d.gas.toLocaleString("en-US")} gas, above the ${maxGas.toLocaleString("en-US")} Alter allows.`);
   if (d.maxFeeTinybar > SCHEDULE_MAX_FEE_TINYBAR) problems.push(`It lets Hedera charge you up to ${hbarOf(d.maxFeeTinybar)} HBAR in fees, above the ${hbarOf(SCHEDULE_MAX_FEE_TINYBAR)} HBAR Alter allows.`);
   if (d.fn === want) {
     if (d.tokenOut !== asAddress(e.tokenOut)) problems.push(sell ? "It sells a different token." : "It buys a different token.");

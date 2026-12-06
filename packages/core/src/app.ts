@@ -27,6 +27,15 @@ export type Vault = z.infer<typeof VaultSchema>;
 export const CallFnSchema = z.enum(["setLimits", "setTokenAllowed", "setPaused", "deposit", "withdraw", "setAgent", "withdrawToken", "depositToken", "ownerSwap", "ownerSell"]);
 export type CallFn = z.infer<typeof CallFnSchema>;
 
+/** Highest gas limit of an agent swap the owner co-signs through a scheduled transaction. */
+export const OWNER_SWAP_MAX_GAS = 500_000;
+/**
+ * Gas for any sell (the agent's sell(), a scheduled or chat ownerSell): the vault reads its token balance,
+ * approves the router and the router pulls the token and unwraps WHBAR, all through HTS. Measured 1,684,568
+ * gas on testnet for SAUCE (2026-12-06); 400k and 500k limits ran out of gas. About 20% headroom.
+ */
+export const OWNER_SELL_MAX_GAS = 2_000_000;
+
 /**
  * Highest gas limit the owner signs for each call. Hedera bills at least 80% of the limit, so a
  * padded limit spends the owner's HBAR. From the measured costs in docs/app/contract.md.
@@ -42,13 +51,10 @@ export const CALL_GAS_CAPS: Readonly<Record<CallFn, number>> = {
   withdrawToken: 300_000,
   // Not a contract call: a token transfer has no gas. The schema needs a positive number, so it is always 1.
   depositToken: 1,
-  // A trade the owner asks for in the chat and signs themselves: the same cap as a scheduled owner swap.
-  ownerSwap: 500_000,
-  ownerSell: 500_000,
+  // A trade the owner asks for in the chat and signs themselves: the same caps as a scheduled owner trade.
+  ownerSwap: OWNER_SWAP_MAX_GAS,
+  ownerSell: OWNER_SELL_MAX_GAS,
 };
-
-/** Highest gas limit of an agent swap the owner co-signs through a scheduled transaction. */
-export const OWNER_SWAP_MAX_GAS = 500_000;
 
 /** One owner-signed contract call the api asks the browser wallet to sign. */
 export const CallSchema = z

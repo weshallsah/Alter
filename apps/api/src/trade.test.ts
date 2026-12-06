@@ -57,7 +57,7 @@ describe("POST /trade/prepare", () => {
     h.chain.vaults.get(vault.address.toLowerCase())!.tokens.set(TOKEN, 50_000_000n);
     const res = await prepare({ side: "sell", tokenId: TOKEN, amount: "20" });
     expect(res.statusCode).toBe(200);
-    expect(res.json().calls[0]).toMatchObject({ fn: "ownerSell", args: [idToAddress(TOKEN), "20000000", "99000000"] });
+    expect(res.json().calls[0]).toMatchObject({ fn: "ownerSell", gas: 2_000_000, args: [idToAddress(TOKEN), "20000000", "99000000"] });
     expect(res.json().quote).toMatchObject({ expectedOut: "1", minOut: "0.99", outUnit: "HBAR" });
   });
 

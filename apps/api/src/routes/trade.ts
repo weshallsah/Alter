@@ -1,5 +1,5 @@
 import { idToAddress, type Address } from "@alter/chain";
-import { canonicalTokenId, safeTokenSymbol, sameTokenId, TokenIdSchema, type Call } from "@alter/core";
+import { canonicalTokenId, OWNER_SELL_MAX_GAS, OWNER_SWAP_MAX_GAS, safeTokenSymbol, sameTokenId, TokenIdSchema, type Call } from "@alter/core";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import { chainOf } from "../chain.js";
@@ -8,7 +8,6 @@ import { latestCharter, requireSellingVault, requireVault } from "../vaults.js";
 
 /** Slippage used when the owner has no Charter yet: 1%. */
 const DEFAULT_SLIPPAGE_BPS = 100;
-const TRADE_GAS = 500_000;
 
 const TradeInputSchema = z.object({
   side: z.enum(["buy", "sell"]),
@@ -91,7 +90,7 @@ export const tradeRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
       contractId: vault.contractId,
       fn: buy ? "ownerSwap" : "ownerSell",
       args: [idToAddress(tokenId), amountIn.toString(), minOut.toString()],
-      gas: TRADE_GAS,
+      gas: buy ? OWNER_SWAP_MAX_GAS : OWNER_SELL_MAX_GAS,
       label: buy
         ? `Buy ${symbol} with ${input.amount} HBAR from your vault, for at least ${fromUnits(minOut, outDecimals)} ${outUnit}`
         : `Sell ${input.amount} ${symbol} from your vault, for at least ${fromUnits(minOut, outDecimals)} HBAR`,

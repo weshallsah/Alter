@@ -7,7 +7,7 @@ import {
   ScheduleSignTransaction,
   type Client,
 } from "@hashgraph/sdk";
-import { SCHEDULE_LIFE_MS } from "@alter/core";
+import { OWNER_SELL_MAX_GAS, SCHEDULE_LIFE_MS } from "@alter/core";
 import { encodeFunctionData, hexToBytes } from "viem";
 import { walletAbi } from "./abi.js";
 import { MirrorError, mirrorGet, type Address } from "./mirror.js";
@@ -37,7 +37,7 @@ export interface OwnerSwapSchedule {
 export async function createOwnerSwapSchedule(agent: Client, s: OwnerSwapSchedule): Promise<{ scheduleId: string; txId: string }> {
   const inner = new ContractExecuteTransaction()
     .setContractId(ContractId.fromEvmAddress(0, 0, s.wallet))
-    .setGas(400_000)
+    .setGas(s.side === "sell" ? OWNER_SELL_MAX_GAS : 400_000)
     .setFunctionParameters(
       hexToBytes(
         encodeFunctionData({
