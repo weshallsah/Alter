@@ -317,7 +317,7 @@ function EvidenceTile({ found, replay, index, className }: { found: FoundHabit; 
         {shown.map((b) => (
           <li key={b.txId}>
             <a href={b.url} target="_blank" rel="noreferrer" className="-m-1.5 flex items-center gap-3 rounded-[16px] p-1.5 transition-colors hover:bg-tile-hi">
-              <TokenMark symbol={found.tokenSymbol} />
+              <TokenMark symbol={found.tokenSymbol} tokenId={found.draft?.action?.tokenOut} />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[16px] leading-5 font-medium text-ink">
                   {sell ? "Sold" : "Bought"} {found.tokenSymbol}

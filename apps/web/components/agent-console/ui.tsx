@@ -9,7 +9,6 @@ import {
   CalendarX,
   Cards,
   ChartLineUp,
-  Coin,
   FlagCheckered,
   LockSimple,
   Notepad,
@@ -21,6 +20,7 @@ import {
   type Icon,
 } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
+import { TokenIcon } from "@/components/token-icon";
 import { cx } from "@/lib/cx";
 import type { Part } from "./sentence";
 
@@ -124,17 +124,9 @@ export function Sentence({ parts }: { parts: Part[] }) {
   );
 }
 
-const LOGOS: Record<string, string> = { SAUCE: "/tokens/sauce.png", WBTC: "/tokens/wbtc.png", HBAR: "/tokens/hbar.png" };
-
-/** A real logo in a circle, or a black circle with a coin for a token we have no logo for. */
-export function TokenLogo({ symbol, size = 32 }: { symbol: string; size?: number }) {
-  const src = LOGOS[symbol.toUpperCase()];
-  if (src) return <img src={src} alt="" width={size} height={size} className="flex-none rounded-full object-cover" style={{ width: size, height: size }} />;
-  return (
-    <span className="inline-flex flex-none items-center justify-center rounded-full bg-[#0a0a0a] text-white" style={{ width: size, height: size }}>
-      <Coin size={Math.round(size * 0.5)} aria-hidden="true" />
-    </span>
-  );
+/** A real logo in a circle (by ID or symbol), or a black circle with a coin for a token we have no logo for. */
+export function TokenLogo({ symbol, tokenId, size = 32 }: { symbol: string; tokenId?: string | null; size?: number }) {
+  return <TokenIcon symbol={symbol} tokenId={tokenId} size={size} />;
 }
 
 /** One calm sentence where a panel has nothing to draw. */

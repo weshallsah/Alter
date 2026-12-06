@@ -1,4 +1,4 @@
-import type { AgentEventKind, AgentEventStatus, Call, CardAction, CardConditions, CardEvidence, Check, DecisionEventName, Habit } from "@alter/core";
+import type { AgentEventKind, AgentEventStatus, Call, CardAction, CardConditions, CardEvidence, Check, DecisionEventName, Habit, SuggestionEvidence } from "@alter/core";
 import {
   bigint,
   bigserial,
@@ -273,3 +273,43 @@ export const deployAttempts = pgTable(
   },
   (t) => [index("deploy_attempts_started_at").on(t.startedAt), index("deploy_attempts_account").on(t.accountId, t.startedAt)],
 );
+
+/**
+ * Rules Alter found on its own in a token's prices (packages/core/src/suggest.ts), waiting for the owner.
+ * "pending": shown; "accepted": the owner armed it as `card_id`; "dismissed": not offered again for a while;
+ * "expired": it no longer qualifies, or its time ran out. Nothing here ever trades: only an accepted card does.
+ */
+export const suggestionStatus = pgEnum("suggestion_status", ["pending", "accepted", "dismissed", "expired"]);
+
+export const suggestions = pgTable(
+  "suggestions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerAccountId: text("owner_account_id").notNull(),
+    tokenId: text("token_id").notNull(),
+    side: text("side", { enum: ["buy", "sell"] }).notNull(),
+    conditions: jsonb("conditions").$type<CardConditions>().notNull(),
+    action: jsonb("action").$type<CardAction>().notNull(),
+    evidence: jsonb("evidence").$type<SuggestionEvidence>().notNull(),
+    /** Token, side and every number (ruleKeyOf): the same rule found again updates this row. */
+    ruleKey: text("rule_key").notNull(),
+    status: suggestionStatus("status").notNull().default("pending"),
+    cardId: uuid("card_id").references(() => cards.id),
+    createdAt: createdAt(),
+    refreshedAt: timestamp("refreshed_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("suggestions_owner_status").on(t.ownerAccountId, t.status),
+    // One pending row per rule per owner.
+    uniqueIndex("suggestions_owner_rule_pending").on(t.ownerAccountId, t.ruleKey).where(sql`${t.status} = 'pending'`),
+  ],
+);
+
+/** When the worker last looked for suggestions for an owner, and what it found. One row per owner. */
+export const suggestionRuns = pgTable("suggestion_runs", {
+  ownerAccountId: text("owner_account_id").primaryKey(),
+  ranAt: timestamp("ran_at", { withTimezone: true }).notNull(),
+  detail: jsonb("detail").$type<{ tokens: number; found: number; failed: string[] }>().notNull(),
+});

@@ -84,7 +84,7 @@ export function CardsTable({
                     <tr key={c.id} className="border-t border-line align-middle">
                       <td className="py-3.5 pr-4">
                         <div className="flex items-center gap-3">
-                          <TokenLogo symbol={sym(c)} size={32} />
+                          <TokenLogo symbol={sym(c)} tokenId={c.tokenId} size={32} />
                           <div className="min-w-0">
                             <p className="truncate font-medium text-ink" title={row?.sentence}>
                               {row?.sentence ?? `${sym(c)} card`}
@@ -135,7 +135,7 @@ export function CardsTable({
               return (
                 <li key={c.id} className="border-t border-line py-4 first:border-t-0 first:pt-0">
                   <div className="flex items-center gap-3">
-                    <TokenLogo symbol={sym(c)} size={32} />
+                    <TokenLogo symbol={sym(c)} tokenId={c.tokenId} size={32} />
                     <div className="min-w-0 flex-1">
                       <p className="line-clamp-2 text-[15px] leading-5 font-medium text-ink">{row?.sentence ?? `${sym(c)} card`}</p>
                       <p className="font-mono text-[12px] text-sub">{c.id.slice(0, 8)}</p>

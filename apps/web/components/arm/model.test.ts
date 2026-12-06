@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { encodeCall } from "../../lib/wallet/encode";
 import type { FoundHabit } from "../../lib/types";
 import recorded from "../habits/fixtures/sauce-0.0.11722872.json";
-import { armCopy, armRequest, customArmRequest, depositCall, parseAmount, parseLimits } from "./model";
+import { armCopy, armRequest, customArmRequest, depositCall, parseAmount, parseLimits, suggestionArmRequest } from "./model";
 
 const found = recorded.habit as unknown as FoundHabit;
 const base = { found, original: found.draft, learnedFrom: "0.0.11722872", network: "testnet" as const };
@@ -64,5 +64,16 @@ describe("deposit and limits", () => {
     expect(parseLimits("2", "1")).toEqual({ ok: false, error: "The daily cap must be at least the per-trade limit." });
     expect(parseLimits("", "1").ok).toBe(false);
     expect(parseLimits("200000", "300000").ok).toBe(false);
+  });
+});
+
+describe("a suggestion from Alter", () => {
+  it("arms through its own accept endpoint with an empty body, and says where the rule came from", () => {
+    const req = suggestionArmRequest({ id: "s-1", conditions: found.draft.conditions, action: found.draft.action, sentence: "When SAUCE falls 5%." });
+    expect(req).toMatchObject({ path: "/suggestions/s-1/accept", body: {}, suggested: true, own: false, network: "testnet" });
+    expect(req.draft).toEqual({ sourceText: "Suggested by Alter: When SAUCE falls 5%.", conditions: found.draft.conditions, action: found.draft.action });
+    const copy = armCopy(req, "SAUCE");
+    expect(copy.title).toBe("Accept this suggestion");
+    expect(copy.source).toMatch(/past prices.*not a forecast/);
   });
 });

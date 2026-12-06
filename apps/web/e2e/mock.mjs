@@ -22,6 +22,10 @@ export function createState(o = {}) {
     approvals: o.approvals ?? [F.approval("a1", 6)],
     decisions: o.decisions ?? F.decisions(),
     cards: o.cards ?? F.cards(),
+    /** Rules Alter suggests; none unless a test asks for them. */
+    suggestions: o.suggestions ?? [],
+    /** Token ID to logo URL, as GET /tokens/icons answers; empty unless a test asks. */
+    icons: o.icons ?? {},
     charter: o.charter === undefined ? F.charter() : o.charter,
     /** @type {string[]} */
     chat: [...(o.chat ?? [])],
@@ -194,6 +198,21 @@ export async function mock(page, state, base) {
         calls: [{ contractId: F.VAULT, fn: "setTokenAllowed", args: [F.SAUCE_EVM, true], gas: 100000, label: "Let your vault trade SAUCE" }],
       });
     }
+    if (p === "/suggestions" && m === "GET") return json({ suggestions: state.suggestions, lastRunAt: "2026-12-06T06:00:00.000Z" });
+    if (/^\/suggestions\/[^/]+\/dismiss$/.test(p)) {
+      const id = p.split("/")[2];
+      state.suggestions = state.suggestions.filter((s) => s.id !== id);
+      return json({ suggestion: { id, status: "dismissed" } });
+    }
+    if (/^\/suggestions\/[^/]+\/accept$/.test(p)) {
+      const id = p.split("/")[2];
+      const s = state.suggestions.find((x) => x.id === id);
+      if (!s) return json({ error: "No suggestion with that ID." }, 404);
+      const cardId = "66666666-6666-4666-8666-666666666666";
+      state.suggestions = state.suggestions.filter((x) => x.id !== id);
+      state.cards = [...state.cards, { ...F.cards()[0], id: cardId, status: "armed", sentence: s.sentence, conditions: s.conditions, action: s.action }];
+      return json({ card: { id: cardId, status: "armed" }, calls: [] }, 201);
+    }
     if (p === "/charter" && m === "GET") return json({ charter: state.charter });
     if (p === "/charter/prepare") {
       const per = Math.round((body?.maxTradeAmount ?? 0.5) * 1e8).toString();
@@ -216,6 +235,10 @@ export async function mock(page, state, base) {
 
   await page.route(/\/habits\/prices\?/, (route) =>
     state.noPrices ? route.fulfill({ status: 502, json: { error: "down" } }) : route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(F.prices) }),
+  );
+  // Token logos come from SaucerSwap's list; the tests never reach it. One far logo proves the dynamic lookup.
+  await page.route(/\/tokens\/icons$/, (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ byId: state.icons ?? {}, bySymbol: {} }) }),
   );
   await page.route(/\/tokens\/price\?/, (route) => {
     if (state.noPrices) return route.fulfill({ status: 502, json: { error: "down" } });

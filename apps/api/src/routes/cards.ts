@@ -1,5 +1,6 @@
 import { idToAddress, type Address } from "@alter/chain";
 import {
+  type CardInput,
   CardInputSchema,
   ConfirmInputSchema,
   canonicalTokenId,
@@ -17,7 +18,7 @@ import { and, desc, eq, isNotNull, ne, sql } from "drizzle-orm";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import { cardMetrics, emptyMetrics, evidenceFromHabit } from "../card-metrics.js";
-import { chainOf } from "../chain.js";
+import { chainOf, type ChainOps } from "../chain.js";
 import { cardFromExtraction, plainIssues, type KnownToken } from "../compile.js";
 import { HttpError, requireAccount, requireDb, type AppDeps } from "../deps.js";
 import { limited } from "../rate-limit.js";
@@ -114,6 +115,56 @@ export async function eventually(deps: AppDeps, check: () => Promise<boolean>, a
     if (i < attempts - 1) await (deps.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))))(1500);
   }
   return false;
+}
+
+/**
+ * Save a card the owner confirmed and arm it, or leave it pending_allow with the setTokenAllowed call the
+ * browser must sign (then POST /cards/:id/confirm). Every check runs before anything is saved: the token
+ * exists, the Charter does not ban it, it has a pool, a sell needs a vault that sells, and the card is not a
+ * copy of an armed one nor over MAX_ARMED_CARDS. `after` runs inside the same transaction with the new row.
+ */
+export async function createConfirmedCard(
+  deps: AppDeps,
+  chain: ChainOps,
+  accountId: string,
+  input: CardInput,
+  after?: (tx: Tx, row: CardRow) => Promise<void>,
+): Promise<{ row: CardRow; calls: Call[] }> {
+  const db = requireDb(deps);
+  const vault = await requireVault(db, accountId);
+  const tokenId = input.action.tokenOut;
+  const token = await chain.getToken(tokenId).catch(() => {
+    throw new HttpError(400, `Token ${tokenId} was not found on Hedera testnet.`);
+  });
+  if (charterBans(await latestCharter(db, accountId), tokenId)) {
+    throw new HttpError(409, "Your Charter bans this token. Take it off the banned list first.");
+  }
+  await requirePool(chain, tokenId, safeTokenSymbol(token.symbol, tokenId));
+  if (isSellAction(input.action)) await requireSellingVault(vault, chain.vaultVersion);
+  const allowed = await chain.isTokenAllowed(vault.address as Address, idToAddress(tokenId));
+  const calls: Call[] = allowed ? [] : [setTokenAllowedCall(vault, { tokenId, symbol: safeTokenSymbol(token.symbol, tokenId) }, true)];
+  const row = await db.transaction(async (tx) => {
+    // Refused before anything is saved, so the owner is never asked to sign for a card that cannot arm.
+    await assertCanArm(tx, accountId, input);
+    const [created] = await tx
+      .insert(cards)
+      .values({
+        ownerAccountId: accountId,
+        sourceText: input.sourceText,
+        conditions: input.conditions,
+        action: input.action,
+        status: allowed ? "draft" : "pending_allow",
+      })
+      .returning();
+    let out = created!;
+    if (allowed) {
+      out = await armCard(tx, created!);
+      await charterAllowToken(tx, accountId, tokenId);
+    }
+    await after?.(tx, out);
+    return out;
+  });
+  return { row, calls };
 }
 
 export const cardRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
@@ -218,37 +269,7 @@ export const cardRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     // The card floors and ceilings are refused in plain words, so the owner knows what to change.
     if (!body.success) throw new HttpError(400, plainIssues(body.error).join(" "));
     const { confirmed: _confirmed, ...input } = body.data;
-    const db = requireDb(deps);
-    const vault = await requireVault(db, accountId);
-    const tokenId = input.action.tokenOut;
-    const token = await chain.getToken(tokenId).catch(() => {
-      throw new HttpError(400, `Token ${tokenId} was not found on Hedera testnet.`);
-    });
-    if (charterBans(await latestCharter(db, accountId), tokenId)) {
-      throw new HttpError(409, "Your Charter bans this token. Take it off the banned list first.");
-    }
-    await requirePool(chain, tokenId, safeTokenSymbol(token.symbol, tokenId));
-    if (isSellAction(input.action)) await requireSellingVault(vault, chain.vaultVersion);
-    const allowed = await chain.isTokenAllowed(vault.address as Address, idToAddress(tokenId));
-    const calls: Call[] = allowed ? [] : [setTokenAllowedCall(vault, { tokenId, symbol: safeTokenSymbol(token.symbol, tokenId) }, true)];
-    const row = await db.transaction(async (tx) => {
-      // Refused before anything is saved, so the owner is never asked to sign for a card that cannot arm.
-      await assertCanArm(tx, accountId, input);
-      const [created] = await tx
-        .insert(cards)
-        .values({
-          ownerAccountId: accountId,
-          sourceText: input.sourceText,
-          conditions: input.conditions,
-          action: input.action,
-          status: allowed ? "draft" : "pending_allow",
-        })
-        .returning();
-      if (!allowed) return created!;
-      const armed = await armCard(tx, created!);
-      await charterAllowToken(tx, accountId, tokenId);
-      return armed;
-    });
+    const { row, calls } = await createConfirmedCard(deps, chain, accountId, input);
     return reply.status(201).send({ card: await present(row), calls });
   });
 

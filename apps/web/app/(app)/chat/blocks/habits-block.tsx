@@ -67,7 +67,7 @@ export function HabitsBlock({ block, update }: { block: Habits; update: Update<H
         <ul className="tile flex flex-col gap-3 p-5 md:p-5" aria-label="Rejected habits">
           {hidden.map((f) => (
             <li key={f.evidenceHash} className="flex items-center gap-3">
-              <TokenMark symbol={f.tokenSymbol} size={32} />
+              <TokenMark symbol={f.tokenSymbol} tokenId={f.draft?.action?.tokenOut} size={32} />
               <span className="min-w-0 flex-1 truncate text-[15px] text-sub">Rejected</span>
               <button
                 type="button"

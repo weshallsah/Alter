@@ -5,7 +5,7 @@ import { sizeOf } from "@/lib/card-size";
 import { isSell, type Call, type CardDraft, type FoundHabit, type Network } from "@/lib/types";
 
 export interface ArmRequest {
-  path: "/habits/arm" | "/cards";
+  path: "/habits/arm" | "/cards" | `/suggestions/${string}/accept`;
   body: unknown;
   draft: CardDraft;
   /** The habit is the signed-in account's own (armed through /habits/arm); otherwise a pattern learned from another account. */
@@ -14,6 +14,8 @@ export interface ArmRequest {
   network: Network;
   /** A card the signed-in user typed in themselves: no habit, no account it was learned from. */
   custom?: boolean;
+  /** A rule Alter found in past prices and the owner is accepting. */
+  suggested?: boolean;
 }
 
 export interface ArmResult {
@@ -82,11 +84,28 @@ export function customArmRequest(draft: CardDraft, sentence: string, network: Ne
   };
 }
 
+/** Accepting a suggestion arms it through POST /suggestions/:id/accept: the api holds the rule, so the body is empty. */
+export function suggestionArmRequest(s: { id: string; conditions: CardDraft["conditions"]; action: CardDraft["action"]; sentence: string }, network: Network = "testnet"): ArmRequest {
+  return {
+    path: `/suggestions/${s.id}/accept`,
+    body: {},
+    draft: { sourceText: `Suggested by Alter: ${s.sentence}`, conditions: s.conditions, action: s.action },
+    own: false,
+    learnedFrom: "",
+    network,
+    suggested: true,
+  };
+}
+
 export function armCopy(req: ArmRequest, tokenSymbol: string): { title: string; sentence: string; source: string | null } {
   return {
-    title: req.custom ? "Arm your card" : req.own ? "Arm card" : "Arm this pattern for your vault",
+    title: req.suggested ? "Accept this suggestion" : req.custom ? "Arm your card" : req.own ? "Arm card" : "Arm this pattern for your vault",
     sentence: renderCard(req.draft, tokenSymbol),
-    source: req.own || req.custom ? null : `Learned from ${req.learnedFrom}. It trades from your vault, not theirs.`,
+    source: req.suggested
+      ? "Alter found this rule in past prices. It is not a forecast, and it trades only inside your limits."
+      : req.own || req.custom
+        ? null
+        : `Learned from ${req.learnedFrom}. It trades from your vault, not theirs.`,
   };
 }
 

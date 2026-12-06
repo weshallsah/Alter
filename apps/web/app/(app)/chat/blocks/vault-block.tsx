@@ -66,7 +66,7 @@ export function VaultBlock({ id }: { id: string }) {
             .filter((t) => t.amount > 0)
             .map((t) => (
               <li key={t.tokenId} className="flex items-center gap-3">
-                <TokenMark symbol={t.symbol} size={32} />
+                <TokenMark symbol={t.symbol} tokenId={t.tokenId} size={32} />
                 <p className="min-w-0 flex-1 text-[15px] leading-5 font-medium text-ink">{t.symbol}</p>
                 <p className="text-[15px] leading-5 text-sub tabular-nums">{hbarBig(t.amount)}</p>
               </li>

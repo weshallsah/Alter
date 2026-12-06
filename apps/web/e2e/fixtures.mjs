@@ -388,3 +388,34 @@ export const CHAT_VAULT = say("show_vault", "Reading your vault", [{ kind: "vaul
 export const CHAT_CHARTER = say("show_charter", "Reading your Charter", [{ kind: "charter" }], "Here are your limits. Tap a pencil to change one.");
 export const CHAT_APPROVALS = say("show_approvals", "Reading what waits for you", [{ kind: "approvals" }], "One trade waits for your signature.");
 export const CHAT_WITHDRAW = say("show_funds", "Reading your vault", [{ kind: "funds", direction: "withdraw", amountHbar: null }], "Type how much below and your wallet signs it.");
+
+/** One rule Alter found in SAUCE's past prices, as GET /suggestions answers it. */
+export const suggestions = () => [
+  {
+    id: "55555555-5555-4555-8555-555555555555",
+    tokenId: SAUCE,
+    tokenSymbol: "SAUCE",
+    side: "buy",
+    conditions: { priceChangePct: -5, windowMin: 240, minMinutesSinceLastTrade: 240, maxExposurePct: 50 },
+    action: { tokenOut: SAUCE, sizeAmount: 1 },
+    sentence: "When SAUCE falls 5% or more within 240 minutes, buy SAUCE with 1 HBAR, at most once every 240 minutes, only while SAUCE is under 50% of the wallet.",
+    evidence: {
+      fires: 9,
+      scored: 8,
+      wins: 7,
+      winRate: 0.875,
+      medianMovePct: 2.4,
+      horizonMin: 1440,
+      from: "2026-11-06T00:00:00.000Z",
+      to: "2026-12-06T00:00:00.000Z",
+      pricePoints: 640,
+      examples: [],
+    },
+    evidenceSentence:
+      "In the last 30 days of prices this rule would have bought 9 times; 7 of 8 times the price was higher 24 hours later (median 2.4%). Past prices, not a forecast.",
+    waiting: null,
+    createdAt: "2026-12-06T06:00:00.000Z",
+    refreshedAt: "2026-12-06T06:00:00.000Z",
+    expiresAt: "2026-12-09T06:00:00.000Z",
+  },
+];

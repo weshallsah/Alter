@@ -13,6 +13,7 @@ import { tradeRoutes } from "./routes/trade.js";
 import { chatRoutes } from "./routes/chat.js";
 import { decisionRoutes } from "./routes/decisions.js";
 import { habitRoutes } from "./routes/habits.js";
+import { suggestionRoutes } from "./routes/suggestions.js";
 import { healthRoutes } from "./routes/health.js";
 import { statusRoutes } from "./routes/status.js";
 import { vaultRoutes } from "./routes/vault.js";
@@ -53,6 +54,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.register(tradeRoutes, deps);
   app.register(cardRoutes, deps);
   app.register(habitRoutes, deps);
+  app.register(suggestionRoutes, deps);
   app.register(decisionRoutes, deps);
   app.register(approvalRoutes, deps);
   app.register(walletRoutes, deps);

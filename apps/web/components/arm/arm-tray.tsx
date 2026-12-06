@@ -323,7 +323,7 @@ export function ArmTray({
           </dl>
         </div>
       ),
-      primary: busy ? { label: busy, loading: true } : { label: "Arm card", onClick: () => prepare("armed") },
+      primary: busy ? { label: busy, loading: true } : { label: request.suggested ? "Accept and arm" : "Arm card", onClick: () => prepare("armed") },
     },
     allow: {
       key: `allow-${busy ?? (error ? "error" : "review")}`,

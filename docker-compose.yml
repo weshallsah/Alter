@@ -96,6 +96,7 @@ services:
       # The worker trades with the agent's key. It never gets a user's key.
       AGENT_KEY: ${AGENT_KEY:-}
       WORKER_INTERVAL_MS: ${WORKER_INTERVAL_MS:-5000}
+      SUGGEST_INTERVAL_MS: ${SUGGEST_INTERVAL_MS:-600000}
     depends_on:
       migrate:
         condition: service_completed_successfully

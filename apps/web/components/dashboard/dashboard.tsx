@@ -15,7 +15,7 @@ import { useAdvanced } from "@/lib/advanced";
 import { timeAgo, usePoll } from "@/lib/client";
 import { cx } from "@/lib/cx";
 import { useTokenPrices, type TokenPrice } from "@/lib/prices";
-import type { CardRow, DecisionRow, VaultView } from "@/lib/types";
+import type { CardRow, DecisionRow, SuggestionsResponse, VaultView } from "@/lib/types";
 import { usdOf } from "@/lib/money";
 import { useUsdRate } from "@/lib/usd";
 import { hbarBig, hbarText } from "@/lib/vault-calls";
@@ -25,6 +25,7 @@ import { AreaChart, MiniBars, StackedBars, Stripes } from "./charts";
 import { Chip, Money, Tile, TileHead } from "./tile";
 import { DecisionTradeRow, RowSkeleton, TokenMark } from "./rows";
 import { DepositTray, RestoreAgentTray, RevokeTray, UpgradeTray, WithdrawTray } from "./vault-trays";
+import { SuggestionsTile } from "./suggestions-tile";
 import { CardsTile } from "./your-cards";
 
 const SAMPLE_ACCOUNT = "0.0.11722872";
@@ -79,6 +80,7 @@ function Body({ view, pending }: { view: VaultView; pending: number }) {
   const activity = useLive<ActivityResponse>("/activity?range=24h", 20_000);
   const decisions = useLive<{ decisions: DecisionRow[] }>("/decisions?limit=30", 8_000);
   const cards = usePoll<{ cards: CardRow[] }>("/cards", 15_000);
+  const suggestions = usePoll<SuggestionsResponse>("/suggestions", 60_000);
 
   const holdings: Holding[] = view.tokens.map((t) => ({ ...t, price: priceOf(prices[t.tokenId]) }));
   const pricedHbar = view.balanceHbar + holdings.reduce((s, h) => s + (h.price ? h.amount * h.price : 0), 0);
@@ -100,8 +102,9 @@ function Body({ view, pending }: { view: VaultView; pending: number }) {
       <Column>
         <WaitsTile index={2} pending={pending} view={view} lastTickAt={activity.data?.heartbeat.lastTickAt ?? null} className="order-2" />
         <VaultCardTile index={5} view={view} totalHbar={pricedHbar} known={valueKnown} unpriced={unpriced} rate={rate} className="order-3" />
-        <CardsTile index={7} cards={cards.data?.cards ?? null} error={cards.error} refresh={cards.refresh} className="order-8" />
-        <KeysTile index={8} view={view} className="order-9" />
+        <SuggestionsTile index={7} data={suggestions.data} error={suggestions.error} refresh={suggestions.refresh} onAccepted={cards.refresh} className="order-8" />
+        <CardsTile index={8} cards={cards.data?.cards ?? null} error={cards.error} refresh={cards.refresh} className="order-9" />
+        <KeysTile index={9} view={view} className="order-10" />
       </Column>
     </Grid>
   );
@@ -169,6 +172,7 @@ function ValueTile({
           <HoldingRow
             key={h.tokenId}
             symbol={h.symbol}
+            tokenId={h.tokenId}
             amount={h.amount}
             valueUsd={h.price === undefined ? undefined : h.price === null ? null : usdOf(h.amount * h.price, rate)}
           />
@@ -178,10 +182,10 @@ function ValueTile({
   );
 }
 
-function HoldingRow({ symbol, amount, valueUsd }: { symbol: string; amount: number; valueUsd: string | null | undefined }) {
+function HoldingRow({ symbol, tokenId, amount, valueUsd }: { symbol: string; tokenId?: string; amount: number; valueUsd: string | null | undefined }) {
   return (
     <li className="flex items-center gap-3">
-      <TokenMark symbol={symbol} />
+      <TokenMark symbol={symbol} tokenId={tokenId} />
       <div className="min-w-0 flex-1">
         <p className="text-[16px] leading-5 font-medium text-ink">{symbol}</p>
         <p className="text-[13px] leading-[18px] text-sub tabular-nums">

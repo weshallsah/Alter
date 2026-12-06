@@ -1,30 +1,22 @@
 "use client";
 
-import { ArrowUpRight, Coin } from "@phosphor-icons/react";
+import { ArrowUpRight } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { shownVerdict } from "@/components/activity/types";
 import { Avatar } from "@/components/avatar";
+import { TokenIcon } from "@/components/token-icon";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cx } from "@/lib/cx";
 import { formatUsd } from "@/lib/money";
 import type { DecisionRow } from "@/lib/types";
 import { hbarText } from "@/lib/vault-calls";
 
-const LOGOS: Record<string, string> = { SAUCE: "/tokens/sauce.png", WBTC: "/tokens/wbtc.png", HBAR: "/tokens/hbar.png" };
-
-/** A token's real logo in a circle; unknown tokens get a black circle with a coin. `by` badges who acted. */
-export function TokenMark({ symbol, size = 40, agent, by }: { symbol: string; size?: number; agent?: boolean; by?: ReactNode }) {
-  const src = LOGOS[symbol.toUpperCase()];
+/** A token's real logo in a circle (by ID or symbol); unknown tokens get a black circle with a coin. `by` badges who acted. */
+export function TokenMark({ symbol, tokenId, size = 40, agent, by }: { symbol: string; tokenId?: string | null; size?: number; agent?: boolean; by?: ReactNode }) {
   const badge = by ?? (agent ? <Avatar agent size={16} /> : null);
   return (
     <span className="relative flex-none" style={{ width: size, height: size }}>
-      {src ? (
-        <img src={src} alt="" width={size} height={size} className="size-full rounded-full object-cover" />
-      ) : (
-        <span className="flex size-full items-center justify-center rounded-full bg-[#0a0a0a] text-white">
-          <Coin size={Math.round(size * 0.5)} />
-        </span>
-      )}
+      <TokenIcon symbol={symbol} tokenId={tokenId} size={size} />
       {badge ? <span className="absolute -right-1 -bottom-1 rounded-full ring-2 ring-tile">{badge}</span> : null}
     </span>
   );
@@ -54,6 +46,7 @@ export const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { day
  */
 export function TradeRow({
   symbol,
+  tokenId,
   title,
   sub,
   usd,
@@ -66,6 +59,7 @@ export function TradeRow({
   children,
 }: {
   symbol: string;
+  tokenId?: string | null;
   title: ReactNode;
   sub: ReactNode;
   usd: string;
@@ -81,7 +75,7 @@ export function TradeRow({
 }) {
   const inner = (
     <>
-      <TokenMark symbol={symbol} agent={agent} by={by} />
+      <TokenMark symbol={symbol} tokenId={tokenId} agent={agent} by={by} />
       <div className="min-w-0 flex-1">
         <p className="truncate text-[16px] leading-5 font-medium text-ink">{title}</p>
         <p className="truncate text-[13px] leading-[18px] text-sub">{sub}</p>
@@ -113,6 +107,7 @@ export function DecisionTradeRow({ d, rate, sub, link = true, children }: { d: D
   return (
     <TradeRow
       symbol={d.intent.tokenOutSymbol ?? ""}
+      tokenId={d.intent.tokenOut}
       title={tradeTitle(d)}
       sub={sub ?? when(d.createdAt)}
       usd={tradeUsd(d, rate)}

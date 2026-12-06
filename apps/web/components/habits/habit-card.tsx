@@ -25,7 +25,7 @@ export function HabitHead({ found, state, edited }: { found: FoundHabit; state: 
   const sub = [advanced ? found.habit.token : null, found.habit.side === "sell" ? "Sells" : "Buys", evidenceWords(found.evidence.length), edited ? "Edited" : null].filter(Boolean).join(" · ");
   return (
     <div className="flex items-center gap-3">
-      <TokenMark symbol={found.tokenSymbol} />
+      <TokenMark symbol={found.tokenSymbol} tokenId={found.draft?.action?.tokenOut} />
       <div className="min-w-0 flex-1">
         <p className="flex items-center gap-2 text-[16px] leading-5 font-medium text-ink">
           {found.tokenSymbol}

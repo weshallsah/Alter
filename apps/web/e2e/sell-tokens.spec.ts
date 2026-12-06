@@ -138,3 +138,43 @@ test("16. approvals: a sale whose schedule is a buy can't be signed", async ({ p
   await expect(ask.getByRole("button", { name: /Hold to sign/ })).toBeDisabled();
   clean(errors);
 });
+
+test("17. your cards: buys and sells are grouped and marked, on Habits and on the dashboard", async ({ page, baseURL }) => {
+  const [buy, paused] = F.cards();
+  const sell = {
+    ...buy!,
+    id: "44444444-4444-4444-8444-444444444444",
+    sentence: "When SAUCE rises 4% or more within 60 minutes, sell 25% of the SAUCE held.",
+    conditions: { priceChangePct: 4, windowMin: 60, minMinutesSinceLastTrade: 60, maxExposurePct: 0 },
+    action: { side: "sell", tokenOut: F.SAUCE, sellPct: 25 },
+  };
+  // Given out of order: the list still shows buys first.
+  const { errors } = await open(page, baseURL, { cards: [sell, buy!, paused!] });
+
+  for (const [path, shot] of [
+    ["/habits", "your-cards-habits"],
+    ["/dashboard", "your-cards-dashboard"],
+  ] as const) {
+    await page.goto(path);
+    const tile = page.getByTestId("your-cards");
+    await expect(tile.getByTestId("cards-heading-buy")).toHaveText("Buy cards · 2");
+    await expect(tile.getByTestId("cards-heading-sell")).toHaveText("Sell cards · 1");
+    const rows = tile.getByTestId("card-row");
+    await expect(rows).toHaveCount(3);
+    expect(await rows.evaluateAll((els) => els.map((e) => e.getAttribute("data-side")))).toEqual(["buy", "buy", "sell"]);
+    await expect(rows.nth(0)).toContainText("Buys");
+    await expect(rows.nth(1)).toContainText("Paused");
+    await expect(rows.nth(2)).toContainText("Sells");
+    // The headings sit above their own rows.
+    const buyHead = (await tile.getByTestId("cards-heading-buy").boundingBox())!;
+    const sellHead = (await tile.getByTestId("cards-heading-sell").boundingBox())!;
+    const lastBuy = (await rows.nth(1).boundingBox())!;
+    const firstSell = (await rows.nth(2).boundingBox())!;
+    expect(buyHead.y).toBeLessThan((await rows.nth(0).boundingBox())!.y);
+    expect(sellHead.y).toBeGreaterThan(lastBuy.y);
+    expect(sellHead.y).toBeLessThan(firstSell.y);
+    await tile.scrollIntoViewIfNeeded();
+    await tile.screenshot({ path: `test-results/${shot}.png` });
+  }
+  clean(errors);
+});

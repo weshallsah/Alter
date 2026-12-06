@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CardRow } from "@/lib/types";
-import { CardsTile } from "./your-cards";
+import { cardSide, CardsTile, groupCards } from "./your-cards";
 
 const api = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/client", async (orig) => ({ ...(await orig<object>()), api }));
@@ -48,5 +48,59 @@ describe("deleting a card from Your cards", () => {
     fireEvent.click(screen.getByRole("button", { name: `Delete ${card.sentence}` }));
     expect(await screen.findByText("No card with that ID.")).toBeTruthy();
     expect(screen.getByText("Delete this card?")).toBeTruthy();
+  });
+});
+
+describe("telling buy cards from sell cards", () => {
+  const SAUCE = "0.0.1183558";
+  const make = (id: string, side: "buy" | "sell", status = "armed") =>
+    ({
+      id,
+      status,
+      sentence: `${side} card ${id}`,
+      tokenSymbol: "SAUCE",
+      action: side === "sell" ? { side: "sell", tokenOut: SAUCE, sellPct: 25 } : { tokenOut: SAUCE, sizeAmount: 1 },
+    }) as unknown as CardRow;
+
+  it("reads the side from the action; a card saved before selling existed is a buy", () => {
+    expect(cardSide(make("a", "sell"))).toBe("sell");
+    expect(cardSide(make("b", "buy"))).toBe("buy");
+    expect(cardSide({ action: { side: "buy", tokenOut: SAUCE, sizeAmount: 1 } })).toBe("buy");
+    expect(cardSide(card)).toBe("buy"); // no action at all
+  });
+
+  it("groups buys first, then sells, each under a heading, keeping each kind's order", () => {
+    const rows = groupCards([make("s1", "sell"), make("b1", "buy"), make("s2", "sell"), make("b2", "buy")]);
+    expect(rows.map((r) => (r.kind === "heading" ? `${r.side}:${r.count}` : r.card.id))).toEqual(["buy:2", "b1", "b2", "sell:2", "s1", "s2"]);
+  });
+
+  it("adds no heading when every card is the same kind", () => {
+    expect(groupCards([make("b1", "buy"), make("b2", "buy")]).map((r) => r.kind)).toEqual(["card", "card"]);
+    expect(groupCards([make("s1", "sell")]).map((r) => r.kind)).toEqual(["card"]);
+    expect(groupCards([])).toEqual([]);
+  });
+
+  it("shows headings with counts and marks every row Buys or Sells beside On or Paused", () => {
+    render(<CardsTile cards={[make("s1", "sell", "paused"), make("b1", "buy"), make("b2", "buy")]} refresh={() => {}} />);
+    expect(screen.getByTestId("cards-heading-buy").textContent).toBe("Buy cards · 2");
+    expect(screen.getByTestId("cards-heading-sell").textContent).toBe("Sell cards · 1");
+    const rows = screen.getAllByTestId("card-row");
+    expect(rows.map((r) => r.getAttribute("data-side"))).toEqual(["buy", "buy", "sell"]);
+    expect(within(rows[0]!).getByText("Buys")).toBeTruthy();
+    expect(within(rows[0]!).getByText("· On")).toBeTruthy();
+    expect(within(rows[2]!).getByText("Sells")).toBeTruthy();
+    expect(within(rows[2]!).getByText("· Paused")).toBeTruthy();
+  });
+
+  it("still marks each row when there is only one kind, without headings", () => {
+    render(<CardsTile cards={[make("s1", "sell")]} refresh={() => {}} />);
+    expect(screen.queryByTestId("cards-heading-sell")).toBeNull();
+    expect(within(screen.getByTestId("card-row")).getByText("Sells")).toBeTruthy();
+  });
+
+  it("leaves cards that are neither on nor paused out of the groups and counts", () => {
+    render(<CardsTile cards={[make("b1", "buy"), make("s1", "sell", "pending_allow")]} refresh={() => {}} />);
+    expect(screen.getAllByTestId("card-row")).toHaveLength(1);
+    expect(screen.queryByTestId("cards-heading-buy")).toBeNull();
   });
 });

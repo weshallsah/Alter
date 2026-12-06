@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus, Trash } from "@phosphor-icons/react";
+import { Plus, Trash, TrendDown, TrendUp } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { useState } from "react";
@@ -8,7 +8,7 @@ import { Switch } from "@/components/switch";
 import { Loading } from "@/components/ui/skeleton";
 import { api } from "@/lib/client";
 import { exitFast, spring } from "@/lib/motion";
-import type { CardRow } from "@/lib/types";
+import type { CardRow, TradeSide } from "@/lib/types";
 import { RowSkeleton, TokenMark } from "./rows";
 import { Tile, TileHead } from "./tile";
 
@@ -66,7 +66,31 @@ export function useCardDelete(onChanged: () => void) {
   return { asking, ask: setAsking, remove, busy, error };
 }
 
-/** Your armed and paused cards, one row each with its on/off switch; "+" finds a habit to add. */
+/** "sell" for a card that sells its token for HBAR; every other card buys. */
+export const cardSide = (card: Pick<CardRow, "action">): TradeSide => (card.action?.side === "sell" ? "sell" : "buy");
+
+/** The same words and icons the habits use: a buy follows a drop, a sale a rise. */
+const SIDE = {
+  buy: { word: "Buys", group: "Buy cards", Icon: TrendDown },
+  sell: { word: "Sells", group: "Sell cards", Icon: TrendUp },
+} as const;
+
+/**
+ * The cards in the order shown: buys first, then sells, each kind keeping its own order. When the list has
+ * both kinds, each starts with a heading row, so the two are told apart at a glance.
+ */
+export function groupCards(cards: CardRow[]): ({ kind: "heading"; side: TradeSide; count: number } | { kind: "card"; card: CardRow })[] {
+  const buys = cards.filter((c) => cardSide(c) === "buy");
+  const sells = cards.filter((c) => cardSide(c) === "sell");
+  const mixed = buys.length > 0 && sells.length > 0;
+  return (["buy", "sell"] as const).flatMap((side) => {
+    const list = side === "buy" ? buys : sells;
+    if (!list.length) return [];
+    return [...(mixed ? [{ kind: "heading" as const, side, count: list.length }] : []), ...list.map((card) => ({ kind: "card" as const, card }))];
+  });
+}
+
+/** Your armed and paused cards, buys then sells, one row each with its on/off switch; "+" finds a habit to add. */
 export function CardsTile({
   index = 0,
   cards,
@@ -131,8 +155,27 @@ export function CardsTile({
       ) : (
         <ul className="mt-4 flex flex-col gap-4">
           <AnimatePresence initial={false}>
-            {shown.map((c) => {
+            {groupCards(shown).map((row) => {
+              if (row.kind === "heading") {
+                const { group, Icon } = SIDE[row.side];
+                return (
+                  <motion.li
+                    key={`heading-${row.side}`}
+                    layout="position"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1, transition: spring }}
+                    exit={{ opacity: 0, transition: exitFast }}
+                    className="flex items-center gap-1.5 text-[13px] leading-[18px] font-medium text-sub [&:not(:first-child)]:mt-2"
+                    data-testid={`cards-heading-${row.side}`}
+                  >
+                    <Icon size={14} weight="bold" aria-hidden="true" />
+                    {group} · {row.count}
+                  </motion.li>
+                );
+              }
+              const c = row.card;
               const on = toggle.isOn(c);
+              const side = SIDE[cardSide(c)];
               return (
                 <motion.li
                   key={c.id}
@@ -141,8 +184,10 @@ export function CardsTile({
                   animate={{ opacity: 1, transition: spring }}
                   exit={{ opacity: 0, transition: exitFast }}
                   className="flex items-center gap-3"
+                  data-testid="card-row"
+                  data-side={cardSide(c)}
                 >
-                  <TokenMark symbol={c.tokenSymbol} />
+                  <TokenMark symbol={c.tokenSymbol} tokenId={c.action?.tokenOut} />
                   {del.asking === c.id ? (
                     <>
                       <div className="min-w-0 flex-1">
@@ -166,7 +211,11 @@ export function CardsTile({
                     <>
                       <div className="min-w-0 flex-1">
                         <p className="line-clamp-2 text-[15px] leading-5 text-ink">{c.sentence}</p>
-                        <p className="text-[13px] leading-[18px] text-sub">{on ? "On" : "Paused"}</p>
+                        <p className="flex items-center gap-1 text-[13px] leading-[18px] text-sub">
+                          <side.Icon size={14} weight="bold" aria-hidden="true" className="flex-none text-ink" />
+                          <span className="font-medium text-ink">{side.word}</span>
+                          <span>· {on ? "On" : "Paused"}</span>
+                        </p>
                       </div>
                       <button
                         type="button"

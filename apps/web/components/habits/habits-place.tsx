@@ -400,7 +400,7 @@ export function HabitsPlace() {
                     <ul className="flex flex-col gap-4 pt-3" data-testid="rejected-list">
                       {hidden.map((f) => (
                         <li key={f.evidenceHash} className="flex items-center gap-3">
-                          <TokenMark symbol={f.tokenSymbol} />
+                          <TokenMark symbol={f.tokenSymbol} tokenId={f.draft?.action?.tokenOut} />
                           <span className="min-w-0 flex-1 truncate text-[15px] text-ink">{f.sentence}</span>
                           <button type="button" className="pill pill-secondary h-11 px-5 text-[15px]" onClick={() => restore(f)}>
                             Restore

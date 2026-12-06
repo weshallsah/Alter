@@ -132,7 +132,7 @@ export function TokenLogos({ ids, symbols, none }: { ids: string[]; symbols: Map
         const symbol = symbols.get(id);
         return (
           <li key={id} className="flex items-center gap-3">
-            <TokenMark symbol={symbol ?? ""} />
+            <TokenMark symbol={symbol ?? ""} tokenId={id} />
             <span className="flex flex-col">
               <span className="text-[16px] leading-5 font-medium text-ink">{symbol ?? "Token"}</span>
               <span className="text-[13px] leading-[18px] text-sub tabular-nums">{id}</span>

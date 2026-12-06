@@ -190,7 +190,7 @@ function LogRow({ d, rate, now }: { d: DecisionRow; rate: number | null; now: nu
   const why = advanced ? shownExplanation(d) : plainLine(d);
   return (
     <div className="flex items-start gap-3 lg:items-center">
-      <TokenMark symbol={d.intent.tokenOutSymbol ?? ""} by={yours ? <Avatar accountId={wallet.me?.accountId} size={16} /> : <Avatar agent size={16} />} />
+      <TokenMark symbol={d.intent.tokenOutSymbol ?? ""} tokenId={d.intent.tokenOut} by={yours ? <Avatar accountId={wallet.me?.accountId} size={16} /> : <Avatar agent size={16} />} />
       <div className="min-w-0 flex-1 lg:grid lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.6fr)] lg:items-center lg:gap-8">
         <div className="min-w-0">
           <p className="truncate text-[16px] leading-5 font-medium text-ink">{tradeTitle(d)}</p>

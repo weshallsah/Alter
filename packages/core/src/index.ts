@@ -19,3 +19,4 @@ export { replayCard, type ReplayOptions } from "./replay.js";
 export * from "./app.js";
 export * from "./agent-events.js";
 export * from "./tokens.js";
+export * from "./suggest.js";

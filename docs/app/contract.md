@@ -46,6 +46,9 @@ Errors stay `{error}` / 400 `{error:"validation_error",issues}`. "auth" = needs 
 | POST `/vault` | auth | `{perTradeLimit, dailyCap}` (HBAR) | 201 `{vault, deployTx, calls: Call[]}`; idempotent (returns the existing vault). `calls` = nothing yet |
 | POST `/habits/arm` | auth + vault | `{token, evidenceHash, edit?}` | 201 `{card, calls: Call[]}`; `calls` holds `setTokenAllowed(token,true)` when the token is not yet allowed. The card is stored `pending_allow` until confirmed |
 | POST `/habits/reject` | auth | `{token}` | 201 `{card}` |
+| GET `/suggestions` | auth | – | `{suggestions, lastRunAt}`: rules the worker found in past prices (docs/app/suggestions.md), best first. Each has `sentence`, `evidence`, `evidenceSentence`, and `waiting: {cardId, calls}` when it was accepted but the token allow is not signed yet |
+| POST `/suggestions/:id/accept` | auth + vault | – | 201 `{card, calls: Call[]}`, the same checks and answer as POST `/cards`; the suggestion is marked accepted with its card |
+| POST `/suggestions/:id/dismiss` | auth | – | `{suggestion: {id, status: "dismissed"}}`; the rule is not offered again for 30 days |
 | POST `/cards/:id/confirm` | auth | `{txIds: string[]}` | `{card}`; api checks `isTokenAllowed` on chain, then sets `armed` |
 | PATCH `/cards/:id/status` | auth | `{status:"armed"\|"paused"}` | `{card}` |
 | GET `/cards` | auth | – | `{cards}` for the user |

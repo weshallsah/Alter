@@ -96,7 +96,7 @@ function TokenPrice({ series, line }: { series: PriceSeries; line: TriggerLine |
   return (
     <li>
       <div className="flex items-center gap-3">
-        <TokenLogo symbol={series.symbol} size={32} />
+        <TokenLogo symbol={series.symbol} tokenId={series.tokenId} size={32} />
         <div className="min-w-0 flex-1">
           <p className="text-[15px] leading-5 font-medium text-ink">{series.symbol}</p>
           <p className="font-mono text-[12px] leading-4 text-sub">{series.tokenId}</p>

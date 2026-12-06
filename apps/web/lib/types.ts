@@ -329,3 +329,44 @@ export interface CreatedCard {
   card: Omit<CardRow, "metrics" | "evidence" | "evidenceSource">;
   calls: Call[];
 }
+
+/** What a suggestion rests on: how the rule did over past prices. Counts and price moves only. */
+export interface SuggestionEvidence {
+  fires: number;
+  scored: number;
+  wins: number;
+  /** wins / scored, 0..1. */
+  winRate: number;
+  /** Median price move in the rule's favour after a fire, in percent. */
+  medianMovePct: number;
+  horizonMin: number;
+  from: string;
+  to: string;
+  pricePoints: number;
+  examples: { at: string; price: number; after: number }[];
+}
+
+/** A rule Alter found on its own in a token's prices (GET /suggestions). Accepting it arms a normal card. */
+export interface Suggestion {
+  id: string;
+  tokenId: string;
+  tokenSymbol: string;
+  side: TradeSide;
+  conditions: CardConditions;
+  action: CardAction;
+  /** The rule as a card sentence. */
+  sentence: string;
+  evidence: SuggestionEvidence;
+  evidenceSentence: string;
+  /** Accepted, but the token-allow signature is still missing: the card to resume. */
+  waiting: { cardId: string; calls: Call[] } | null;
+  createdAt: string;
+  refreshedAt: string;
+  expiresAt: string;
+}
+
+export interface SuggestionsResponse {
+  suggestions: Suggestion[];
+  /** When Alter last looked for this owner; null when it has not yet. */
+  lastRunAt: string | null;
+}
