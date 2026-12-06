@@ -153,7 +153,7 @@ function ValueTile({
             ? totalHbar === 0
               ? `${unpriced.map((h) => h.symbol).join(", ")} price unavailable`
               : `${hbarBig(totalHbar)} HBAR, without ${unpriced.map((h) => h.symbol).join(", ")} (price unavailable)`
-            : `${hbarBig(totalHbar)} HBAR in all`
+            : `Worth ${hbarBig(totalHbar)} HBAR in all, tokens included`
         }
       />
       <div className="mt-6">
@@ -362,7 +362,11 @@ function VaultCardTile({
               <RollingNumber value={(known && usdOf(totalHbar, rate)) || "$–"} />
             </p>
             <p className="text-[13px] leading-[18px] tabular-nums opacity-70">
-              {known ? `${hbarBig(totalHbar)} HBAR${unpriced.length ? `, without ${unpriced.join(", ")}` : ""}` : `${unpriced.join(", ")} price unavailable`}
+              {known
+                ? totalHbar - view.balanceHbar > 0.00005
+                  ? `${hbarBig(view.balanceHbar)} HBAR + tokens worth ${hbarBig(totalHbar - view.balanceHbar)} HBAR${unpriced.length ? `, without ${unpriced.join(", ")}` : ""}`
+                  : `${hbarBig(view.balanceHbar)} HBAR${unpriced.length ? `, without ${unpriced.join(", ")}` : ""}`
+                : `${hbarBig(view.balanceHbar)} HBAR · ${unpriced.join(", ")} price unavailable`}
             </p>
           </div>
           <ShieldCheck size={24} aria-hidden="true" />

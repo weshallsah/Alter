@@ -365,6 +365,9 @@ export const CHAT_TEACH = say(
   ],
   "Here is your card from your words. Arm it when the numbers look right.",
 );
+/** A trade block: buy SAUCE with `amount` HBAR now. */
+export const CHAT_TRADE = (amount) =>
+  say("show_trade", "Reading your vault", [{ kind: "trade", side: "buy", tokenId: SAUCE, tokenSymbol: "SAUCE", amount }], "Here is the buy. Check the quote and confirm it.");
 export const CHAT_MAKE_CARD = say("show_make_card", "Writing the card", [{ kind: "make_card", prefill: null, questions: [] }], "Here is a card to start from. Change any number, then arm it.");
 export const CHAT_HELP = sse([
   ...words("I trade for you from your vault, inside your limits.\nPick one to start, or tell me a rule."),

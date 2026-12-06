@@ -33,6 +33,9 @@ export function createState(o = {}) {
     signDelay: o.signDelay ?? 900,
     /** How long the api takes to note a signed change, so "Sending to Hedera" can be seen. */
     saveDelay: o.saveDelay ?? 700,
+    /** The chat trade handed to the agent, if any; `orderFails` is the reason the worker gives for failing it. */
+    order: null,
+    orderFails: o.orderFails ?? null,
     /** @type {string[]} */
     signed_txs: [],
     /** @type {{ path: string; method: string; body: any }[]} */
@@ -224,6 +227,30 @@ export async function mock(page, state, base) {
       state.charter = { ...state.charter, ...next, version: (state.charter?.version ?? 0) + 1 };
       state.wallet = { ...state.wallet, perTradeLimit: state.charter.maxTradeAmount, dailyCap: state.charter.dailyCapAmount };
       return json({ charter: state.charter });
+    }
+    // A chat trade: the agent may send a buy within the vault's per-trade limit; over it, the owner signs.
+    if (p === "/trade/prepare" || (p === "/trade/orders" && m === "POST")) {
+      const amount = Number(body?.amount);
+      const quote = { side: "buy", tokenId: F.SAUCE, symbol: "SAUCE", amountIn: String(body?.amount), expectedOut: String(amount * 20), minOut: String(amount * 19.8), outUnit: "SAUCE", slippageBps: 100 };
+      const over = amount > state.wallet.perTradeLimit;
+      const reason = `${amount} HBAR is over the agent's per-trade limit of ${state.wallet.perTradeLimit} HBAR, so you sign this one.`;
+      if (p === "/trade/prepare") {
+        const calls = [{ contractId: F.VAULT, fn: "ownerSwap", args: [F.SAUCE_EVM, String(amount * 1e8), "1"], gas: 500000, label: `Buy SAUCE with ${amount} HBAR from your vault` }];
+        return json({ calls, quote, agent: over ? { can: false, reason } : { can: true } });
+      }
+      if (over) return json({ error: reason }, 409);
+      state.order = { id: "0b7e3f0e-6f0e-4b3c-9d52-0f3d2a9d1c11", side: "buy", tokenId: F.SAUCE, tokenSymbol: "SAUCE", amount: String(body?.amount), status: "pending", txId: null, error: null, polls: 0 };
+      return json({ order: state.order, quote }, 201);
+    }
+    if (p.startsWith("/trade/orders/") && state.order) {
+      // The worker picks it up, sends it, and it lands.
+      state.order.polls++;
+      if (state.order.polls === 1) state.order.status = "sending";
+      else {
+        state.order = { ...state.order, status: state.orderFails ? "failed" : "done", txId: state.orderFails ? null : "0.0.9@1796555000.000000001", error: state.orderFails ?? null };
+        if (!state.orderFails) state.wallet = { ...state.wallet, balanceHbar: state.wallet.balanceHbar - Number(state.order.amount) };
+      }
+      return json({ order: state.order });
     }
     if (p === "/chat") {
       const stream = state.chat.shift();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { blockFromPayload, blockNote } from "../chat-lib";
-import { readTradeAmount } from "./trade-block";
+import { orderWords, readTradeAmount } from "./trade-block";
 
 describe("trade block", () => {
   it("reads the amount as a plain decimal, held to what the vault holds", () => {
@@ -19,5 +19,17 @@ describe("trade block", () => {
     expect(blockNote({ ...b, side: "sell", amount: 5, done: { txIds: ["x"], amount: "5" } } as typeof b)).toBe(
       "(Showed a block to sell 5 SAUCE now. The owner signed a sale of 5 SAUCE.)",
     );
+  });
+
+  it("reads back a trade the agent made, and says what the agent is doing while it works", () => {
+    const b = blockFromPayload({ kind: "trade", side: "buy", tokenId: "0.0.1183558", tokenSymbol: "SAUCE", amount: 2 }, "b2");
+    expect(blockNote({ ...b, done: { txIds: ["x"], amount: "2", by: "agent" } } as typeof b)).toBe(
+      "(Showed a block to buy SAUCE with 2 HBAR now. The agent made a buy with 2 HBAR.)",
+    );
+    const order = { id: "o", txId: null, error: null };
+    expect(orderWords(null)).toBeNull();
+    expect(orderWords({ ...order, status: "pending" })).toMatch(/Handed to the agent/);
+    expect(orderWords({ ...order, status: "unknown" })).toMatch(/Waiting for Hedera/);
+    expect(orderWords({ ...order, status: "done" })).toBeNull();
   });
 });

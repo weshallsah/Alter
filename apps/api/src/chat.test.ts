@@ -268,6 +268,45 @@ describe("POST /chat", () => {
     );
   });
 
+  it("trade now: a listed token the vault does not allow yet comes back with its ID, ready to allow", async () => {
+    model.script = [
+      { content: [use("u1", "show_trade", { side: "buy", token: "usdc", amount: 10 })], stop_reason: "tool_use" },
+      { content: [use("u2", "prepare_command", { kind: "allow_token", card_id: null, token_id: "0.0.5449", per_trade_hbar: null, daily_cap_hbar: null })], stop_reason: "tool_use" },
+      { content: [text("Sign this to allow USDC, then tap the buy.")], stop_reason: "end_turn" },
+    ];
+    const events = await chat("alice", "buy 10 HBAR of USDC");
+    expect(tools(events, "block")).toEqual([]);
+    const first = (model.requests[1]!.messages.at(-1)!.content as { content: string; is_error?: boolean }[])[0]!;
+    expect(first.is_error).toBeUndefined();
+    expect(JSON.parse(first.content)).toMatchObject({ allowed: false, tokenId: "0.0.5449", token: "USDC" });
+    expect(tools(events, "command")).toMatchObject([{ kind: "allow_token", summary: "Allow USDC (0.0.5449) in your vault" }]);
+  });
+
+  it("trade now: a buy for more HBAR than the vault holds shows no trade, and names the missing amount", async () => {
+    model.script = [
+      { content: [use("f1", "show_trade", { side: "buy", token: "SAUCE", amount: 20 })], stop_reason: "tool_use" },
+      { content: [use("f2", "show_funds", { direction: "deposit", amount_hbar: 5 })], stop_reason: "tool_use" },
+      { content: [text("Your vault needs 5 HBAR more first.")], stop_reason: "end_turn" },
+    ];
+    const events = await chat("alice", "buy 20 HBAR of SAUCE");
+    // The fake vault holds 15 HBAR.
+    const first = (model.requests[1]!.messages.at(-1)!.content as { content: string }[])[0]!;
+    expect(JSON.parse(first.content)).toMatchObject({ enough: false, vaultHbar: 15, missingHbar: 5 });
+    expect(tools(events, "block")).toEqual([{ kind: "funds", direction: "deposit", amountHbar: 5 }]);
+  });
+
+  it("trade now: a buy over the agent's per-trade limit still shows the block, with the reason and the fix for the model", async () => {
+    model.script = [
+      { content: [use("l1", "show_trade", { side: "buy", token: "SAUCE", amount: 10 })], stop_reason: "tool_use" },
+      { content: [text("This one is over the agent's 2 HBAR limit, so you sign it.")], stop_reason: "end_turn" },
+    ];
+    const events = await chat("alice", "buy 10 HBAR of SAUCE");
+    expect(tools(events, "block")).toEqual([{ kind: "trade", side: "buy", tokenId: TOKEN, tokenSymbol: "SAUCE", amount: 10 }]);
+    const first = JSON.parse((model.requests[1]!.messages.at(-1)!.content as { content: string }[])[0]!.content);
+    expect(first).toMatchObject({ shown: "trade", agentCanSend: false, perTradeLimitHbar: 2 });
+    expect(first.limitNote).toMatch(/Raise my per-trade limit to 10 HBAR/);
+  });
+
   it("trade now: an allowed token becomes a trade block; one the vault does not allow is not shown", async () => {
     model.script = [
       {

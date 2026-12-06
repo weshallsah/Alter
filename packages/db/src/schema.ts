@@ -313,3 +313,38 @@ export const suggestionRuns = pgTable("suggestion_runs", {
   ranAt: timestamp("ran_at", { withTimezone: true }).notNull(),
   detail: jsonb("detail").$type<{ tokens: number; found: number; failed: string[] }>().notNull(),
 });
+
+/**
+ * A trade the owner asked for in the chat and confirmed with one tap, for the agent to send from their vault
+ * with its own key (no wallet signature). The api writes the row; the worker, the only process with the
+ * agent key, sends it on its next tick. The vault's own limits still bind it on chain.
+ * "pending": waiting for the worker. "sending": the worker is sending it (a crash here is settled from the
+ * mirror node by the memo). "done" / "failed": final. "unknown": sent, receipt not read yet.
+ */
+export const chatOrderStatus = pgEnum("chat_order_status", ["pending", "sending", "done", "failed", "unknown"]);
+
+export const chatOrders = pgTable(
+  "chat_orders",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerAccountId: text("owner_account_id").notNull(),
+    side: text("side", { enum: ["buy", "sell"] }).notNull(),
+    tokenId: text("token_id").notNull(),
+    tokenSymbol: text("token_symbol").notNull(),
+    /** HBAR to spend (buy) or tokens to sell (sell): the decimal string the owner confirmed, never rounded. */
+    amount: text("amount").notNull(),
+    status: chatOrderStatus("status").notNull().default("pending"),
+    txId: text("tx_id"),
+    txStatus: text("tx_status"),
+    /** Why it did not trade, in words for the owner. */
+    error: text("error"),
+    createdAt: createdAt(),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    settledAt: timestamp("settled_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("chat_orders_owner_created").on(t.ownerAccountId, t.createdAt),
+    // One open order per owner: a second tap or a second tab cannot queue the same trade twice.
+    uniqueIndex("chat_orders_owner_open").on(t.ownerAccountId).where(sql`${t.status} in ('pending', 'sending', 'unknown')`),
+  ],
+);

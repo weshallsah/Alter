@@ -58,7 +58,9 @@ export function txUrl(txId: string): string {
 /** 2 -> "2", 2.5 -> "2.5", 0.123456789 -> "0.12345679". */
 export function hbarText(n: number): string {
   if (!Number.isFinite(n)) return "–";
-  return String(Number(n.toFixed(8)));
+  // Never exponent notation: 0.00000001, not "1e-8".
+  const fixed = n.toFixed(8);
+  return fixed.includes(".") ? fixed.replace(/\.?0+$/, "") : fixed;
 }
 
 /** A token amount for reading: thousands grouped, at most 4 decimals. 1234.56789 -> "1,234.5679". */

@@ -76,7 +76,7 @@ export type Block =
       rejected?: string[];
     }
   | { type: "funds"; id: string; direction: "deposit" | "withdraw"; amount: number | null; done?: { txIds: string[]; amount: string } }
-  | { type: "trade"; id: string; side: "buy" | "sell"; tokenId: string; tokenSymbol: string; amount: number | null; done?: { txIds: string[]; amount: string } }
+  | { type: "trade"; id: string; side: "buy" | "sell"; tokenId: string; tokenSymbol: string; amount: number | null; done?: { txIds: string[]; amount: string; by?: "agent" } }
   | { type: "vault_setup"; id: string; reason: SetupReason; amount: number | null; perTrade: number | null; daily: number | null; done?: { txIds: string[]; amount: string } }
   | { type: "approvals"; id: string }
   | { type: "charter"; id: string }
@@ -190,7 +190,8 @@ export function blockNote(b: Block): string {
       return `(Showed a ${b.direction} block${b.amount ? ` for ${b.amount} HBAR` : ""}.${b.done ? ` The owner signed a ${b.direction} of ${b.done.amount} HBAR.` : ""})`;
     case "trade": {
       const what = b.side === "buy" ? `buy ${b.tokenSymbol}${b.amount ? ` with ${b.amount} HBAR` : ""}` : `sell ${b.amount ? `${b.amount} ` : ""}${b.tokenSymbol}`;
-      const signed = b.done ? (b.side === "buy" ? ` The owner signed a buy with ${b.done.amount} HBAR.` : ` The owner signed a sale of ${b.done.amount} ${b.tokenSymbol}.`) : " Not signed yet.";
+      const who = b.done?.by === "agent" ? "The agent made" : "The owner signed";
+      const signed = b.done ? (b.side === "buy" ? ` ${who} a buy with ${b.done.amount} HBAR.` : ` ${who} a sale of ${b.done.amount} ${b.tokenSymbol}.`) : " Not signed yet.";
       return `(Showed a block to ${what} now.${signed})`;
     }
     case "vault_setup":

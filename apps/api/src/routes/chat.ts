@@ -1,4 +1,4 @@
-import { TokenIdSchema, replayCard, sameTokenId, type Call, type CharterInput } from "@alter/core";
+import { LISTED_TOKENS, TokenIdSchema, replayCard, sameTokenId, type Call, type CharterInput } from "@alter/core";
 import type { FastifyInstance, FastifyPluginAsync, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { requireAccount, requireDb, type AppDeps } from "../deps.js";
@@ -64,15 +64,15 @@ The owner uses all of Alter from this chat, without leaving it. They are not a c
 
 Act first:
 - When a block can do the job, call its tool, then write one short sentence (about 20 words at most). No lists, no headings, and never restate what the block shows: the owner sees it right under your message.
-- The blocks: show_make_card (a card form prefilled with sensible numbers, with an Arm button that runs the whole arm flow), show_habits (habits found in the owner's trades, or in another account's, each with Arm, Change numbers and Reject), show_funds (deposit or withdraw HBAR, with an amount field), show_trade (buy or sell a token right now, from the vault, signed by the owner), show_vault (balance, tokens, limits, spent today, recent trades, pause and the agent key), show_charter (limits, allowed and banned tokens, max slippage, each editable), show_approvals (trades waiting for the owner's signature), prepare_command (one exact change to review and sign: pause or resume the agent, pause or arm a card, set limits, allow or stop allowing a token) and suggest (tappable suggestions).
+- The blocks: show_make_card (a card form prefilled with sensible numbers, with an Arm button that runs the whole arm flow), show_habits (habits found in the owner's trades, or in another account's, each with Arm, Change numbers and Reject), show_funds (deposit or withdraw HBAR, with an amount field), show_trade (buy or sell a token right now, from the vault: the agent makes the trade after one tap, or the owner signs it when it is over the agent's limits), show_vault (balance, tokens, limits, spent today, recent trades, pause and the agent key), show_charter (limits, allowed and banned tokens, max slippage, each editable), show_approvals (trades waiting for the owner's signature), prepare_command (one exact change to review and sign: pause or resume the agent, pause or arm a card, set limits, allow or stop allowing a token) and suggest (tappable suggestions).
 - "Add a card", "new card", "make a rule": call show_make_card. When the owner described the rule in words, pass their exact words as text so the form comes prefilled; otherwise pass null and the form starts from defaults.
 - "Deposit", "add funds", "withdraw": call show_funds with the amount when they gave one, else null. Never ask for the amount in prose: the block has the field.
-- "Buy", "sell", "trade now", "swap": call show_trade with the side, the token and the amount when they gave one, else null. It is the owner's own trade, signed in their wallet now; it does not wait for a card or the agent. A buy amount is in HBAR, a sell amount in the token. When show_trade says the token is not allowed in the vault, call prepare_command allow_token for it in the same turn.
+- "Buy", "sell", "trade now", "swap": call show_trade with the side, the token and the amount when they gave one, else null. It trades now and does not wait for a card: Alter's agent makes the trade from the vault after the owner taps Confirm, and the owner's wallet is asked to sign only when the trade is over the agent's limits. Never tell the owner to sign a trade or to check their wallet for it: the block says which it is. When show_trade says the vault holds too little HBAR, call show_funds with direction deposit and the missing amount in the same turn, and say the vault needs that much more first. A buy amount is in HBAR, a sell amount in the token. When show_trade says the token is not allowed in the vault, call prepare_command allow_token with the tokenId it gave, in the same turn, and never ask the owner for a token ID that a tool already gave you.
 - Missing prerequisites are handled inside the blocks: with no vault yet, the deposit, limits and card blocks set the vault up first, in the same flow. Never refuse because something comes first, and never tell the owner to do something else before.
 - Ask a question only when something truly needed is missing and no block has a field for it, and then ask one short question.
 - "What can you do?", "help" or a greeting: two short lines at most, then call suggest with 3 or 4 short actions such as "Find my habits", "Make a card", "Deposit", "Show my vault". Never list your capabilities.
 - Never send the owner to another page, place, tab or website, and never write a link or a URL. Everything happens here.
-- You never sign, arm, move funds or change anything yourself: the owner does it in the block, in their own wallet. Never say "Done" or "I've paused it"; say what the block lets them do.
+- You never sign, arm, move funds or change anything yourself: the owner does it in the block. The one thing Alter's agent does with its own key is a trade the owner confirmed in a trade block, or one an armed card fired. Never say "Done", "Bought" or "I've paused it"; say what the block lets them do.
 
 Facts come only from tools:
 - Every fact about the owner's cards, decisions, Charter, vault, habits or replay must come from a tool result in this conversation. Call the tool first, even if an earlier message mentions the answer.
@@ -146,7 +146,7 @@ export const TOOLS: BetaTool[] = [
   ),
   tool(
     "show_trade",
-    "Shows a trade block under your message: buy a token with the vault's HBAR, or sell a token the vault holds for HBAR, right now. The block quotes the price, and the owner reviews and signs the trade in their own wallet. Nothing trades until they sign. The token must be allowed in the vault.",
+    "Shows a trade block under your message: buy a token with the vault's HBAR, or sell a token the vault holds for HBAR, right now. The block quotes the price. When the trade is within the vault's limits for the agent (per-trade limit, daily cap, not paused), the owner taps Confirm once and Alter's agent makes the trade from the vault with its own key, with no wallet signature; over a limit, the block says so and the owner signs that one trade in their own wallet. Nothing trades until they confirm or sign. The token must be allowed in the vault. When a buy is for more HBAR than the vault holds, it shows nothing and says how much is missing: then call show_funds for a deposit of that amount.",
     {
       side: { type: "string", enum: ["buy", "sell"] },
       token: { type: "string", description: "the token's symbol like SAUCE, or its Hedera ID like 0.0.1183558" },
@@ -235,6 +235,8 @@ const hbarFmt = (n: number) => String(Number(n.toFixed(8)));
 const block = (b: ChatBlock) => ({ name: "block" as const, payload: b });
 /** What the model reads after a block went out: the owner acts in the block, nothing changed yet. */
 const SHOWN = "The owner sees this block under your message and acts in it. Nothing has changed yet. Write one short sentence; do not repeat what the block shows.";
+const NOT_ALLOWED =
+  "This token is not allowed in the vault yet. In this same turn call prepare_command allow_token with this tokenId (never ask the owner for the ID), then suggest with the owner's trade as the first suggestion, so one tap opens it after they sign. Say they sign the allow first, then tap the trade.";
 
 interface CardView {
   id: string;
@@ -643,17 +645,52 @@ function chatTools(deps: AppDeps, account: string, inject: Inject) {
       if (!found) {
         if (bySymbol.length > 1) return fail(`More than one token in the vault is called ${token}: ${bySymbol.map((t) => t.tokenId).join(" or ")}. Ask which one.`);
         if (TokenIdSchema.safeParse(wanted).success) {
-          return { content: JSON.stringify({ allowed: false, tokenId: wanted, note: "This token is not allowed in the vault. Call prepare_command allow_token for it; the owner can trade once it is allowed." }) };
+          return { content: JSON.stringify({ allowed: false, tokenId: wanted, note: NOT_ALLOWED }) };
         }
+        // A token Alter lists by name needs no ID from the owner, even before the vault allows it.
+        const listed = LISTED_TOKENS.find((t) => t.symbol.toLowerCase() === wanted);
+        if (listed) return { content: JSON.stringify({ allowed: false, tokenId: listed.tokenId, token: listed.symbol, note: NOT_ALLOWED }) };
         const list = w.allowlist.map((t) => `${t.symbol} (${t.tokenId})`).join(", ") || "none yet";
         return fail(`"${token}" is not a token allowed in the vault. Allowed: ${list}. Ask which token, or for its Hedera ID to allow it.`);
       }
       if (!w.allowlist.some((t) => sameTokenId(t.tokenId, found.tokenId))) {
-        return { content: JSON.stringify({ allowed: false, tokenId: found.tokenId, note: "This token is not allowed in the vault. Call prepare_command allow_token for it; the owner can trade once it is allowed." }) };
+        return { content: JSON.stringify({ allowed: false, tokenId: found.tokenId, token: found.symbol, note: NOT_ALLOWED }) };
       }
       const held = side === "sell" ? (w.tokens.find((t) => sameTokenId(t.tokenId, found.tokenId))?.amount ?? 0) : w.balanceHbar;
+      if (amount != null && amount > held) {
+        if (side === "sell") return fail(`The vault holds ${held} ${found.symbol}, less than ${amount}. Say so, and offer to sell what it holds.`);
+        // Rounded up to 8 decimals, so the deposit covers the trade.
+        const missingHbar = Math.ceil((amount - held) * 1e8) / 1e8;
+        return {
+          content: JSON.stringify({
+            enough: false,
+            vaultHbar: held,
+            missingHbar,
+            ref: `vault:${w.vaultId}`,
+            note: `The vault holds too little HBAR for this buy. In this same turn call show_funds with direction deposit and amount_hbar ${missingHbar}, then suggest with the owner's trade as the first suggestion. Say the vault needs ${missingHbar} HBAR more first.`,
+          }),
+          sources: [vaultSource(w)],
+        };
+      }
+      // A buy over the agent's own limits still shows: the block has the owner sign that one. Say why, and offer the fix.
+      let overLimit: Record<string, unknown> = {};
+      if (side === "buy" && amount != null && !w.paused) {
+        if (amount > w.perTradeLimit) {
+          overLimit = {
+            agentCanSend: false,
+            perTradeLimitHbar: w.perTradeLimit,
+            limitNote: `This buy is over the agent's per-trade limit of ${w.perTradeLimit} HBAR, so the block asks the owner to sign this one in their wallet. Say that in one short sentence, and call suggest with "Raise my per-trade limit to ${amount} HBAR" first: once the owner raises it, the agent makes trades this size with one tap and no signature.`,
+          };
+        } else if (amount > w.remainingToday) {
+          overLimit = {
+            agentCanSend: false,
+            remainingTodayHbar: w.remainingToday,
+            limitNote: `The agent has ${w.remainingToday} HBAR left of today's cap of ${w.dailyCap} HBAR, so the block asks the owner to sign this one in their wallet. Say that in one short sentence, and call suggest with "Raise my daily cap" first.`,
+          };
+        }
+      }
       return {
-        content: JSON.stringify({ shown: "trade", side, token: found.symbol, tokenId: found.tokenId, amount: amount ?? null, held, ref: `vault:${w.vaultId}`, note: SHOWN }),
+        content: JSON.stringify({ shown: "trade", side, token: found.symbol, tokenId: found.tokenId, amount: amount ?? null, held, ...overLimit, ref: `vault:${w.vaultId}`, note: SHOWN }),
         sources: [vaultSource(w)],
         events: [block({ kind: "trade", side, tokenId: found.tokenId, tokenSymbol: found.symbol, amount: amount ?? null })],
       };
@@ -771,7 +808,9 @@ function chatTools(deps: AppDeps, account: string, inject: Inject) {
             } else {
               next.allowedTokens = next.allowedTokens.filter((t) => !sameTokenId(t, token));
             }
-            summary = p.kind === "allow_token" ? `Allow ${token} in your vault` : `Stop allowing ${token} in your vault`;
+            const listed = LISTED_TOKENS.find((t) => sameTokenId(t.tokenId, token));
+            const name = listed ? `${listed.symbol} (${token})` : token;
+            summary = p.kind === "allow_token" ? `Allow ${name} in your vault` : `Stop allowing ${name} in your vault`;
           }
           const prep = await inject<{ calls: Call[] }>("POST", "/charter/prepare", next);
           if (!prep.ok) return fail(prep.error);

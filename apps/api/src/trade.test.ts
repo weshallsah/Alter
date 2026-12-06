@@ -91,3 +91,67 @@ describe("POST /trade/prepare", () => {
     expect((await prepare({ side: "buy", tokenId: TOKEN, amount: "1" }, "other")).statusCode).toBe(409);
   });
 });
+
+describe("chat trades the agent sends: POST /trade/orders", () => {
+  const order = (payload: unknown, who = "owner") =>
+    h.app.inject({ method: "POST", url: "/trade/orders", headers: { cookie: cookies[who]! }, payload: payload as object });
+  const workerSeen = (lastTickAt = new Date(), detail: Record<string, unknown> = { configured: true }) =>
+    h.db.db.insert(schema.workerStatus).values({ id: 1, lastTickAt, detail }).onConflictDoUpdate({ target: schema.workerStatus.id, set: { lastTickAt, detail } });
+  const ready = async () => {
+    const vault = await giveVault(h, owner);
+    h.chain.allow(vault.address, TOKEN);
+    await workerSeen();
+    return vault;
+  };
+
+  it("says the agent can send a trade inside the vault's limits, and why the owner signs one that is not", async () => {
+    const vault = await giveVault(h, owner);
+    h.chain.allow(vault.address, TOKEN);
+    // No worker seen yet.
+    expect((await prepare({ side: "buy", tokenId: TOKEN, amount: "1" })).json().agent).toEqual({ can: false, reason: "The agent isn't running just now, so you sign this one." });
+    await workerSeen(new Date(Date.now() - 5 * 60_000));
+    expect((await prepare({ side: "buy", tokenId: TOKEN, amount: "1" })).json().agent.can).toBe(false);
+    await workerSeen(new Date(), { configured: false });
+    expect((await prepare({ side: "buy", tokenId: TOKEN, amount: "1" })).json().agent.can).toBe(false);
+    await workerSeen();
+    expect((await prepare({ side: "buy", tokenId: TOKEN, amount: "2" })).json().agent).toEqual({ can: true });
+    // The fake vault's per-trade limit is 2 HBAR.
+    const over = await prepare({ side: "buy", tokenId: TOKEN, amount: "2.5" });
+    expect(over.json().agent).toEqual({ can: false, reason: "2.5 HBAR is over the agent's per-trade limit of 2 HBAR, so you sign this one." });
+    expect(over.json().calls[0].fn).toBe("ownerSwap");
+    h.chain.vaults.get(vault.address.toLowerCase())!.agent = "0x0000000000000000000000000000000000000000";
+    expect((await prepare({ side: "buy", tokenId: TOKEN, amount: "1" })).json().agent.reason).toMatch(/revoked/);
+  });
+
+  it("queues one order for the worker, readable only by its owner, and signs nothing", async () => {
+    await ready();
+    const res = await order({ side: "buy", tokenId: TOKEN, amount: "1.5" });
+    expect(res.statusCode).toBe(201);
+    const { order: o, quote } = res.json();
+    expect(o).toMatchObject({ side: "buy", tokenId: TOKEN, tokenSymbol: "SAUCE", amount: "1.5", status: "pending", txId: null, error: null });
+    expect(quote).toMatchObject({ expectedOut: "30" });
+    const rows = await h.db.db.select().from(schema.chatOrders);
+    expect(rows).toMatchObject([{ ownerAccountId: owner.accountId, amount: "1.5", status: "pending" }]);
+
+    const mine = await h.app.inject({ method: "GET", url: `/trade/orders/${o.id}`, headers: { cookie: cookies.owner! } });
+    expect(mine.json().order).toMatchObject({ id: o.id, status: "pending" });
+    expect((await h.app.inject({ method: "GET", url: `/trade/orders/${o.id}`, headers: { cookie: cookies.other! } })).statusCode).toBe(404);
+    expect((await h.app.inject({ method: "GET", url: `/trade/orders/${o.id}` })).statusCode).toBe(401);
+
+    // One open order at a time.
+    const second = await order({ side: "buy", tokenId: TOKEN, amount: "1" });
+    expect(second.statusCode).toBe(409);
+    expect(second.json().error).toMatch(/still sending/);
+  });
+
+  it("refuses an order the agent may not send, with the reason, and queues nothing", async () => {
+    await ready();
+    const over = await order({ side: "buy", tokenId: TOKEN, amount: "3" });
+    expect(over.statusCode).toBe(409);
+    expect(over.json().error).toMatch(/per-trade limit of 2 HBAR/);
+    expect((await order({ side: "buy", tokenId: TOKEN, amount: "100" })).statusCode).toBe(409);
+    expect((await order({ side: "buy", tokenId: "0.0.4444", amount: "1" })).statusCode).toBeGreaterThanOrEqual(400);
+    expect((await order({ side: "buy", tokenId: TOKEN, amount: "1" }, "other")).statusCode).toBeGreaterThanOrEqual(400);
+    expect(await h.db.db.select().from(schema.chatOrders)).toEqual([]);
+  });
+});

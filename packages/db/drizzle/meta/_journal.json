@@ -120,6 +120,13 @@
       "when": 1796541796345,
       "tag": "0016_suggestions",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796554667224,
+      "tag": "0017_chat_orders",
+      "breakpoints": true
     }
   ]
 }

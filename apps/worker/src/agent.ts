@@ -49,6 +49,7 @@ import {
 import { schema, type Db } from "@alter/db";
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, notInArray, sql } from "drizzle-orm";
 import { backingOff, inTradeGap, refusalBackoff, TRADED_STATUSES } from "./backoff.js";
+import { runOrders } from "./orders.js";
 import { revertWords } from "./revert-words.js";
 import { DEFAULT_MAX_GAS_HBAR_PER_OWNER_DAY, type WorkerConfig } from "./config.js";
 import { encodeHcsMessage, sha256, submitHcsMessage } from "./hcs.js";
@@ -1196,6 +1197,14 @@ async function runTick(deps: AgentDeps): Promise<TickSummary> {
   await logOwnerAnswers(deps);
   await closeTurnedDownSchedules(deps);
   await reconcileTrades(deps, now);
+  // Trades owners confirmed in the chat for the agent to send. A failure here never stops the cards below.
+  try {
+    await runOrders(deps, ops(deps), now);
+  } catch (err) {
+    if (err instanceof LockLost) throw err;
+    deps.log(`chat orders failed: ${messageOf(err)}`);
+    evError(deps, "orders", err);
+  }
 
   // Only "armed" cards trade: drafts, paused, rejected and pending_allow cards are never read here.
   const armed = await db.select().from(cards).where(eq(cards.status, "armed")).orderBy(asc(cards.createdAt));
