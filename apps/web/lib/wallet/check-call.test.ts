@@ -28,7 +28,7 @@ describe("checkCall", () => {
     const swap = { contractId: "0.0.7001", fn: "ownerSwap", args: ["0x0000000000000000000000000000000000120f46", "200000000", "39600000"], gas: 500_000, label: "Buy SAUCE" };
     expect(checkCall(swap, "0.0.7001").fn).toBe("ownerSwap");
     expect(checkCall({ ...swap, fn: "ownerSell" }, "0.0.7001").fn).toBe("ownerSell");
-    expect(() => checkCall({ ...swap, gas: 500_001 }, "0.0.7001")).toThrow(/can't show you plainly/);
+    expect(() => checkCall({ ...swap, gas: 500_001 }, "0.0.7001")).toThrow(/can't show you plainly.*\(gas: The gas limit is higher than this call ever needs\)\. If Alter was just updated, reload the page\./);
     expect(() => checkCall({ ...swap, contractId: "0.0.666" }, "0.0.7001")).toThrow(/not your vault/);
   });
 

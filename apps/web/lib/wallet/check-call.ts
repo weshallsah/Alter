@@ -9,7 +9,12 @@ type VaultIds = string | null | undefined | readonly (string | null | undefined)
  */
 export function checkCall(input: unknown, vaultIds: VaultIds): Call {
   const parsed = CallSchema.safeParse(input);
-  if (!parsed.success) throw new Error("Alter sent a call it can't show you plainly, so nothing was signed.");
+  if (!parsed.success) {
+    // Name what failed (say, a gas limit above this page's cap after the api was updated) so it can be fixed.
+    const issue = parsed.error.issues[0];
+    const why = issue ? ` (${issue.path.join(".") || "call"}: ${issue.message.replace(/\.$/, "")})` : "";
+    throw new Error(`Alter sent a call it can't show you plainly, so nothing was signed${why}. If Alter was just updated, reload the page.`);
+  }
   const ids = (typeof vaultIds === "string" || vaultIds == null ? [vaultIds] : vaultIds).filter((x): x is string => Boolean(x));
   if (!ids.length) throw new Error("Your vault isn't ready yet, so nothing was signed.");
   if (!ids.includes(parsed.data.contractId)) {
