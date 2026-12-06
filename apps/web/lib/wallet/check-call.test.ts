@@ -19,9 +19,17 @@ describe("checkCall", () => {
   });
 
   it("refuses calls outside the schema: unknown functions, bad gas, extra shapes", () => {
-    expect(() => checkCall({ ...pause, fn: "ownerSwap" }, "0.0.7001")).toThrow(/can't show you plainly/);
+    expect(() => checkCall({ ...pause, fn: "selfdestruct" }, "0.0.7001")).toThrow(/can't show you plainly/);
     expect(() => checkCall({ ...pause, gas: -1 }, "0.0.7001")).toThrow(/can't show you plainly/);
     expect(() => checkCall({ ...pause, args: [{ evil: 1 }] }, "0.0.7001")).toThrow(/can't show you plainly/);
+  });
+
+  it("takes a trade the owner asked for in the chat, on their own vault, within its gas cap", () => {
+    const swap = { contractId: "0.0.7001", fn: "ownerSwap", args: ["0x0000000000000000000000000000000000120f46", "200000000", "39600000"], gas: 500_000, label: "Buy SAUCE" };
+    expect(checkCall(swap, "0.0.7001").fn).toBe("ownerSwap");
+    expect(checkCall({ ...swap, fn: "ownerSell" }, "0.0.7001").fn).toBe("ownerSell");
+    expect(() => checkCall({ ...swap, gas: 500_001 }, "0.0.7001")).toThrow(/can't show you plainly/);
+    expect(() => checkCall({ ...swap, contractId: "0.0.666" }, "0.0.7001")).toThrow(/not your vault/);
   });
 
   it("guards the transaction builder too", () => {

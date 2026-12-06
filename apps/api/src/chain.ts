@@ -10,6 +10,8 @@ import {
   MirrorError,
   vaultVersion,
   mirrorGet,
+  quoteHbarToToken,
+  quoteTokenToHbar,
   missingDeployEnv,
   readWallet,
   verifyScheduleSign,
@@ -48,6 +50,11 @@ export interface ChainOps {
   canReceiveToken(accountId: string, tokenId: string): Promise<boolean>;
   /** Messages on an HCS topic so far (the newest message's sequence number), 0 when it has none. */
   topicMessageCount(topicId: string): Promise<number>;
+  /**
+   * SaucerSwap router quote, fee and price impact included. "buy": token units out for `amountIn` tinybar.
+   * "sell": tinybar out for `amountIn` of the token's smallest unit.
+   */
+  quote(side: "buy" | "sell", tokenId: string, amountIn: bigint): Promise<bigint>;
 }
 
 const isProduction = (env: NodeJS.ProcessEnv) => env.NODE_ENV === "production";
@@ -88,6 +95,10 @@ export const liveChain: ChainOps = {
   isTokenAllowed,
   vaultVersion,
   getToken: (tokenId) => getToken(tokenId),
+  async quote(side, tokenId, amountIn) {
+    const token = await getToken(tokenId);
+    return side === "buy" ? quoteHbarToToken(amountIn, token.address) : quoteTokenToHbar(amountIn, token.address);
+  },
   accountBalance: async (accountId) => (await getAccount(accountId)).balance.balance,
   priceHbar: (tokenId) =>
     getPool(tokenId)

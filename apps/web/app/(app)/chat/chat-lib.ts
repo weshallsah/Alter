@@ -42,6 +42,7 @@ export type BlockPayload =
   | { kind: "make_card"; prefill: Omit<CompiledCard, "status"> | null; questions: string[] }
   | { kind: "habits"; account: string; network: Network; own: boolean; tradeCount: number; habits: FoundHabit[] }
   | { kind: "funds"; direction: "deposit" | "withdraw"; amountHbar: number | null }
+  | { kind: "trade"; side: "buy" | "sell"; tokenId: string; tokenSymbol: string; amount: number | null }
   | { kind: "vault_setup"; reason: SetupReason; amountHbar: number | null; perTradeHbar: number | null; dailyCapHbar: number | null }
   | { kind: "approvals" }
   | { kind: "charter" }
@@ -75,6 +76,7 @@ export type Block =
       rejected?: string[];
     }
   | { type: "funds"; id: string; direction: "deposit" | "withdraw"; amount: number | null; done?: { txIds: string[]; amount: string } }
+  | { type: "trade"; id: string; side: "buy" | "sell"; tokenId: string; tokenSymbol: string; amount: number | null; done?: { txIds: string[]; amount: string } }
   | { type: "vault_setup"; id: string; reason: SetupReason; amount: number | null; perTrade: number | null; daily: number | null; done?: { txIds: string[]; amount: string } }
   | { type: "approvals"; id: string }
   | { type: "charter"; id: string }
@@ -90,6 +92,8 @@ export function blockFromPayload(p: BlockPayload, id: string): Block {
       return { type: "habits", id, account: p.account, network: p.network, own: p.own, tradeCount: p.tradeCount, habits: p.habits };
     case "funds":
       return { type: "funds", id, direction: p.direction, amount: p.amountHbar };
+    case "trade":
+      return { type: "trade", id, side: p.side, tokenId: p.tokenId, tokenSymbol: p.tokenSymbol, amount: p.amount };
     case "vault_setup":
       return { type: "vault_setup", id, reason: p.reason, amount: p.amountHbar, perTrade: p.perTradeHbar, daily: p.dailyCapHbar };
     case "suggestions":
@@ -184,6 +188,11 @@ export function blockNote(b: Block): string {
     }
     case "funds":
       return `(Showed a ${b.direction} block${b.amount ? ` for ${b.amount} HBAR` : ""}.${b.done ? ` The owner signed a ${b.direction} of ${b.done.amount} HBAR.` : ""})`;
+    case "trade": {
+      const what = b.side === "buy" ? `buy ${b.tokenSymbol}${b.amount ? ` with ${b.amount} HBAR` : ""}` : `sell ${b.amount ? `${b.amount} ` : ""}${b.tokenSymbol}`;
+      const signed = b.done ? (b.side === "buy" ? ` The owner signed a buy with ${b.done.amount} HBAR.` : ` The owner signed a sale of ${b.done.amount} ${b.tokenSymbol}.`) : " Not signed yet.";
+      return `(Showed a block to ${what} now.${signed})`;
+    }
     case "vault_setup":
       return `(Showed the vault setup${b.amount ? `, then a deposit of ${b.amount} HBAR` : ""}.${b.done ? " The owner set the vault up." : " Not set up yet."})`;
     case "approvals":

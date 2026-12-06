@@ -41,6 +41,7 @@ export type ChatBlock =
   | { kind: "make_card"; prefill: { card: unknown; sentence: string; tokenSymbol: string; assumptions: string[] } | null; questions: string[] }
   | { kind: "habits"; account: string; network: "testnet" | "mainnet"; own: boolean; tradeCount: number; habits: HabitTile[] }
   | { kind: "funds"; direction: "deposit" | "withdraw"; amountHbar: number | null }
+  | { kind: "trade"; side: "buy" | "sell"; tokenId: string; tokenSymbol: string; amount: number | null }
   | { kind: "vault_setup"; reason: "deposit" | "limits" | "token" | "charter" | "vault"; amountHbar: number | null; perTradeHbar: number | null; dailyCapHbar: number | null }
   | { kind: "approvals" }
   | { kind: "charter" }
@@ -62,9 +63,10 @@ The owner uses all of Alter from this chat, without leaving it. They are not a c
 
 Act first:
 - When a block can do the job, call its tool, then write one short sentence (about 20 words at most). No lists, no headings, and never restate what the block shows: the owner sees it right under your message.
-- The blocks: show_make_card (a card form prefilled with sensible numbers, with an Arm button that runs the whole arm flow), show_habits (habits found in the owner's trades, or in another account's, each with Arm, Change numbers and Reject), show_funds (deposit or withdraw HBAR, with an amount field), show_vault (balance, tokens, limits, spent today, recent trades, pause and the agent key), show_charter (limits, allowed and banned tokens, max slippage, each editable), show_approvals (trades waiting for the owner's signature), prepare_command (one exact change to review and sign: pause or resume the agent, pause or arm a card, set limits, allow or stop allowing a token) and suggest (tappable suggestions).
+- The blocks: show_make_card (a card form prefilled with sensible numbers, with an Arm button that runs the whole arm flow), show_habits (habits found in the owner's trades, or in another account's, each with Arm, Change numbers and Reject), show_funds (deposit or withdraw HBAR, with an amount field), show_trade (buy or sell a token right now, from the vault, signed by the owner), show_vault (balance, tokens, limits, spent today, recent trades, pause and the agent key), show_charter (limits, allowed and banned tokens, max slippage, each editable), show_approvals (trades waiting for the owner's signature), prepare_command (one exact change to review and sign: pause or resume the agent, pause or arm a card, set limits, allow or stop allowing a token) and suggest (tappable suggestions).
 - "Add a card", "new card", "make a rule": call show_make_card. When the owner described the rule in words, pass their exact words as text so the form comes prefilled; otherwise pass null and the form starts from defaults.
 - "Deposit", "add funds", "withdraw": call show_funds with the amount when they gave one, else null. Never ask for the amount in prose: the block has the field.
+- "Buy", "sell", "trade now", "swap": call show_trade with the side, the token and the amount when they gave one, else null. It is the owner's own trade, signed in their wallet now; it does not wait for a card or the agent. A buy amount is in HBAR, a sell amount in the token. When show_trade says the token is not allowed in the vault, call prepare_command allow_token for it in the same turn.
 - Missing prerequisites are handled inside the blocks: with no vault yet, the deposit, limits and card blocks set the vault up first, in the same flow. Never refuse because something comes first, and never tell the owner to do something else before.
 - Ask a question only when something truly needed is missing and no block has a field for it, and then ask one short question.
 - "What can you do?", "help" or a greeting: two short lines at most, then call suggest with 3 or 4 short actions such as "Find my habits", "Make a card", "Deposit", "Show my vault". Never list your capabilities.
@@ -141,6 +143,16 @@ export const TOOLS: BetaTool[] = [
     },
     ["direction", "amount_hbar"],
   ),
+  tool(
+    "show_trade",
+    "Shows a trade block under your message: buy a token with the vault's HBAR, or sell a token the vault holds for HBAR, right now. The block quotes the price, and the owner reviews and signs the trade in their own wallet. Nothing trades until they sign. The token must be allowed in the vault.",
+    {
+      side: { type: "string", enum: ["buy", "sell"] },
+      token: { type: "string", description: "the token's symbol like SAUCE, or its Hedera ID like 0.0.1183558" },
+      amount: { ...nullableNumber, description: "HBAR to spend on a buy, or tokens to sell on a sell; null to leave the field for the owner" },
+    },
+    ["side", "token", "amount"],
+  ),
   tool("show_vault", "Shows the owner's vault under your message: balance, tokens, limits, spent today, paused or not, recent trades, with deposit, withdraw, pause or resume, and revoke or restore the agent key. With no vault yet it shows the setup instead."),
   tool("show_charter", "Shows the owner's Charter under your message, each part editable and signed in their wallet: per-trade limit, daily cap, allowed and banned tokens, max slippage. With no vault yet it shows the setup instead."),
   tool("show_approvals", "Shows the trades waiting for the owner's signature (over the per-trade limit) under your message, each with hold to sign and decline. Returns how many wait."),
@@ -169,6 +181,7 @@ const ReplayInput = z.object({ card_id: z.string().min(1) });
 const MakeCardInput = z.object({ text: z.string().trim().max(1000).nullish() });
 const HabitsInput = z.object({ account: z.string().trim().nullish(), network: z.enum(["testnet", "mainnet"]).nullish() });
 const FundsInput = z.object({ direction: z.enum(["deposit", "withdraw"]), amount_hbar: z.number().nullish() });
+const TradeInput = z.object({ side: z.enum(["buy", "sell"]), token: z.string().trim().min(1).max(60), amount: z.number().nullish() });
 const SuggestInput = z.object({ items: z.array(z.string().trim().min(1).max(60)).min(1).max(6) });
 const CommandInput = z.object({
   kind: z.enum(["pause_agent", "resume_agent", "pause_card", "arm_card", "set_limits", "allow_token", "disallow_token"]),
@@ -615,6 +628,36 @@ function chatTools(deps: AppDeps, account: string, inject: Inject) {
       };
     },
 
+    async show_trade(input) {
+      const { side, token, amount } = TradeInput.parse(input);
+      if (amount != null && (!(amount > 0) || amount > 1_000_000_000)) return fail("Give amount as a positive number, or null.");
+      const w = await wallet();
+      if (isOutcome(w)) return w;
+      if (!w) return { content: JSON.stringify({ vault: null, note: "No vault yet, so there is nothing to trade from. Offer a deposit with show_funds, which sets the vault up." }) };
+      const wanted = token.replace(/^\$/, "").toLowerCase();
+      const known = [...w.allowlist, ...w.tokens.map((t) => ({ tokenId: t.tokenId, symbol: t.symbol }))];
+      const byId = known.find((t) => sameTokenId(t.tokenId, wanted));
+      const bySymbol = [...new Map(known.filter((t) => t.symbol.toLowerCase() === wanted).map((t) => [t.tokenId, t])).values()];
+      const found = byId ?? (bySymbol.length === 1 ? bySymbol[0] : undefined);
+      if (!found) {
+        if (bySymbol.length > 1) return fail(`More than one token in the vault is called ${token}: ${bySymbol.map((t) => t.tokenId).join(" or ")}. Ask which one.`);
+        if (TokenIdSchema.safeParse(wanted).success) {
+          return { content: JSON.stringify({ allowed: false, tokenId: wanted, note: "This token is not allowed in the vault. Call prepare_command allow_token for it; the owner can trade once it is allowed." }) };
+        }
+        const list = w.allowlist.map((t) => `${t.symbol} (${t.tokenId})`).join(", ") || "none yet";
+        return fail(`"${token}" is not a token allowed in the vault. Allowed: ${list}. Ask which token, or for its Hedera ID to allow it.`);
+      }
+      if (!w.allowlist.some((t) => sameTokenId(t.tokenId, found.tokenId))) {
+        return { content: JSON.stringify({ allowed: false, tokenId: found.tokenId, note: "This token is not allowed in the vault. Call prepare_command allow_token for it; the owner can trade once it is allowed." }) };
+      }
+      const held = side === "sell" ? (w.tokens.find((t) => sameTokenId(t.tokenId, found.tokenId))?.amount ?? 0) : w.balanceHbar;
+      return {
+        content: JSON.stringify({ shown: "trade", side, token: found.symbol, tokenId: found.tokenId, amount: amount ?? null, held, ref: `vault:${w.vaultId}`, note: SHOWN }),
+        sources: [vaultSource(w)],
+        events: [block({ kind: "trade", side, tokenId: found.tokenId, tokenSymbol: found.symbol, amount: amount ?? null })],
+      };
+    },
+
     async show_vault() {
       const w = await wallet();
       if (isOutcome(w)) return w;
@@ -760,6 +803,7 @@ const STEP_LABEL: Record<string, string> = {
   show_make_card: "Writing the card",
   show_habits: "Reading the trades",
   show_funds: "Reading your vault",
+  show_trade: "Reading your vault",
   show_vault: "Reading your vault",
   show_charter: "Reading your Charter",
   show_approvals: "Reading what waits for you",

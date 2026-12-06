@@ -296,7 +296,7 @@ export interface Vault {
 }
 
 /** `depositToken` is a plain token transfer from your account into the vault `contractId` names, not a contract call. */
-export type CallFn = "setLimits" | "setTokenAllowed" | "setPaused" | "deposit" | "withdraw" | "setAgent" | "withdrawToken" | "depositToken";
+export type CallFn = "setLimits" | "setTokenAllowed" | "setPaused" | "deposit" | "withdraw" | "setAgent" | "withdrawToken" | "depositToken" | "ownerSwap" | "ownerSell";
 
 /** One owner-signed contract call the api asks the browser wallet to sign. */
 export interface Call {

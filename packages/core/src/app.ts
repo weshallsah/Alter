@@ -24,7 +24,7 @@ export type Vault = z.infer<typeof VaultSchema>;
  * What the owner may sign. Every call targets one of the owner's own vaults. `depositToken` is no contract call:
  * it is a plain token transfer from the owner's account into the vault named by `contractId`.
  */
-export const CallFnSchema = z.enum(["setLimits", "setTokenAllowed", "setPaused", "deposit", "withdraw", "setAgent", "withdrawToken", "depositToken"]);
+export const CallFnSchema = z.enum(["setLimits", "setTokenAllowed", "setPaused", "deposit", "withdraw", "setAgent", "withdrawToken", "depositToken", "ownerSwap", "ownerSell"]);
 export type CallFn = z.infer<typeof CallFnSchema>;
 
 /**
@@ -42,6 +42,9 @@ export const CALL_GAS_CAPS: Readonly<Record<CallFn, number>> = {
   withdrawToken: 300_000,
   // Not a contract call: a token transfer has no gas. The schema needs a positive number, so it is always 1.
   depositToken: 1,
+  // A trade the owner asks for in the chat and signs themselves: the same cap as a scheduled owner swap.
+  ownerSwap: 500_000,
+  ownerSell: 500_000,
 };
 
 /** Highest gas limit of an agent swap the owner co-signs through a scheduled transaction. */

@@ -12,6 +12,7 @@ import { ApprovalsBlock } from "./blocks/approvals-block";
 import type { Update } from "./blocks/bits";
 import { CharterBlock } from "./blocks/charter-block";
 import { FundsBlock } from "./blocks/funds-block";
+import { TradeBlock } from "./blocks/trade-block";
 import { HabitsBlock } from "./blocks/habits-block";
 import { MakeCardBlock } from "./blocks/make-card-block";
 import { SuggestionsBlock } from "./blocks/suggestions-block";
@@ -88,6 +89,8 @@ function BlockView({ block: b, update, onSend, canSend }: { block: Block; update
     case "funds":
     case "vault_setup":
       return <FundsBlock block={b} update={update as Update<typeof b>} />;
+    case "trade":
+      return <TradeBlock block={b} update={update as Update<typeof b>} />;
     case "approvals":
       return <ApprovalsBlock />;
     case "charter":

@@ -268,6 +268,31 @@ describe("POST /chat", () => {
     );
   });
 
+  it("trade now: an allowed token becomes a trade block; one the vault does not allow is not shown", async () => {
+    model.script = [
+      {
+        content: [
+          use("t1", "show_trade", { side: "buy", token: "sauce", amount: 2 }),
+          use("t2", "show_trade", { side: "sell", token: TOKEN, amount: null }),
+          use("t3", "show_trade", { side: "buy", token: "0.0.4444", amount: 1 }),
+          use("t4", "show_trade", { side: "buy", token: "NOPE", amount: 1 }),
+        ],
+        stop_reason: "tool_use",
+      },
+      { content: [text("Review the trade below and sign it in your wallet.")], stop_reason: "end_turn" },
+    ];
+    const events = await chat("alice", "buy 2 HBAR of SAUCE now");
+    expect(tools(events, "block")).toEqual([
+      { kind: "trade", side: "buy", tokenId: TOKEN, tokenSymbol: "SAUCE", amount: 2 },
+      { kind: "trade", side: "sell", tokenId: TOKEN, tokenSymbol: "SAUCE", amount: null },
+    ]);
+    const results = model.requests[1]!.messages.at(-1)!.content as { tool_use_id: string; content: string; is_error?: boolean }[];
+    const byId = Object.fromEntries(results.map((r) => [r.tool_use_id, r]));
+    expect(JSON.parse(byId.t3!.content)).toMatchObject({ allowed: false, tokenId: "0.0.4444" });
+    expect(byId.t4!.is_error).toBe(true);
+    expect(model.requests[0]!.system[0]!.text).toMatch(/show_trade/);
+  });
+
   it("command: pause, limits and card pause become exact calls; withdraw and deposit become funds blocks", async () => {
     const a = seeded.alice!;
     model.script = [

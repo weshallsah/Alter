@@ -138,6 +138,11 @@ export function fakeChain(accounts: TestAccount[]) {
       return { tokenId, address: idToAddress(tokenId), symbol: symbols.get(tokenId) ?? "SAUCE", decimals: 6 };
     },
     accountBalance: async () => 1e9,
+    // 1 token (6 decimals) is 0.05 HBAR, with no fee: 1 HBAR buys 20 tokens.
+    async quote(side, tokenId, amountIn) {
+      if (noPool.has(tokenId)) throw new Error(`no pool for ${tokenId}`);
+      return side === "buy" ? (amountIn * 20n * 1_000_000n) / 100_000_000n : (amountIn * 100_000_000n) / (20n * 1_000_000n);
+    },
     // Every token has a pool unless a test says otherwise; the price itself is not used by these tests.
     priceHbar: async (tokenId) => (noPool.has(tokenId) ? null : 0.05),
     async vaultAllowlist(address) {
