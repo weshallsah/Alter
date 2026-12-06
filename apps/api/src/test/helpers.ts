@@ -264,12 +264,13 @@ export async function harness(accounts: TestAccount[], extra: Partial<AppDeps> =
 }
 
 /** Sign in the way the browser does: nonce, hedera_signMessage, verify. Returns the Cookie header. */
-export async function signIn(app: FastifyInstance, account: TestAccount, signer: PrivateKey = account.key): Promise<string> {
-  const nonce = await app.inject({ method: "POST", url: "/auth/nonce", payload: { accountId: account.accountId } });
+export async function signIn(app: FastifyInstance, account: TestAccount, signer: PrivateKey = account.key, headers: Record<string, string> = {}): Promise<string> {
+  const nonce = await app.inject({ method: "POST", url: "/auth/nonce", headers, payload: { accountId: account.accountId } });
   const { nonce: n, message } = nonce.json();
   const res = await app.inject({
     method: "POST",
     url: "/auth/verify",
+    headers,
     payload: { accountId: account.accountId, nonce: n, signatureMap: signMessageAsWallet(signer, message) },
   });
   if (res.statusCode !== 200) throw new Error(`sign-in failed: ${res.statusCode} ${res.body}`);

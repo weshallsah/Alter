@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyPluginAsync, FastifyRequest } from "fastif
 import { z } from "zod";
 import { requireAccount, requireDb, type AppDeps } from "../deps.js";
 import { modelErrorWords, type BetaMessage, type BetaMessageParam, type BetaTool } from "../llm/chat.js";
+import { CLIENT_IP_HEADER, PROXY_HEADER } from "../proxy.js";
 import { limited } from "../rate-limit.js";
 import { findVault, setTokenAllowedCall, toTinybar, type VaultRow } from "../vaults.js";
 
@@ -832,7 +833,13 @@ export function toModelMessages(messages: { role: "user" | "assistant"; content:
 
 function injector(app: FastifyInstance, req: FastifyRequest): Inject {
   return async (method, url, payload) => {
-    const res = await app.inject({ method, url, headers: { cookie: req.headers.cookie ?? "" }, payload: payload as object | undefined });
+    // The inner call passes the proxy guard like the outer one did: with PROXY_SECRET set it is refused without these.
+    const headers: Record<string, string> = { cookie: req.headers.cookie ?? "" };
+    for (const name of [PROXY_HEADER, CLIENT_IP_HEADER]) {
+      const value = req.headers[name];
+      if (typeof value === "string") headers[name] = value;
+    }
+    const res = await app.inject({ method, url, headers, payload: payload as object | undefined });
     const body = (() => {
       try {
         return res.json();

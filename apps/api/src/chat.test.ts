@@ -592,6 +592,36 @@ describe("POST /chat", () => {
   });
 });
 
+describe("chat behind the proxy secret", () => {
+  const SECRET = "proxy-secret-for-chat";
+  const erin = testAccount("0.0.8105");
+  const guardedModel = new RecordedModel();
+  let guarded: Harness;
+  afterAll(() => guarded.close());
+
+  it("its tools' own api calls carry the secret, so blocks open on a hosted api", async () => {
+    guarded = await harness([erin], { chat: guardedModel, proxySecret: SECRET });
+    const vault = await giveVault(guarded, erin);
+    guarded.chain.allow(vault.address, TOKEN);
+    const proxy = { "x-alter-proxy": SECRET };
+    const cookie = await signIn(guarded.app, erin, erin.key, proxy);
+
+    guardedModel.script = [
+      { content: [use("t1", "show_trade", { side: "buy", token: "sauce", amount: 2 })], stop_reason: "tool_use" },
+      { content: [text("Review the trade below and sign it in your wallet.")], stop_reason: "end_turn" },
+    ];
+    const res = await guarded.app.inject({
+      method: "POST",
+      url: "/chat",
+      headers: { ...proxy, cookie },
+      payload: { messages: [{ role: "user", content: "buy 2 HBAR of SAUCE now" }] },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(tools(parseSse(res.body), "block")).toEqual([{ kind: "trade", side: "buy", tokenId: TOKEN, tokenSymbol: "SAUCE", amount: 2 }]);
+    expect(toolResults(guardedModel).some((r: any) => r.is_error)).toBe(false);
+  });
+});
+
 describe("chat without a model key or a session", () => {
   let bare: Harness;
   let cookie: string;
