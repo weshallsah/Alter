@@ -452,3 +452,23 @@ describe("POST /wallet/refresh", () => {
     expect(res.json()).toEqual({ ok: true });
   });
 });
+
+describe("charter for a vault that has none", () => {
+  it("is read from the vault itself, saved once as version 1, and needs nothing signed", async () => {
+    const vault = await giveVault(h, user);
+    h.chain.allow(vault.address, TOKEN);
+    const get = () => h.app.inject({ method: "GET", url: "/charter", headers: { cookie } });
+    const first = await get();
+    expect(first.statusCode).toBe(200);
+    expect(first.json().charter).toMatchObject({ version: 1, maxTradeAmount: 2, dailyCapAmount: 10, allowedTokens: [TOKEN], bannedTokens: [] });
+    expect((await get()).json().charter.version).toBe(1);
+    const rows = await h.db.db.select().from(schema.charters).where(eq(schema.charters.ownerAccountId, user.accountId));
+    expect(rows).toHaveLength(1);
+    // It matches the chain, so editing starts from what the vault enforces.
+    expect((await post("/charter/prepare", { ...first.json().charter, statement: "s" })).json().calls).toEqual([]);
+  });
+
+  it("stays null with no vault", async () => {
+    expect((await h.app.inject({ method: "GET", url: "/charter", headers: { cookie } })).json().charter).toBeNull();
+  });
+});

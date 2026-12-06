@@ -4,7 +4,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import { chainOf, type ChainOps } from "../chain.js";
 import { HttpError, requireAccount, requireDb, type AppDeps } from "../deps.js";
-import { latestCharter, requireVault, saveCharter, setLimitsCall, setTokenAllowedCall, toTinybar, type VaultRow } from "../vaults.js";
+import { findVault, latestCharter, requireVault, saveCharter, setLimitsCall, setTokenAllowedCall, toTinybar, type VaultRow } from "../vaults.js";
 import { eventually } from "./cards.js";
 import { clearStatusCache } from "./status.js";
 
@@ -50,10 +50,36 @@ export const charterRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     }
   }
 
-  /** The user's current charter, or null. */
+  /**
+   * The user's current charter, or null when they have no vault. A vault with no charter (made outside Alter,
+   * or before charters were written at deploy) gets one read from the vault itself: its limits and allowlist,
+   * exactly what the contract enforces, so nothing needs signing. Every later change goes through POST /charter.
+   */
   app.get("/charter", async (req) => {
     const accountId = requireAccount(deps, req);
-    return { charter: await latestCharter(requireDb(deps), accountId) };
+    const db = requireDb(deps);
+    const current = await latestCharter(db, accountId);
+    if (current) return { charter: current };
+    const vault = await findVault(db, accountId);
+    if (!vault) return { charter: null };
+    let state: Awaited<ReturnType<ChainOps["readWallet"]>>;
+    let allowed: string[];
+    try {
+      [state, allowed] = await Promise.all([chain.readWallet(vault.address as Address), chain.vaultAllowlist(vault.address as Address)]);
+    } catch (err) {
+      throw new HttpError(503, `Your vault could not be read just now (${err instanceof Error ? err.message : String(err)}).`);
+    }
+    const perTrade = Number(state.perTradeLimit) / 1e8;
+    const daily = Number(state.dailyCap) / 1e8;
+    const { charter } = await saveCharter(db, accountId, {
+      allowedTokens: [...new Set(allowed)].sort(),
+      bannedTokens: [],
+      maxTradeAmount: perTrade,
+      dailyCapAmount: daily,
+      maxSlippageBps: 100,
+      statement: `Read from your vault: up to ${perTrade} HBAR per trade and ${daily} HBAR per day.`,
+    });
+    return { charter };
   });
 
   /** The calls the browser must sign so the vault enforces this charter. */
