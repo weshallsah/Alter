@@ -1,5 +1,7 @@
 "use client";
 
+import { Disclaimers, TestStockTag } from "@/components/disclaimers";
+import { DISCLAIMER_NO_ADVICE, DISCLAIMER_TEST_TOKENS } from "@/lib/disclaimers";
 import { Key as KeyIcon, Wallet as WalletIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { SkeletonText } from "@/components/skeleton";
@@ -300,7 +302,10 @@ export function ArmTray({
       illustration: "card-armed",
       content: (
         <div>
-          <p className="text-[17px] leading-[1.4] tracking-[-0.01em] text-[var(--tx-ink)]">{copy.sentence}</p>
+          <p className="text-[17px] leading-[1.4] tracking-[-0.01em] text-[var(--tx-ink)]">
+            {copy.sentence}
+            <TestStockTag symbol={tokenSymbol} />
+          </p>
           {copy.source ? <p className="mt-2 text-[13px] leading-[1.4] text-[var(--tx-sub)]">{copy.source}</p> : null}
           <dl className="tx-rows mt-5">
             <div className="tx-row">
@@ -322,6 +327,7 @@ export function ArmTray({
               </dd>
             </div>
           </dl>
+          <Disclaimers className="mt-4 text-[12px] leading-[16px] text-[var(--tx-sub)]" />
         </div>
       ),
       primary: busy ? { label: busy, loading: true } : { label: request.suggested ? "Accept and arm" : "Arm card", onClick: () => prepare("armed") },
@@ -344,7 +350,7 @@ export function ArmTray({
             payer={me?.accountId ?? null}
             notes={{ token: `${request.draft.action.tokenOut}, ${tokenSymbol}` }}
             txIds={allowTxs}
-            note={allowDone ? "Signed. Your vault allows this token." : "Your vault only trades tokens you allow. Your wallet signs this call and pays its fee."}
+            note={allowDone ? "Signed. Your vault allows this token." : `Your vault only trades tokens you allow. Your wallet signs this call and pays its fee. ${DISCLAIMER_TEST_TOKENS} ${DISCLAIMER_NO_ADVICE}`}
           />
         )))
       ) : (

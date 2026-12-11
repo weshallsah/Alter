@@ -1,6 +1,7 @@
 "use client";
 
 import { priceImpactPct } from "@alter/core";
+import { Disclaimers, TestStockTag } from "@/components/disclaimers";
 import { cx } from "@/lib/cx";
 import type { TokenPool } from "@/lib/token-pool";
 import { ethBig } from "@/lib/vault-calls";
@@ -63,11 +64,12 @@ export function TokenPicker({
             placeholder="0x…"
             className="w-0 min-w-0 flex-1 bg-transparent text-right text-[17px] font-medium text-ink tabular-nums outline-none placeholder:font-normal placeholder:text-grey"
           />
-          {pool.state === "ready" && pool.symbol !== pool.tokenId ? <span className="flex-none text-[15px] text-grey">{pool.symbol}</span> : null}
+          {pool.state === "ready" && pool.symbol !== pool.tokenId ? <span className="flex-none text-[15px] text-grey">{pool.symbol}<TestStockTag symbol={pool.symbol} className="text-[12px]" /></span> : null}
       </label>
       <p aria-live="polite" className={cx("min-h-[18px] px-1 pt-2 text-[13px] leading-[18px]", line?.tone === "refuse" ? "text-refuse" : line?.tone === "warn" ? "text-ink" : "text-sub")} data-testid="token-pool">
         {line?.text ?? ""}
       </p>
+      <Disclaimers only={[1, 2, 3]} className="px-1 pt-1 text-[12px] leading-[16px] text-sub" />
     </div>
   );
 }

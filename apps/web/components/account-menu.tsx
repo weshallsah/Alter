@@ -1,5 +1,6 @@
 "use client";
 
+import { isTestStock, TEST_STOCK_NOTE } from "@/lib/disclaimers";
 import { ArrowSquareOut, Check, Copy, GearSix, Moon, SignOut, SlidersHorizontal } from "@phosphor-icons/react";
 import { erc20Abi } from "@alter/chain/abi";
 import { useEffect, useState } from "react";
@@ -106,6 +107,7 @@ export function AccountMenu() {
               <p className="text-[13px] leading-[18px] text-sub tabular-nums">
                 {[`${ethBig(held.eth)} ETH`, ...held.tokens.map((t) => `${amount(t.amount)} ${t.symbol}`)].join(" · ")}
               </p>
+              {held.tokens.some((t) => isTestStock(t.symbol)) && <p className="text-[12px] leading-[16px] text-sub">tAAPL, tNVDA, tTSLA {TEST_STOCK_NOTE}</p>}
               {unpriced.length > 0 && (
                 <p className="text-[12px] leading-[16px] text-sub">{unpriced.map((t) => t.symbol).join(", ")} not priced yet</p>
               )}

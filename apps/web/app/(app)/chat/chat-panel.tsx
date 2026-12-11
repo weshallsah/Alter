@@ -121,7 +121,7 @@ export const ChatComposer = forwardRef<ComposerHandle, { chat: Chat; onSend: (te
       note={
         <>
           <ShieldCheck size={14} aria-hidden="true" className="flex-none" />
-          <span>Answers come from your trades and decisions.</span>
+          <span>Answers come from your trades and decisions. Alter gives no investment advice.</span>
         </>
       }
     />

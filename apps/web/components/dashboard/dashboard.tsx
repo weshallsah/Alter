@@ -28,6 +28,7 @@ import { Chip, Money, Tile, TileHead } from "./tile";
 import { DecisionTradeRow, RowSkeleton, TokenMark } from "./rows";
 import { DepositTray, RestoreAgentTray, RevokeTray, WithdrawTray } from "./vault-trays";
 import { SuggestionsTile } from "./suggestions-tile";
+import { TestStockTag } from "@/components/disclaimers";
 import { CardsTile } from "./your-cards";
 
 const HOUR = 3_600_000;
@@ -188,7 +189,10 @@ function HoldingRow({ symbol, tokenId, amount, valueUsd }: { symbol: string; tok
     <li className="flex items-center gap-3">
       <TokenMark symbol={symbol} tokenId={tokenId} />
       <div className="min-w-0 flex-1">
-        <p className="text-[16px] leading-5 font-medium text-ink">{symbol}</p>
+        <p className="text-[16px] leading-5 font-medium text-ink">
+          {symbol}
+          <TestStockTag symbol={symbol} className="text-[13px]" />
+        </p>
         <p className="text-[13px] leading-[18px] text-sub tabular-nums">
           {ethBig(amount)} {symbol}
         </p>

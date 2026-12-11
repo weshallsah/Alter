@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { Disclaimers } from "@/components/disclaimers";
 import { CopyId, TxError, TxReview, TxSending, TxSuccess, useInlineIds } from "@/components/tx";
 import { cx } from "@/lib/cx";
 import type { Vault } from "@/lib/types";
@@ -40,6 +41,7 @@ export function ExplainContent({ lead }: { lead: string }) {
     <div>
       <p className="text-[16px] leading-[1.4] tracking-[-0.01em] text-[var(--tx-ink)]">{lead}</p>
       <p className="mt-4 text-[14px] leading-[1.4] text-[var(--tx-sub)]">The agent cannot go past the limits you set in it. Your wallet deploys it and pays the small network fee.</p>
+      <Disclaimers className="mt-4 text-[12px] leading-[16px] text-[var(--tx-sub)]" />
     </div>
   );
 }

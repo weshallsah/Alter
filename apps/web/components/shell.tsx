@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { ChatDock } from "@/app/(app)/chat/chat-dock";
+import { DisclaimerFooter } from "@/components/disclaimers";
 import { PausedNote } from "@/components/paused-note";
 import { PlaceTransition } from "@/components/place-transition";
 import { NavTabs, TopBar } from "@/components/top-bar";
@@ -21,6 +22,7 @@ export function Shell({ children }: { children: ReactNode }) {
             <PlaceTransition>{children}</PlaceTransition>
           </div>
         </main>
+        <DisclaimerFooter />
       </div>
     </ChatDock>
   );

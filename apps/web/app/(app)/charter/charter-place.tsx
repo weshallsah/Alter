@@ -21,6 +21,7 @@ import { useUsdRate } from "@/lib/usd";
 import { cx } from "@/lib/cx";
 import { exitFast, spring } from "@/lib/motion";
 import type { Call, Charter, VaultView } from "@/lib/types";
+import { TestStockTag } from "@/components/disclaimers";
 import { ethText, parseEth, pauseCall } from "@/lib/vault-calls";
 import { useVaultState } from "@/lib/vault-state";
 
@@ -134,7 +135,7 @@ export function TokenLogos({ ids, symbols, none }: { ids: string[]; symbols: Map
           <li key={id} className="flex items-center gap-3">
             <TokenMark symbol={symbol ?? ""} tokenId={id} />
             <span className="flex flex-col">
-              <span className="text-[16px] leading-5 font-medium text-ink">{symbol ?? "Token"}</span>
+              <span className="text-[16px] leading-5 font-medium text-ink">{symbol ?? "Token"}<TestStockTag symbol={symbol} className="text-[13px]" /></span>
               <span className="text-[13px] leading-[18px] text-sub tabular-nums">{id}</span>
             </span>
           </li>
