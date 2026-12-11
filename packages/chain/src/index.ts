@@ -13,3 +13,4 @@ export * from "./prices.js";
 export * from "./auth.js";
 export * from "./transactions.js";
 export * from "./stocks.js";
+export * from "./reference-price.js";

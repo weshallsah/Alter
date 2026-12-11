@@ -2,6 +2,7 @@
 
 import { priceImpactPct } from "@alter/core";
 import { Disclaimers, TestStockTag } from "@/components/disclaimers";
+import { ReferencePrice } from "@/components/reference-price";
 import { cx } from "@/lib/cx";
 import type { TokenPool } from "@/lib/token-pool";
 import { ethBig } from "@/lib/vault-calls";
@@ -69,6 +70,7 @@ export function TokenPicker({
       <p aria-live="polite" className={cx("min-h-[18px] px-1 pt-2 text-[13px] leading-[18px]", line?.tone === "refuse" ? "text-refuse" : line?.tone === "warn" ? "text-ink" : "text-sub")} data-testid="token-pool">
         {line?.text ?? ""}
       </p>
+      {pool.state === "ready" ? <ReferencePrice symbol={pool.symbol} className="px-1" /> : null}
       <Disclaimers only={[1, 2, 3]} className="px-1 pt-1 text-[12px] leading-[16px] text-sub" />
     </div>
   );

@@ -1,4 +1,4 @@
-import type { Address } from "@alter/chain";
+import type { Address, ReferencePrice } from "@alter/chain";
 import type { Db } from "@alter/db";
 import type { Habit, PricePoint, Trade } from "@alter/core";
 import type { FastifyRequest } from "fastify";
@@ -37,6 +37,8 @@ export interface AppDeps {
   proxySecret?: string;
   /** Overrides of the per-route rate limits (see DEFAULT_LIMITS). */
   rateLimits?: Partial<Record<LimitName, Limit>>;
+  /** Display-only real stock reference prices (Base mainnet Chainlink, read-only). Defaults to the live cached reader. */
+  referencePrices?: () => Promise<ReferencePrice[]>;
   logger?: boolean;
   /** GET /agent/stream: how often it polls agent_events, its heartbeat, and when it ends so the browser reconnects. */
   agentStreamPollMs?: number;

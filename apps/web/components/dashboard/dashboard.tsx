@@ -29,6 +29,7 @@ import { DecisionTradeRow, RowSkeleton, TokenMark } from "./rows";
 import { DepositTray, RestoreAgentTray, RevokeTray, WithdrawTray } from "./vault-trays";
 import { SuggestionsTile } from "./suggestions-tile";
 import { TestStockTag } from "@/components/disclaimers";
+import { ReferencePrice } from "@/components/reference-price";
 import { CardsTile } from "./your-cards";
 
 const HOUR = 3_600_000;
@@ -196,6 +197,7 @@ function HoldingRow({ symbol, tokenId, amount, valueUsd }: { symbol: string; tok
         <p className="text-[13px] leading-[18px] text-sub tabular-nums">
           {ethBig(amount)} {symbol}
         </p>
+        <ReferencePrice symbol={symbol} />
       </div>
       <p className={cx("text-right text-[16px] leading-5 font-medium tabular-nums", valueUsd ? "text-ink" : "text-sub")}>
         {valueUsd === undefined ? <Skeleton width={56} height={12} radius={4} /> : (valueUsd ?? "Price unavailable")}
