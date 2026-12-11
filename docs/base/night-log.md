@@ -18,3 +18,12 @@
 - Not creating the base branch or committing while that session writes (a commit would capture a moving tree).
 - sed2Xbbf0: not on disk, not in git, not in any branch/stash. Name matches a GNU `sed -i` temp file (sed + 6 random chars) left transiently by the other session.
 - AlterVault.sol: HEAD and main identical (sha256 b1ab32eb07bd, SaucerSwap/Hedera). Working tree differs (53af526d1168): Uniswap V2 port, +36/-57, uncommitted. docs/base/vault.patch holds a diff of it.
+
+## 2026-12-12 ~01:00 IST - handover commit (me, sole writer)
+- Other session confirmed stopped: no node/pnpm/vitest/hardhat processes, no file changes in 2+ minutes, `git status -uall` hash identical twice (6636e502c4f89d27, 314 paths) one minute apart.
+- `git switch -c base` from feat/market-makers (ae4bd24); `git check-ignore` -> .gitignore:2 `.env.*` matches .env.base; not staged; no key value in the diff. Commit fa7c99d "Base port: work in progress".
+- Tests: core 149, chain 94, db 30, web 292, api 271, worker 88 all pass. contracts via docker.sh: 40 passing.
+- Build excluding contracts: all packages build except `scripts` (about 88 type errors in Hedera-era scripts + 1 in base-deploy.ts:204).
+- VAULT_BYTECODE == Hardhat artifact of working-tree AlterVault.sol (identical, 6150 bytes). walletAbi is a subset of the contract ABI (missing spentDay + 5 unused events).
+- docker.sh bumped contracts/package.json versions; reverted.
+- No transactions sent. No transactions possible yet: wallets unfunded.
