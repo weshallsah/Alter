@@ -14,7 +14,6 @@
     "@alter/chain": "workspace:*",
     "@alter/core": "workspace:*",
     "@phosphor-icons/react": "^2.1.10",
-    "@reown/appkit": "1.8.24",
     "canvas-confetti": "^1.9.4",
     "motion": "^14.9.1",
     "next": "^16.5.0",

@@ -3,10 +3,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useToast } from "@/components/toast";
 import { api } from "../client";
-import type { Call, Me } from "../types";
+import type { Call, Me, Status, Vault } from "../types";
 import { txUrl } from "../vault-calls";
 import type { Preferred, SendableTx, WalletBackend } from "./backend";
-import { NOT_CONFIGURED, walletConfigured, wcProjectId } from "./config";
+import { registerVault } from "./register-vault";
+import { vaultDeployArgs } from "./vault-deploy";
 import { plainWalletError, txIdOf } from "./errors";
 import { requestSignIn, signInSequence, type SignInRequest } from "./sign-in";
 
@@ -20,7 +21,6 @@ export interface Wallet {
   error: string | null;
   /** False until the first /me answer, so the top bar can hold a skeleton instead of guessing. */
   checked: boolean;
-  configured: boolean;
   connect: (preferred?: Preferred) => Promise<string>;
   disconnect: () => Promise<void>;
   /** Fetches the nonce and the exact message, so the tray can show it before signing. */
@@ -31,6 +31,11 @@ export interface Wallet {
    * owner moves funds out of it (pass it for a vault just deployed).
    */
   signCall: (call: Call, opts?: { vault?: string | readonly string[] } & LateOpts) => Promise<string>;
+  /**
+   * The owner's wallet deploys a new vault (owner_ = the connected account) with these limits, then Alter's api is told
+   * its address and transaction hash and verifies it on chain. Resolves to the saved vault.
+   */
+  deployVault: (limits: { perTradeEth: string; dailyEth: string }) => Promise<Vault>;
   /** Gives up on a wallet that never answered: the pending signature rejects and the status resets. */
   cancelSigning: () => void;
   refresh: () => Promise<Me | null>;
@@ -60,12 +65,8 @@ async function fetchMe(): Promise<Me | null> {
   return (await res.json()) as Me;
 }
 
-// The wallet bundle is large; it loads on first use or after first paint, never before.
-// The condition is spelled out so the bundler drops the dev signer branch from production builds.
-const loadBackend = (): Promise<WalletBackend> =>
-  process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_DEV_SIGNER === "1"
-    ? import("./dev-backend").then((m) => m.createDevBackend())
-    : import("./walletconnect").then((m) => m.createWalletConnectBackend(wcProjectId));
+// The wallet code loads on first use or after first paint, never before.
+const loadBackend = (): Promise<WalletBackend> => import("./injected-backend").then((m) => m.createInjectedBackend());
 
 export function WalletProvider({ children }: { children: ReactNode }) {
   const toast = useToast();
@@ -85,7 +86,6 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const backendRef = useRef<Promise<WalletBackend> | null>(null);
 
   const backend = useCallback(() => {
-    if (!walletConfigured) return Promise.reject(new Error(NOT_CONFIGURED));
     backendRef.current ??= loadBackend().catch((err) => {
       backendRef.current = null;
       throw err;
@@ -164,7 +164,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
         applyMe(next);
         setStatus(next ? "ready" : "idle");
         // Warm the signer once the page is up, so the first signature does not wait on the bundle.
-        if (next && walletConfigured) {
+        if (next) {
           const warm = () => void backend().catch(() => {});
           if ("requestIdleCallback" in window) requestIdleCallback(warm, { timeout: 4000 });
           else setTimeout(warm, 1500);
@@ -280,6 +280,38 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       }, opts?.onLate),
     [execute],
   );
+
+  const deployVault = useCallback(
+    async (limits: { perTradeEth: string; dailyEth: string }) => {
+      const signedIn = meRef.current;
+      if (!signedIn) throw new Error("Sign in with your wallet first.");
+      setStatus("signing");
+      setError(null);
+      try {
+        const status = await api<Status>("/status");
+        // Built (and checked) before the wallet is asked anything.
+        const args = vaultDeployArgs({ agent: (status.agent as { address?: string; accountId?: string } | null)?.address ?? status.agent?.accountId, ...limits });
+        const deployed = await cancellable(
+          (async () => {
+            const b = await backend();
+            const connected = (await b.restore()) ?? (await b.connect("any"));
+            setAccount(connected);
+            if (connected.toLowerCase() !== signedIn.accountId.toLowerCase()) {
+              throw new Error(`Your wallet is on ${connected}, but you signed in as ${signedIn.accountId}. Switch accounts in your wallet.`);
+            }
+            return b.deploy(connected, args);
+          })(),
+        );
+        const vault = await registerVault(deployed.address, deployed.txHash);
+        setStatus("ready");
+        return vault;
+      } catch (err) {
+        return fail(err);
+      }
+    },
+    [backend, cancellable, fail, setAccount],
+  );
+
   const value = useMemo<Wallet>(
     () => ({
       account,
@@ -287,17 +319,17 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       status,
       error,
       checked,
-      configured: walletConfigured,
       connect,
       disconnect,
       prepareSignIn,
       signIn,
       signCall,
+      deployVault,
       cancelSigning,
       refresh,
       lateSigns,
     }),
-    [account, me, status, error, checked, connect, disconnect, prepareSignIn, signIn, signCall, cancelSigning, refresh, lateSigns],
+    [account, me, status, error, checked, connect, disconnect, prepareSignIn, signIn, signCall, deployVault, cancelSigning, refresh, lateSigns],
   );
 
   return <WalletContext.Provider value={value}>{children}</WalletContext.Provider>;

@@ -2,9 +2,9 @@
 
 import type { ReactNode } from "react";
 import { CopyId, TxError, TxReview, TxSending, TxSuccess, useInlineIds } from "@/components/tx";
-import { api } from "@/lib/client";
 import { cx } from "@/lib/cx";
 import type { Vault } from "@/lib/types";
+import type { Wallet } from "@/lib/wallet";
 import { shortAddress } from "@/lib/address";
 import { depositCall, parseAmount, parseLimits } from "./model";
 
@@ -28,19 +28,18 @@ export function setupLimits(perTrade: number | null, daily: number | null): Limi
   return limitsFor(0.001);
 }
 
-/** POST /vault with the typed limits. Alter pays the deploy. */
-export async function deployVault(limits: Limits): Promise<Vault> {
+/** The owner's wallet deploys the vault with the typed limits and pays the fee; Alter's api then verifies and saves it. */
+export async function deployVault(wallet: Pick<Wallet, "deployVault">, limits: Limits): Promise<Vault> {
   const parsed = parseLimits(limits.perTrade, limits.daily);
   if (!parsed.ok) throw new Error(parsed.error);
-  const r = await api<{ vault: Vault; deployTx: string }>("/vault", "POST", parsed.value);
-  return r.vault;
+  return wallet.deployVault({ perTradeEth: limits.perTrade.trim(), dailyEth: limits.daily.trim() });
 }
 
 export function ExplainContent({ lead }: { lead: string }) {
   return (
     <div>
       <p className="text-[16px] leading-[1.4] tracking-[-0.01em] text-[var(--tx-ink)]">{lead}</p>
-      <p className="mt-4 text-[14px] leading-[1.4] text-[var(--tx-sub)]">The agent cannot go past the limits you set in it. Alter pays the deploy.</p>
+      <p className="mt-4 text-[14px] leading-[1.4] text-[var(--tx-sub)]">The agent cannot go past the limits you set in it. Your wallet deploys it and pays the small network fee.</p>
     </div>
   );
 }
@@ -66,7 +65,7 @@ export function DeployContent({ vault, busy, error, celebrate }: { vault: Vault 
     );
   }
   if (error && !busy) return <TxError reason={error} title="The vault wasn't deployed" />;
-  return <TxSending text="Deploying with your limits on Base Sepolia. About 15 seconds." />;
+  return <TxSending text="Confirm the new vault in your wallet. It deploys with your limits on Base Sepolia, about 15 seconds." />;
 }
 
 export function FundContent({

@@ -6,12 +6,11 @@ import { Skeleton, SkeletonText } from "@/components/skeleton";
 import { Tray, TrayTrigger, useTray, type TrayHandle, type TrayStep } from "@/components/tray";
 import { cx } from "@/lib/cx";
 import { useWallet, type SignInRequest } from "@/lib/wallet";
-import { NOT_CONFIGURED } from "@/lib/wallet/config";
 
 type WalletChoice = "any";
 
 const CHOICES: { id: WalletChoice; name: string; note: string }[] = [
-  { id: "any", name: "Your wallet", note: "Any wallet that speaks WalletConnect" },
+  { id: "any", name: "Your wallet", note: "MetaMask or Coinbase Wallet in this browser" },
 ];
 
 const STEP = { choose: 0, connecting: 1, signIn: 2, done: 3 } as const;
@@ -193,7 +192,7 @@ function ConnectFlow({ tray }: { tray: TrayHandle }) {
           </div>
         </div>
       ),
-      primary: { label: "Continue", onClick: () => setStep(STEP.connecting), disabled: !wallet.configured },
+      primary: { label: "Continue", onClick: () => setStep(STEP.connecting) },
     },
     {
       key: "connecting",
@@ -244,7 +243,7 @@ function ConnectFlow({ tray }: { tray: TrayHandle }) {
     },
   ];
 
-  const shownError = !wallet.configured && step === STEP.choose ? NOT_CONFIGURED : error;
+  const shownError = error;
 
   return (
     <Tray

@@ -1,6 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 
-// The app runs against the mock in e2e/mock.mjs: the api origin is a dead port and the dev signer is answered by the test.
+// The app runs against the mock in e2e/mock.mjs: the api origin is a dead port and the wallet is a fake window.ethereum the test injects.
 const PORT = Number(process.env.E2E_PORT ?? 3018);
 const baseURL = `http://127.0.0.1:${PORT}`;
 
@@ -17,6 +17,6 @@ export default defineConfig({
     url: baseURL,
     reuseExistingServer: true,
     timeout: 180_000,
-    env: { NEXT_PUBLIC_DEV_SIGNER: "1", API_URL: "http://127.0.0.1:9", NEXT_PUBLIC_DEFAULT_TOKEN: "0x0000000000000000000000000000000000120f46" },
+    env: { API_URL: "http://127.0.0.1:9", NEXT_PUBLIC_DEFAULT_TOKEN: "0x0000000000000000000000000000000000120f46" },
   },
 });

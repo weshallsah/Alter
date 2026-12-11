@@ -5,8 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WalletBackend } from "./backend";
 
 const backend = vi.hoisted(() => ({ execute: vi.fn(), restore: vi.fn(async () => "0x000000000000000000000000000000000000002a") }));
-vi.mock("./config", async (orig) => ({ ...(await orig<object>()), walletConfigured: true }));
-vi.mock("./walletconnect", () => ({ createWalletConnectBackend: async () => backend as unknown as WalletBackend }));
+vi.mock("./injected-backend", () => ({ createInjectedBackend: async () => backend as unknown as WalletBackend }));
 
 import { CANCELLED, WalletProvider, useWallet, type Wallet } from "./provider";
 

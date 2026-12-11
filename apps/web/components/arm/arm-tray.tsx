@@ -158,7 +158,7 @@ export function ArmTray({
 
   const deploy = () =>
     task("Deploying", async (alive) => {
-      const made = await deployVault(limits);
+      const made = await deployVault(wallet, limits);
       if (!alive()) return;
       setVault(made);
       setCelebrate((c) => ({ ...c, vault: claimFirst(wallet.me?.accountId, "vault") }));

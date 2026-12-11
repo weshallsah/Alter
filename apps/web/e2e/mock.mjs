@@ -1,5 +1,5 @@
 // A mock Alter api, Base Sepolia RPC and wallet for Playwright: every request the page makes is answered here.
-// The wallet is the dev signer's browser side; its /api/dev-signer calls are answered with fake transaction IDs,
+// The wallet is a fake injected window.ethereum (see fakeWallet below) that answers with fake transaction hashes,
 // so nothing reaches Base Sepolia.
 import * as F from "./fixtures.mjs";
 
@@ -64,6 +64,39 @@ export async function mock(page, state, base) {
     return route.fulfill({ json: Array.isArray(call) ? call.map(answer) : answer(call ?? {}) });
   });
 
+  // The wallet: window.ethereum on Base Sepolia whose signatures and sends are answered by the test.
+  await page.exposeFunction("__alterWalletSend", async () => {
+    await sleep(state.signDelay);
+    const hash = `0x${(seq++).toString(16).padStart(64, "0")}`;
+    state.signed_txs.push(hash);
+    return hash;
+  });
+  await page.addInitScript((account) => {
+    const receipts = new Set();
+    window.ethereum = {
+      isMetaMask: true,
+      async request(args) {
+        const { method } = args;
+        if (method === "eth_chainId") return "0x14a34";
+        if (method === "eth_accounts" || method === "eth_requestAccounts") return [account];
+        if (method === "wallet_switchEthereumChain") return null;
+        if (method === "personal_sign") return `0x${"ab".repeat(65)}`;
+        if (method === "eth_sendTransaction") {
+          const hash = await window.__alterWalletSend();
+          receipts.add(hash);
+          return hash;
+        }
+        if (method === "eth_blockNumber") return "0x10";
+        if (method === "eth_getTransactionReceipt") {
+          const hash = args.params[0];
+          if (!receipts.has(hash)) return null;
+          return { status: "0x1", blockNumber: "0x1", blockHash: `0x${"1".repeat(64)}`, transactionHash: hash, transactionIndex: "0x0", from: account, to: null, cumulativeGasUsed: "0x1", gasUsed: "0x1", effectiveGasPrice: "0x1", logs: [], logsBloom: `0x${"0".repeat(512)}`, type: "0x2", contractAddress: null };
+        }
+        throw new Error(`unmocked wallet method ${method}`);
+      },
+    };
+  }, F.ACC);
+
   await page.route(new RegExp(`^${origin}/api/`), async (route) => {
     const req = route.request();
     const url = new URL(req.url());
@@ -78,16 +111,6 @@ export async function mock(page, state, base) {
     })();
     const json = (b, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(b) });
     if (m !== "GET") state.posts.push({ path: p, method: m, body });
-
-    // The wallet.
-    if (p === "/dev-signer") {
-      if (m === "GET") return json({ accountId: F.ACC });
-      if (body?.method === "personal_sign") return json({ signature: `0x${"ab".repeat(65)}` });
-      await sleep(state.signDelay);
-      const transactionId = `0x${(seq++).toString(16).padStart(64, "0")}`;
-      state.signed_txs.push(transactionId);
-      return json({ transactionId, status: "success" });
-    }
 
     // Sign-in.
     if (p === "/auth/nonce") {
