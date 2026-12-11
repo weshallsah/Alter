@@ -1,74 +1,93 @@
 ![alter](brand/banner.png)
 
-alter reads how you already trade on saucerswap, finds the habit you keep repeating, and runs it for you. it trades from a vault you own, inside limits you set, and checks with you first when a trade is bigger than you allowed. built for ethglobal agentic markets, for hedera's smartest defi agent prize.
+alter learns the habits in how you trade, turns each one into a card you can replay and arm, and runs it for you from a vault you own, inside limits you set. it checks with you first when a trade is bigger than you allowed. it runs on **Base Sepolia** (chain id 84532), a test network.
 
-watch the demo: https://youtu.be/HTQevTmA6UE
+## read this first
 
-try it at https://app.altrego.org with a hashpack wallet on testnet. the landing is https://altrego.org.
-
-testnet only. test HBAR has no value, nothing here is financial advice, and nothing touches mainnet.
+- **the test tokens are not real stocks.** `tAAPL`, `tNVDA` and `tTSLA` are play tokens we deploy on Base Sepolia for the demo. they are named "Test AAPL (testnet, not a real stock)" and so on. they carry no claim on any company's shares and have no value.
+- **tokenized stocks are only for eligible people outside the United States.** real tokenized stocks are not offered to people in the US. alter's test tokens are not that product, and nothing here invites anyone to buy a real one.
+- **alter gives no investment advice.** it finds patterns in what you already did and runs the rule you approve. it makes no claim about profit, and a rule fitted to your past promises nothing about the future.
+- testnet only. test ETH has no value, and nothing here touches mainnet.
 
 ## the idea in one minute
 
-every trading bot makes you write rules. most people can't, but they already have habits. maybe you always buy SAUCE when it drops half a percent, usually 2 HBAR at a time. alter reads your past swaps from the hedera mirror node and finds that pattern with plain code, no model guessing.
+every trading bot makes you write rules. most people can't, but they already have habits, for example buying a token after it dips half a percent, usually the same size. alter finds that pattern in your past trades with plain code, no model guessing.
 
-the habit becomes a card. before you turn it on, alter replays it over your own history so you can see it would've fired when you actually bought. you arm it, and from then on the agent watches the pool and buys for you when the same thing happens again.
-
-it isn't a guess that people trade like this. we ran alter's own habit finder, read only, over the 31 most active saucerswap traders on mainnet: 13 of the 27 with 5 or more swaps (48%) have a habit alter could arm, typically a buy after a 1% drop. method and limits in [docs/habit-study.md](docs/habit-study.md).
+the habit becomes a card. before you turn it on, alter replays it over your own history so you can see it would have fired when you actually traded. you arm it, and from then on the agent watches the pool and trades for you when the same thing happens again.
 
 ## what you do in the app
 
-1. connect hashpack to log in.
-2. habits shows what alter found in your trades, every trade linked to hashscan.
-3. arm a card. alter deploys your vault, you allow the token and put HBAR in. you can also make your own card and set every number yourself. one card per token stays armed.
+1. connect an injected browser wallet (MetaMask or Coinbase Wallet). the app asks it to switch to Base Sepolia (84532) and refuses any other chain. sign-in is a signed message (EIP-191), no gas.
+2. habits shows what alter found in your trades.
+3. arm a card. you create your vault from your own wallet, allow the token and put ETH in. you can also make your own card and set every number yourself. several cards can be armed at once, including several on the same token (an exact copy of an armed card is refused, and at most 10 cards are armed per owner).
 4. the dashboard shows the agent's trades as they happen.
-5. approvals is where trades over your limit wait for your ok. nothing runs until you give it.
-6. charter is your limits. change one any time, the change is logged on hedera.
-7. chat does everything the app does without leaving it. ask "why did you buy?" and it answers with sources from the log. ask it to make a card, deposit, withdraw, approve a trade or change a limit and that step opens right in the chat. you still sign every change in your wallet.
+5. approvals is where a trade over your limit waits for your ok. nothing runs until you give it, and a request expires after 30 minutes.
+6. charter is your limits. change one any time, from your wallet.
+7. chat does what the app does without leaving it. ask "why did you buy?" and it answers with sources from the log. ask it to make a card, deposit, withdraw, approve a trade or change a limit and that step opens in the chat. you still sign every change in your wallet.
 
 turn on advanced in the account menu to see the agent console, a step by step trace of every decision.
 
+pages that are not yet confirmed working on Base are listed in `docs/base/handover.md`.
+
 ## how it works
 
-![how alter works](docs/architecture.png)
+three things run. the web app is what you click. the api logs you in, reads your history and prepares owner actions. the worker is the agent, it wakes up every 5 seconds (`WORKER_INTERVAL_MS`).
 
-three things run. the web app is what you click. the api logs you in, reads your history, deploys vaults and prepares owner actions. the worker is the agent, it wakes up every 5 seconds.
+each pass the worker reads the pool price, checks every armed card against it, and when a card matches it asks one function, `evaluate()` in `packages/core/src/evaluate.ts`, what to do. there are three answers.
 
-each pass the worker reads the pool price, checks every armed card against it, and when a card matches it asks one function, `evaluate()`, what to do. there are only three answers.
+- allow: the trade is inside every limit, so the agent calls `swap()` (a buy) or `sell()` (a sale) on your vault and it happens.
+- ask: the only problem is that the trade is bigger than your per-trade limit. the agent writes an approval row that expires after 30 minutes. you approve it in the app and your own wallet sends `ownerSwap` or `ownerSell`. the approval is bound to the exact token, amount and minimum output the agent proposed.
+- refuse: it breaks a rule (paused, token not allowed, daily cap used up, slippage), so nothing trades and the log says which rule.
 
-allow means the trade is inside every limit, so the agent calls `swap()` on your vault and it happens. ask means the only problem is the trade is bigger than your per trade limit, so the agent creates a hedera scheduled transaction that runs only after you approve it. refuse means it breaks a rule (paused, banned token, daily cap used up, slippage), so nothing trades and the log says which rule.
+every decision, refusals included, is stored in the append-only `decisions` table in postgres (triggers reject updates and deletes). the vault's own `Swapped` and `Sold` events and Basescan links are the on-chain proof of what traded. there is no separate on-chain decision log, and the table is a record of what the agent did, not proof that it was right.
 
-every decision, refusals too, goes to an HCS topic with a hash of the trades the habit was learned from. only the agent can write to it and nobody can edit it, so it's a tamper evident record of what the agent did. it doesn't prove the agent was right.
+## the agent can buy and sell
 
-## the hedera prize
-
-the agent decides and acts on its own. it watches the pool, checks your armed cards, picks allow, ask or refuse for each trade, then swaps or schedules. here's what it covers from the smartest defi agent extra points.
-
-- live data. it reads the SaucerSwap pool price from the mirror node every 5 seconds and reacts to the move.
-- guardrails. the vault contract enforces the per trade limit, the daily cap and the token allowlist, and anything over your limit waits for your approval as a scheduled transaction.
-- audit trail on HCS. every decision, refusals included, is logged with the rule that decided it and a hash of the trades the habit came from.
-
-it doesn't do multiple agents, x402 or an on-chain agent identity.
-
-the decision itself is `evaluate()` in `packages/core/src/evaluate.ts`, called from the agent loop in `apps/worker/src/agent.ts`. the real swap from the demo is https://hashscan.io/testnet/transaction/0.0.11744667@1796494424.919612118
+a card is either a buy card or a sell card (`side` in `packages/core/src/schemas.ts`). the vault has both `swap()` (ETH for token) and `sell()` (token for ETH) for the agent, and `ownerSwap()` / `ownerSell()` for you. a sale is held to the same per-trade limit and daily cap as a buy: the ETH it brings in is measured after the swap, and over either limit the whole sale reverts. a vault from before selling existed cannot sell, the worker skips it (`vault_cannot_sell`). every vault deployed for Base reports `version() == 2`.
 
 ## your vault
 
-`AlterVault` is a small contract you own that holds the HBAR the agent trades with. the agent's key can call one function, `swap()`, and the contract itself checks the pause, the token allowlist, the per trade limit and the daily cap. a buggy or hacked agent still can't go past them, the call reverts.
+`AlterVault` is a small contract you own that holds the ETH the agent trades with. it swaps through the Uniswap V2 router on Base Sepolia. the agent's key can call `swap()` and `sell()`, and the contract itself checks the pause, the token allowlist, the per-trade limit and the daily cap. a buggy or hacked agent still cannot go past them, the call reverts.
 
-you can withdraw, pause, change limits or take the agent's key away at any time, all from your own wallet. the backend never holds your key. the only keys on the server are the agent's (trades) and a deployer's (pays about 2.1 test HBAR per new vault).
+you can withdraw, pause, change limits, change the allowlist or take the agent's key away at any time, from your own wallet. the backend never holds your key.
 
-the vault limits how much the agent can spend, so how much it can lose. it doesn't judge whether a trade is smart.
+there is no owner key on the server. the owner is whatever wallet you connect. the only static keys in the project are:
+
+- the agent key (worker): signs `swap()` and `sell()` only.
+- the deployer key: deploys the test tokens and pools, testnet demo only.
+- the market-mover key: makes a real swap to move a test pool's price for the demo, testnet demo only.
+
+a throwaway in-memory owner is allowed only inside the scripted smoke test (dev only, never written to disk).
+
+the vault limits how much the agent can spend, so how much it can lose. it does not judge whether a trade is smart.
+
+## safety limits
+
+the demo values are in `scripts/base-deploy.ts`:
+
+| limit | demo value |
+|---|---|
+| per trade (`perTradeLimit`) | 0.0002 ETH |
+| daily cap (`dailyCap`) | 0.002 ETH |
+| vault deposit | 0.005 ETH |
+| pool seed per test token | 0.01 ETH |
+| smallest card size (`CARD_MIN_SIZE_ETH`) | 0.00005 ETH |
+| approval life | 30 minutes |
+| agent fee budget (`MAX_AGENT_GAS_ETH_PER_OWNER_DAY`) | 0.002 ETH a day per owner (default) |
+
+contract calls the app sends carry gas caps (`CALL_GAS_CAPS` in `packages/core`). the app refuses any chain other than 84532.
 
 ## how a habit is found
 
-a buy is a swap of HBAR for a token, and its dip is how much the pool price fell just before it. alter tries windows of 1, 5, 15, 60 and 240 minutes and keeps the shortest one that explains most of your buys.
+a buy is a swap of ETH for a token, and its dip is how much the pool price fell just before it. alter tries windows of 1, 5, 15, 60 and 240 minutes and keeps the shortest one that explains most of your buys. sells get the same treatment on the other side.
 
-a habit needs at least 5 buys of one token after a drop of 0.2% or more. fewer and you get "0 habits found", never a forced one. a drop you caused yourself by selling doesn't count.
+a habit needs at least 5 trades of one token after a move of 0.2% or more. fewer and you get "0 habits found", never a forced one. a move you caused yourself doesn't count.
 
-the card triggers at 0.8x your median dip, buys your median size, and waits half your usual gap between trades. you can edit every number before arming.
+the card triggers at 0.8x your median move, trades your median size, and waits half your usual gap between trades. you can edit every number before arming. a card stops buying when the token reaches 50% of the wallet.
 
-the replay uses the same matching code as the live agent, over the same history, and shows matched, extra and missed counts. no profit or loss numbers anywhere, because a card fitted to your past can't promise anything about the future.
+the replay uses the same matching code as the live agent, over the same history, and shows matched, extra and missed counts. no profit or loss numbers anywhere.
+
+history on Base means the vault's own trades (its `Swapped` and `Sold` events) plus seeded history, with pool prices rebuilt from the pair's `Sync` events. trades you made on other venues are out of scope.
 
 ## where the llm is
 
@@ -76,74 +95,54 @@ habits, the replay and every trade decision are plain code. the llm (claude) doe
 
 the worker never sees text, only confirmed cards. without `LLM_API_KEY` the app still works, chat just says it needs a key.
 
-## live on testnet
-
-agent account 0.0.11744667, decision log topic 0.0.11744683, vault deployer 0.0.11746818. the market mover 0.0.11733146 is a second account we control, explained under disclosures.
-
-from the demo recording on 5 dec 2026, all real testnet transactions:
-
-- a vault deployed for the demo owner: https://hashscan.io/testnet/contract/0.0.11749671
-- the agent buying 2 HBAR of SAUCE after a 0.7% dip: https://hashscan.io/testnet/transaction/0.0.11744667@1796494424.919612118
-- a trade over a 1 HBAR limit, scheduled until the owner approved it: https://hashscan.io/testnet/schedule/0.0.11749754
-- the decision log: https://hashscan.io/testnet/topic/0.0.11744683
-
-## why hedera
-
-two parts of alter would be hard or too expensive to do elsewhere.
-
-the decision log. the agent writes every decision, refusals too, to an HCS topic. a message costs about 0.001 HBAR at a fixed price, so logging every check is affordable even when nothing trades. on a chain where fees follow gas prices, logging refusals would be the first thing cut.
-
-the approval step. a trade over your limit becomes a native hedera scheduled transaction that only runs once you sign it. there is no relayer, no extra contract and no off chain queue holding the trade. the network holds it until you approve or it expires.
-
-the rest uses hedera too. `AlterVault` is a hedera smart contract that associates its tokens through the HTS system contract (`0x167`). trades go through saucerswap. habits and prices are read from the mirror node. you log in and sign with hashpack.
-
-## hedera impact
-
-every active user creates real network activity, not just reads.
-
-| action | hedera transactions |
-|---|---|
-| arm the first card | 1 vault contract deploy, token association through HTS, the owner's deposit and limits |
-| each trade the agent makes | 1 contract call (`swap()`) and 1 HCS message |
-| each refusal | 1 HCS message |
-| each trade over the limit | 1 scheduled transaction and the owner's signature, plus 1 HCS message |
-| each charter change | 1 or more owner calls on the vault (`setLimits`, `setTokenAllowed`) |
-
-an illustration, not a measurement: a user with one armed card that triggers 3 times a day, refuses 2 times and asks once every other day makes about 9 to 10 transactions a day. 1,000 such users is about 10,000 transactions a day. 10,000 users is about 100,000 a day, a little over 1 TPS on average from users who would otherwise make a few swaps a week by hand.
-
-every user needs a hedera account, and every vault is a new contract on hedera. the plan to reach new users, including people without an account yet, is in [docs/business.md](docs/business.md).
-
 ## what's in the repo
 
-`apps/web` is the app, next 16, wallet through walletconnect.
+`apps/web` is the app (Next.js 16), with an injected wallet through the browser.
 
-`apps/api` is the rest api. wallet log in, habits, cards, charter, approvals, chat, vault deploy. every query is scoped to the logged in account.
+`apps/api` is the rest api: sign-in, habits, cards, charter, approvals, chat. every query is scoped to the logged in account.
 
-`apps/worker` is the agent loop and the HCS writer.
+`apps/worker` is the agent loop, orders and approvals.
 
-`packages/core` is pure code with no I/O. habit extraction, the replay, `matchCard()` and `evaluate()`. the only path to a trade goes through here.
+`packages/core` is pure code with no I/O: habit extraction, the replay, `matchCard()` and `evaluate()`. the only path to a trade goes through here.
 
-`packages/chain` is the hedera helpers. history reader, pool prices, vault calls with decoded reverts, scheduled transactions.
+`packages/chain` is the viem helpers: pool prices, vault calls with decoded reverts, chunked log scanning, history, sign-in verification.
 
-`packages/db` is the drizzle schema. the decisions table is append only, triggers reject updates and deletes.
+`packages/db` is the drizzle schema. the decisions table is append only.
 
-`contracts` is `AlterVault.sol` and its tests. `scripts` is the setup and demo scripts.
+`contracts` is `AlterVault.sol`, `TestStock.sol` and the tests. `scripts` is the Base deploy and check scripts.
 
-## run it
+architecture notes for the port are in `docs/base/`. the earlier Hedera version of the project, its docs and demo notes are kept under `docs/hedera/` and are not maintained.
 
-with docker, this starts postgres, runs migrations, then the api, worker and web app. without a `.env` it still starts and the app tells you what's missing.
+## run it (local Docker Compose only)
+
+requirements: Docker with Compose, a Base Sepolia RPC (the public one works for reads), an injected wallet with a little Base Sepolia ETH, and for the agent a funded agent account.
 
 ```sh
 cp .env.example .env
 docker compose up --build
 ```
 
-the app is on http://localhost:3000 and the api health check on http://localhost:3001/health.
+this starts postgres, runs migrations once, then the api, worker and web app. the app is on http://localhost:3000 and the api health check on http://localhost:3001/health. nothing is hosted anywhere.
 
-without docker you need node 22.10+, pnpm and a postgres you can reach.
+**status of the config files (unverified, 2026-12-12):** `docker-compose.yml` and `.env.example` in this branch still carry the Hedera-era variable names (`HEDERA_*`, `SAUCERSWAP_ROUTER`, `HCS_TOPIC_ID`, `OWNER_KEY`). the Base code reads these instead, see `packages/chain/src/env.ts`, and `docs/base/handover.md`:
+
+| variable | meaning |
+|---|---|
+| `BASE_RPC_URL` | JSON-RPC endpoint, default `https://sepolia.base.org` |
+| `BASE_CHAIN_ID` | must be `84532` or the code refuses to run |
+| `BASESCAN_URL` | explorer, default `https://sepolia.basescan.org` |
+| `V2_ROUTER`, `WETH` | Uniswap V2 router and WETH on Base Sepolia (required) |
+| `BASE_LOGS_MAX_RANGE` | blocks per `eth_getLogs` request, default 200 |
+| `AGENT_KEY` | agent private key (worker only) |
+| `DATABASE_URL`, `SESSION_SECRET`, `APP_ORIGIN`, `PROXY_SECRET` | database and sessions |
+| `LLM_PROVIDER`, `LLM_MODEL`, `LLM_API_KEY` | optional, for chat and wording |
+| `TOKENIZED_STOCKS_API_URL` | optional override for the reference stock list used by the deploy script |
+
+there is no `OWNER_KEY`: the owner signs in the browser wallet. `.env` and `.env.base` are git ignored, never commit or print them.
+
+without docker you need node 22.10+, pnpm and a postgres you can reach:
 
 ```sh
-cp .env.example .env
 pnpm install
 pnpm --filter "!@alter/contracts" -r build
 pnpm db:migrate
@@ -152,34 +151,32 @@ pnpm dev:worker
 pnpm dev:web
 ```
 
-every env variable has a one line comment in `.env.example`. `.env` is git ignored, never commit it. to set up testnet accounts from scratch, `pnpm --filter @alter/scripts create-account AGENT 30` makes the agent and `pnpm --filter @alter/scripts check-env` checks everything without printing a key.
+to repeat the demo by hand see [docs/base/run-demo.md](docs/base/run-demo.md).
 
-tests, the second one runs the solidity tests in a container.
-
-```sh
-pnpm --filter "!@alter/contracts" -r test
-sh contracts/docker.sh test
-```
-
-to make the price dip for a demo, this moves the SAUCE pool about 0.7% down with one real swap. a positive number moves it up.
+## tests and builds
 
 ```sh
-pnpm --filter @alter/scripts market-mover -0.7
+pnpm -r --workspace-concurrency=1 test            # all packages (contracts is skipped by pnpm on Windows)
+pnpm --filter "!@alter/contracts" -r build        # tsc and the Next.js build
+sh contracts/docker.sh test                       # solidity tests in a container
+pnpm --filter @alter/web e2e                      # playwright specs against a mock api
 ```
+
+last verified in the handover on 2026-12-12: core 149, chain 94, db 30, web 292, api 271, worker 88 tests green; solidity 40 passing. the `scripts` package did not build at that time because of Hedera-era scripts (see handover). `contracts/docker.sh` bumps `contracts/package.json`, revert it with `git checkout -- contracts/package.json`.
 
 ## disclosures
 
-the price moves in the demo are staged. the testnet SAUCE pool barely moves on its own, so `scripts/market-mover.ts` swaps from a second account we control to move it. the agent isn't told when that runs, it only sees the price change, so its reaction is real but the market event isn't.
+the price moves in a demo are staged. a test pool barely moves on its own, so a second account we control (the market mover) makes a real swap to move it. the agent is not told when that runs, it only sees the price change, so its reaction is real but the market event isn't.
 
-the demo owner's history is seeded. a new wallet has no trades, so `scripts/seed-history.ts` made real testnet swaps that show one habit. each carries the memo `alter:seeded-demo-data` and the app marks habits built on them.
+a demo owner's history can be seeded, and the app marks habits built on seeded data.
 
-the numbers are small, dips around half a percent and trades of 1 to 2 HBAR, because moving the pool further costs more test HBAR than we have.
+the numbers are tiny on purpose: trades of about 0.0001 ETH, because the test ETH we hold is limited.
 
 "learns" means alter measures what you did (medians over your own trades) and proposes a rule you approve. it isn't a trained model and it makes no claim about profit.
 
-an approved ask can still fail. the scheduled trade fixes its minimum output at the price the agent saw, so if the price bounced back before you approved, the swap reverts and nothing trades.
+an approved ask can still fail. the approval fixes its minimum output at the price the agent saw, so if the price moved before you approved, the swap reverts and nothing trades.
 
-more in `DEMO.md` (the demo click by click) and `AI_USAGE.md` (which parts were written with ai). the logo, wordmark and app icon (svg, and png from 128 to 1024) are in `brand/`.
+the logo, wordmark and app icon are in `brand/`. which parts were written with ai is in `AI_USAGE.md`.
 
 ## license
 

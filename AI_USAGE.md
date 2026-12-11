@@ -1,6 +1,6 @@
 # AI usage
 
-For hackathon disclosure: how we used AI tools to build Alter, and where Alter itself calls an LLM.
+For hackathon disclosure: how we used AI tools to build Alter, and where Alter itself calls an LLM. Parts below that name Hedera, HCS or scheduled transactions describe the earlier Hedera version; the Base Sepolia port is described in the README and docs/base/.
 
 ## How we built it
 
@@ -8,7 +8,7 @@ We designed and architected Alter: the product idea, the habits-as-cards model, 
 
 We wrote a large part of the code ourselves and used Claude Code (Anthropic) as a pair programmer for the rest: implementing parts of the packages from our specs, writing tests, scripting testnet deploys and on-chain checks, and speeding up refactors. We reviewed and directed all of its work and made every scope and design decision.
 
-We also used separate AI reviewers, which wrote none of the code, to audit it. Their findings and what we fixed are in [docs/review_log.md](docs/review_log.md). Claude Code also helped produce the demo video, the architecture diagram and the logo set.
+We also used separate AI reviewers, which wrote none of the code, to audit it. Their findings and what we fixed are in [docs/hedera/review_log.md](docs/review_log.md). Claude Code also helped produce the demo video, the architecture diagram and the logo set.
 
 ## At runtime
 
@@ -24,8 +24,8 @@ Finding habits, the replay and every trading decision are plain code in `package
 
 - Unit tests in every package: habit extraction and replay on fixture histories, every verdict of `evaluate()`, swap and price parsing against recorded mirror-node responses, the api routes including chat tools, the worker, the web app, and Solidity tests for every revert path of the vault.
 - Playwright end-to-end tests of the web app against a mock api.
-- Real checks on Hedera testnet, linked in the [README](README.md): a swap through the vault, an over-limit revert, the agent trading on its own after a price move, an over-limit trade approved through a scheduled transaction, a banned-token refusal and a paused vault rejecting a trade. The gate scripts and their results are in [docs/harness.md](docs/harness.md), [docs/gate_log.md](docs/gate_log.md) and [docs/gate_run.md](docs/gate_run.md).
-- Facts about Hedera and SaucerSwap were taken from their documentation or tested on testnet, and are recorded in [STEP0_REPORT.md](STEP0_REPORT.md).
+- Real checks on Hedera testnet, linked in the old Hedera README (see git history): a swap through the vault, an over-limit revert, the agent trading on its own after a price move, an over-limit trade approved through a scheduled transaction, a banned-token refusal and a paused vault rejecting a trade. The gate scripts and their results are in [docs/hedera/harness.md](docs/harness.md), [docs/hedera/gate_log.md](docs/gate_log.md) and [docs/hedera/gate_run.md](docs/gate_run.md).
+- Facts about Hedera and SaucerSwap were taken from their documentation or tested on testnet, and are recorded in [docs/hedera/STEP0_REPORT.md](docs/hedera/STEP0_REPORT.md).
 
 ## Third-party code
 
