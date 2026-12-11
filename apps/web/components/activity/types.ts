@@ -58,7 +58,7 @@ export interface ActivityResponse {
     perTrade: number | null;
     source: "vault" | "charter" | "none";
     resetsAt: string;
-    series: { at: string; hbar: number }[];
+    series: { at: string; eth: number }[];
   };
   prices: PriceSeries[];
   cards: ActivityCard[];
@@ -76,8 +76,7 @@ export interface NetworkResponse {
   ticksPerMin: number;
   decisions: VerdictCounts;
   decisionsPerMin: VerdictCounts;
-  agentBalanceHbar: number | null;
-  hcsMessages: number | null;
+  agentBalanceEth: number | null;
   lastTickAt: string | null;
   series: ({ bucket: string; ticks: number } & VerdictCounts)[];
 }
@@ -107,7 +106,7 @@ export const RULES: Record<string, string> = {
   other: "Other",
 };
 
-/** An allowed trade whose result Hedera hasn't confirmed yet (the worker's UNKNOWN): neither done nor refused. */
+/** An allowed trade whose result Base Sepolia hasn't confirmed yet (the worker's UNKNOWN): neither done nor refused. */
 export type ShownVerdict = Verdict | "pending";
 
 /**
@@ -132,10 +131,10 @@ const VAULT_REASONS: [string, (sym: string, amt: string) => string][] = [
   ["no longer holds its key", () => "Alter's key was revoked"],
   ["the vault is paused", () => "it is paused"],
   ["token is not allowed", (sym) => `${sym} isn't allowed in it`],
-  ["per-trade limit", (_s, amt) => `${amt} HBAR is over its per-trade limit`],
+  ["per-trade limit", (_s, amt) => `${amt} ETH is over its per-trade limit`],
   ["daily cap", () => "today's cap is used up"],
   ["does not hold enough of the token", (sym) => `it doesn't hold enough ${sym} to sell`],
-  ["does not hold enough", () => "it doesn't hold enough HBAR"],
+  ["does not hold enough", () => "it doesn't hold enough ETH"],
 ];
 
 const num = (n: number) => String(Number(n.toFixed(8)));
@@ -156,16 +155,16 @@ export function plainLine(d: DecisionLike): string {
   const sym = d.intent.tokenOutSymbol ?? d.intent.tokenOut;
   const amt = num(d.intent.amountIn);
   const sell = d.intent.side === "sell";
-  // A sale is sized in tokens and measured, like a buy, in HBAR: "sold 5 SAUCE for about 2 HBAR".
-  const did = sell ? `sold ${d.intent.tokenAmount != null ? `${tokensText(d.intent.tokenAmount)} ` : ""}${sym} for about ${amt} HBAR` : `bought ${amt} HBAR of ${sym}`;
+  // A sale is sized in tokens and measured, like a buy, in ETH: "sold 5 SAUCE for about 2 ETH".
+  const did = sell ? `sold ${d.intent.tokenAmount != null ? `${tokensText(d.intent.tokenAmount)} ` : ""}${sym} for about ${amt} ETH` : `bought ${amt} ETH of ${sym}`;
   if (d.event === "approved") return `You signed. Alter ${did}.`;
   if (d.event === "rejected") return `You declined. Alter didn't ${sell ? "sell" : "buy"} ${sym}.`;
   const { verdict, rule } = shownVerdict(d);
-  if (verdict === "pending") return "Pending: Alter is confirming this trade with Hedera.";
+  if (verdict === "pending") return "Pending: Alter is confirming this trade on Base Sepolia.";
   if (verdict === "allow") return `Alter ${did}.`;
   if (verdict === "ask") {
-    const limit = detailOf(d, "per_trade_limit").match(/per-trade limit is ([\d.]+) HBAR/)?.[1];
-    return limit ? `Asked you: ${amt} HBAR is over your ${limit} HBAR per-trade limit.` : `Asked you: ${amt} HBAR is over your per-trade limit.`;
+    const limit = detailOf(d, "per_trade_limit").match(/per-trade limit is ([\d.]+) ETH/)?.[1];
+    return limit ? `Asked you: ${amt} ETH is over your ${limit} ETH per-trade limit.` : `Asked you: ${amt} ETH is over your per-trade limit.`;
   }
   if (rule === "onchain_rejected") {
     const found = VAULT_REASONS.find(([key]) => d.explanation.includes(key));
@@ -175,8 +174,8 @@ export function plainLine(d: DecisionLike): string {
   if (rule === "token_banned") return `Refused: ${sym} is on your banned list.`;
   if (rule === "token_allowlisted") return `Refused: ${sym} isn't on your allowed list.`;
   if (rule === "daily_cap") {
-    const cap = detailOf(d, "daily_cap").match(/daily cap of ([\d.]+) HBAR/)?.[1];
-    return cap ? `Refused: ${amt} HBAR more would pass your ${cap} HBAR daily cap.` : `Refused: ${amt} HBAR more would pass your daily cap.`;
+    const cap = detailOf(d, "daily_cap").match(/daily cap of ([\d.]+) ETH/)?.[1];
+    return cap ? `Refused: ${amt} ETH more would pass your ${cap} ETH daily cap.` : `Refused: ${amt} ETH more would pass your daily cap.`;
   }
   if (rule === "slippage") {
     const m = detailOf(d, "slippage").match(/slippage is ([\d.]+%); the Charter allows at most ([\d.]+%)/);

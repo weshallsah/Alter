@@ -1,14 +1,14 @@
 // Pure helpers for the Habits place: replay period, client replay, chart geometry.
 
 import { renderCard, replayCard, type PricePoint } from "@alter/core";
-import { sizeOf, tradeHbar, withSize } from "@/lib/card-size";
+import { sizeOf, tradeEth, withSize } from "@/lib/card-size";
 import { sideOf, type CardDraft, type FoundHabit, type ReplayReport, type TradeSide } from "@/lib/types";
 
 export type { PricePoint };
 
 export interface HabitEditValues {
   priceChangePct: number;
-  /** The card's size in its own unit: HBAR per buy, or percent of the holding per sale (see lib/card-size). */
+  /** The card's size in its own unit: ETH per buy, or percent of the holding per sale (see lib/card-size). */
   sizeAmount: number;
   minMinutesSinceLastTrade: number;
 }
@@ -66,8 +66,8 @@ export function parseHabitForm(f: HabitForm): { ok: true; edit: HabitEditValues 
   if (sell) {
     if (!Number.isFinite(size) || size < 1 || size > 100) return { ok: false, error: "The share to sell must be a percent of the holding from 1 to 100." };
   } else {
-    if (!Number.isFinite(size) || size <= 0) return { ok: false, error: "The size must be an amount of HBAR above 0." };
-    if (size > 100_000) return { ok: false, error: "The size can be at most 100,000 HBAR." };
+    if (!Number.isFinite(size) || size <= 0) return { ok: false, error: "The size must be an amount of ETH above 0." };
+    if (size > 100_000) return { ok: false, error: "The size can be at most 100,000 ETH." };
   }
   if (!Number.isInteger(wait) || wait < 0) return { ok: false, error: "The wait must be whole minutes, 0 or more." };
   return { ok: true, edit: { priceChangePct: sell ? move : -move, sizeAmount: size, minMinutesSinceLastTrade: wait } };
@@ -119,7 +119,7 @@ export interface ChartMark {
   t: number;
   x: number;
   y: number;
-  /** HBAR per token at that moment. */
+  /** ETH per token at that moment. */
   price: number;
   at: string;
   /** Buy: matched by a fire. Fire: matched a buy. */
@@ -204,7 +204,7 @@ export function buildChart(
     const price = priceAt(sorted, t);
     const y = yOf(price);
     buyPos.set(b.txId, { x, y });
-    marks.push({ kind: "buy", t: (t - t0) / (t1 - t0), x, y, price, at: b.ts, matched: matchedTx.has(b.txId), txId: b.txId, url: b.url, amountIn: tradeHbar(b) });
+    marks.push({ kind: "buy", t: (t - t0) / (t1 - t0), x, y, price, at: b.ts, matched: matchedTx.has(b.txId), txId: b.txId, url: b.url, amountIn: tradeEth(b) });
   }
   const links: ChartModel["links"] = [];
   for (const f of replay.fires) {

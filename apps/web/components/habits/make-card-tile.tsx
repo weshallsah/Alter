@@ -13,10 +13,10 @@ import { sideOf, type CardRow, type TradeSide } from "@/lib/types";
 import { SideSwitch } from "./side-switch";
 import { TokenPicker } from "./token-picker";
 import { NumberField } from "./edit-tray";
-import { MAKE_CARD_DEFAULTS, SIDE_DEFAULTS, madeTokenSymbol, parseMakeCard, type MakeCardForm } from "./make-card";
+import { MAKE_CARD_DEFAULTS, PLACEHOLDER_TOKEN_ID, SIDE_DEFAULTS, madeTokenSymbol, parseMakeCard, type MakeCardForm } from "./make-card";
 import { useLocal } from "./use-local";
 
-const DEFAULT_CARD = parseMakeCard(MAKE_CARD_DEFAULTS);
+const DEFAULT_CARD = parseMakeCard({ ...MAKE_CARD_DEFAULTS, token: PLACEHOLDER_TOKEN_ID });
 
 /** A card the signed-in user types in themselves, armed through POST /cards like a pattern from another account. */
 export function MakeCardTile({ account, cards, onArmed }: { account: string; cards: CardRow[] | null; onArmed: (cardId: string) => void }) {
@@ -61,11 +61,11 @@ export function MakeCardBody({
   const [armedHere, setArmedHere] = useState<string | null>(savedKey ?? null);
   const cantSell = useWallet().me?.vault?.canSell === false;
   const pool = useTokenPool(form.token);
-  // The name read from Hedera, for a token outside the listed ones; a listed token keeps its own.
+  // The symbol read from the token contract.
   const parsed = parseMakeCard(form, pool.state === "ready" ? pool.symbol : undefined);
   const card = parsed.ok ? parsed : DEFAULT_CARD.ok ? DEFAULT_CARD : null;
   if (!card) return null;
-  const request = customArmRequest(card.draft, card.sentence, "testnet");
+  const request = customArmRequest(card.draft, card.sentence);
   const key = `${account}|${JSON.stringify(request.body)}`;
   const d = card.draft;
   // Your cards with exactly these numbers decide; until the list shows one, a card armed here just now counts.
@@ -91,7 +91,7 @@ export function MakeCardBody({
       return { ...rest, side, ...SIDE_DEFAULTS[side] };
     });
   const symbol = parsed.ok ? parsed.tokenSymbol : madeTokenSymbol(form.token);
-  const buyHbar = !sell && Number.isFinite(Number(form.size)) && Number(form.size) > 0 ? Number(form.size) : null;
+  const buyEth = !sell && Number.isFinite(Number(form.size)) && Number(form.size) > 0 ? Number(form.size) : null;
   // Arming waits for a pool Alter can trade; a pool that could not be read is left to the api to check.
   const blocked = !parsed.ok ? "Fix the numbers above to arm it." : pool.state === "none" ? pool.message : null;
 
@@ -107,14 +107,14 @@ export function MakeCardBody({
           first.
         </p>
       ) : null}
-      <TokenPicker value={form.token} onChange={set("token")} pool={pool} buyHbar={buyHbar} className="mt-4" />
+      <TokenPicker value={form.token} onChange={set("token")} pool={pool} buyEth={buyEth} className="mt-4" />
       <form onSubmit={(e) => e.preventDefault()} aria-label="Your card" className={cx("mt-1 grid gap-2", !narrow && "sm:grid-cols-2")}>
         <NumberField label={`${sell ? "Sell" : "Buy"} after a ${rise ? "rise" : "drop"} of`} unit="%" value={form.drop} onChange={set("drop")} name="drop" />
         <NumberField label="Within" unit="min" value={form.window} onChange={set("window")} name="window" step="1" />
         {sell ? (
           <NumberField label="Share of holding" unit="%" value={form.size} onChange={set("size")} name="size" />
         ) : (
-          <NumberField label="Spend" unit="HBAR" value={form.size} onChange={set("size")} name="size" />
+          <NumberField label="Spend" unit="ETH" value={form.size} onChange={set("size")} name="size" />
         )}
         <NumberField label="Then wait at least" unit="min" value={form.wait} onChange={set("wait")} name="wait" step="1" />
       </form>
@@ -134,7 +134,7 @@ export function MakeCardBody({
       {notes ? <p className="mt-2 text-[13px] leading-[1.4] text-sub">{notes}</p> : null}
       <p className="mt-2 text-[13px] leading-[1.4] text-sub">
         It runs beside your other cards, also other {parsed.ok ? parsed.tokenSymbol : symbol} cards. When several match one price move, only the one with the deepest trigger trades.
-        {sell ? " A sale counts the HBAR it brings against your per-trade limit and daily cap, and needs a vault made since selling was added." : ""}
+        {sell ? " A sale counts the ETH it brings against your per-trade limit and daily cap, and needs a vault made since selling was added." : ""}
       </p>
       <div className={cx(narrow ? "mt-5" : "mt-6 sm:max-w-[320px]")}>
         <ArmTray

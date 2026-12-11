@@ -81,7 +81,7 @@ export function EditTray({
           ) : (
             <>
               <NumberField label="Buy after a dip of" unit={`% in ${windowMin} min`} value={form.trigger} onChange={set("trigger")} name="trigger" />
-              <NumberField label={`Spend on ${tokenSymbol}`} unit="HBAR" value={form.size} onChange={set("size")} name="size" />
+              <NumberField label={`Spend on ${tokenSymbol}`} unit="ETH" value={form.size} onChange={set("size")} name="size" />
             </>
           )}
           <NumberField label="Then wait at least" unit="min" value={form.wait} onChange={set("wait")} name="wait" step="1" />

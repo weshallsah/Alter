@@ -4,8 +4,9 @@ import { ArrowUpRight, Check, Copy, Vault } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import { Avatar } from "@/components/avatar";
 import { useAdvanced } from "@/lib/advanced";
+import { shortAddress } from "@/lib/address";
 import { cx } from "@/lib/cx";
-import { hashscanAccount, useWallet } from "@/lib/wallet";
+import { basescanAddress, useWallet } from "@/lib/wallet";
 
 type Kind = "account" | "vault" | "agent";
 
@@ -17,7 +18,7 @@ const SIZES = {
 /**
  * An account as a face and a name: the same avatar as the top bar, "You" for the signed-in account, else the ID.
  * The vault gets a purple vault mark ("Your vault"), the agent its own avatar ("Alter agent").
- * Hover or focus shows copy and HashScan.
+ * Hover or focus shows copy and Basescan.
  */
 export function AccountChip({
   id,
@@ -30,19 +31,18 @@ export function AccountChip({
   id: string;
   size?: "sm" | "md";
   kind?: Kind;
-  /** Where HashScan opens; the account page by default. */
+  /** Where Basescan opens; the account page by default. */
   href?: string;
-  /** Copy and HashScan on hover or focus. */
+  /** Copy and Basescan on hover or focus. */
   actions?: boolean;
   className?: string;
 }) {
   const wallet = useWallet();
   const advanced = useAdvanced();
   const s = SIZES[size];
-  const mine = kind === "account" && wallet.me?.accountId === id;
+  const mine = kind === "account" && wallet.me?.accountId.toLowerCase() === id.toLowerCase();
   const name = kind === "vault" ? "Your vault" : kind === "agent" ? "Alter agent" : mine ? "You" : id;
   const named = name !== id;
-  // An EVM address is shortened; a Hedera ID is short already.
   const shown = id.startsWith("0x") && id.length > 14 ? `${id.slice(0, 6)}…${id.slice(-4)}` : id;
   const idText = (
     <span className={cx("tabular-nums", advanced && "font-mono text-[12px]")} title={shown !== id ? id : undefined}>
@@ -69,10 +69,10 @@ export function AccountChip({
           <span className="flex min-w-0 items-center overflow-hidden">
             <CopyId text={id} />
             <a
-              href={href ?? hashscanAccount(id)}
+              href={href ?? basescanAddress(id)}
               target="_blank"
               rel="noreferrer"
-              aria-label={`${named ? name : shown} on HashScan`}
+              aria-label={`${named ? name : shown} on Basescan`}
               className="inline-flex size-7 items-center justify-center rounded-full text-sub transition-colors hover:bg-tile-hi hover:text-ink focus-visible:outline-2 focus-visible:outline-ink"
             >
               <ArrowUpRight size={14} weight="bold" />

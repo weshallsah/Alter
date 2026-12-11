@@ -1,58 +1,57 @@
 import type { Address, PoolState, WalletState } from "@alter/chain";
 import { createTestDatabase, schema, type TestDatabase } from "@alter/db";
-import type { Client } from "@hashgraph/sdk";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { AgentDeps, ChainOps } from "./agent.js";
-import { ORDER_MAX_WAIT_MS, ORDER_UNSENT_AFTER_MS, orderMemo, runOrders, toUnits } from "./orders.js";
+import type { AgentDeps, AgentWalletClient, ChainOps } from "./agent.js";
+import { ORDER_MAX_WAIT_MS, ORDER_NOT_FOUND_AFTER_MS, ORDER_UNSENT_AFTER_MS, runOrders, toUnits } from "./orders.js";
 
-const SAUCE = "0.0.1183558";
-const SAUCE_ADDR = "0x0000000000000000000000000000000000120f46" as Address;
-const OWNER = "0.0.1001";
+const SAUCE = "0x00000000000000000000000000000000000000a1";
+const OWNER = "0x00000000000000000000000000000000000000d1";
 const VAULT = "0x00000000000000000000000000000000000a0001" as Address;
+const ETH = 10n ** 18n;
+const hash = (n: number) => `0x${String(n).padStart(64, "0")}`;
 const { chatOrders, vaults } = schema;
 
 const walletOf = (over: Partial<WalletState> = {}): WalletState => ({
   address: VAULT,
-  contractId: "0.0.1",
+  contractId: VAULT,
   owner: VAULT,
   agent: VAULT,
   paused: false,
-  perTradeLimit: 200_000_000n,
-  dailyCap: 1_000_000_000n,
+  perTradeLimit: ETH / 500n, // 0.002 ETH
+  dailyCap: ETH / 100n, // 0.01 ETH
   spentToday: 0n,
-  balance: 10_000_000_000n,
-  tokens: [{ tokenId: SAUCE, balance: 50_000_000n }],
+  balance: ETH / 10n, // 0.1 ETH
+  tokens: [{ tokenId: SAUCE, balance: 500n * ETH }],
   ...over,
 });
 
 const pool: PoolState = {
-  token: { tokenId: SAUCE, address: SAUCE_ADDR, symbol: "SAUCE", decimals: 6 },
+  token: { tokenId: SAUCE, address: SAUCE as Address, symbol: "SAUCE", decimals: 18 },
   pair: "0x00000000000000000000000000000000000ffff1",
-  reserveHbar: 1n,
+  reserveEth: 1n,
   reserveToken: 1n,
-  priceHbar: 0.02,
+  priceEth: 0.00002,
 };
 
 function fake(over: Partial<ChainOps> = {}, wallet: WalletState = walletOf()) {
-  const sent: { fn: "swap" | "sell"; amountIn: bigint; minOut: bigint; memo?: string }[] = [];
+  const sent: { fn: "swap" | "sell"; amountIn: bigint; minOut: bigint }[] = [];
   const ops = {
     readWallet: async () => wallet,
     getPool: async () => pool,
-    // 1 HBAR -> 50 SAUCE; 1 SAUCE -> 0.02 HBAR.
-    quoteHbarToToken: async (tinybar: bigint) => (tinybar * 50n) / 100n,
-    quoteTokenToHbar: async (units: bigint) => units * 2n,
-    swap: async (_c: Client, _w: Address, [, amountIn, minOut]: [Address, bigint, bigint], memo?: string) => {
-      sent.push({ fn: "swap", amountIn, minOut, memo });
-      return { ok: true, txId: "0.0.9@1.0", status: "SUCCESS" };
+    // 1 ETH -> 50000 SAUCE; 1 SAUCE -> 0.00002 ETH.
+    quoteEthToToken: async (wei: bigint) => wei * 50_000n,
+    quoteTokenToEth: async (units: bigint) => units / 50_000n,
+    swap: async (_c: AgentWalletClient, _w: Address, [, amountIn, minOut]: [Address, bigint, bigint]) => {
+      sent.push({ fn: "swap", amountIn, minOut });
+      return { ok: true, txId: hash(1), status: "success" };
     },
-    sell: async (_c: Client, _w: Address, [, amountIn, minOut]: [Address, bigint, bigint], memo?: string) => {
-      sent.push({ fn: "sell", amountIn, minOut, memo });
-      return { ok: true, txId: "0.0.9@2.0", status: "SUCCESS" };
+    sell: async (_c: AgentWalletClient, _w: Address, [, amountIn, minOut]: [Address, bigint, bigint]) => {
+      sent.push({ fn: "sell", amountIn, minOut });
+      return { ok: true, txId: hash(2), status: "success" };
     },
     vaultVersion: async () => 2,
     getTransactionResult: async () => null,
-    findTransactionByMemo: async () => null,
     ...over,
   } as unknown as ChainOps;
   return { ops, sent };
@@ -64,7 +63,7 @@ describe("chat orders: the agent sends a trade the owner confirmed", () => {
   beforeEach(async () => {
     db = await createTestDatabase();
     logs = [];
-    await db.db.insert(vaults).values({ ownerAccountId: OWNER, ownerEvm: VAULT, contractId: "0.0.1", address: VAULT, deployTx: "0.0.9@0.0" });
+    await db.db.insert(vaults).values({ ownerAccountId: OWNER, ownerEvm: OWNER, contractId: VAULT, address: VAULT, deployTx: hash(9) });
   });
   afterEach(async () => {
     await db.drop();
@@ -72,26 +71,28 @@ describe("chat orders: the agent sends a trade the owner confirmed", () => {
 
   const deps = (): AgentDeps => ({
     db: db.db,
-    client: {} as Client,
-    config: { agentId: "0.0.9", agentKey: "k", topicId: "0.0.5" },
+    walletClient: {} as AgentWalletClient,
+    config: { agentId: "0x00000000000000000000000000000000000000ee", agentKey: "k" },
     log: (m) => logs.push(m),
   });
   const order = async (over: Partial<typeof chatOrders.$inferInsert> = {}) =>
-    (await db.db.insert(chatOrders).values({ ownerAccountId: OWNER, side: "buy", tokenId: SAUCE, tokenSymbol: "SAUCE", amount: "1.5", ...over }).returning())[0]!;
+    (await db.db.insert(chatOrders).values({ ownerAccountId: OWNER, side: "buy", tokenId: SAUCE, tokenSymbol: "SAUCE", amount: "0.0015", ...over }).returning())[0]!;
   const read = async (id: string) => (await db.db.select().from(chatOrders).where(eq(chatOrders.id, id)))[0]!;
 
   it("reads amounts without floating point", () => {
-    expect(toUnits("1.5", 8)).toBe(150_000_000n);
-    expect(toUnits("0.000000001", 8)).toBeNull();
-    expect(toUnits("abc", 8)).toBeNull();
+    expect(toUnits("0.0015", 18)).toBe(1_500_000_000_000_000n);
+    expect(toUnits("1.5", 6)).toBe(1_500_000n);
+    expect(toUnits("0.0000000000000000001", 18)).toBeNull();
+    expect(toUnits("abc", 18)).toBeNull();
   });
 
-  it("buys with the agent key: swap with the order's memo and the minimum from the quote less 1% slippage", async () => {
+  it("buys with the agent key: the minimum is the quote less 1% slippage", async () => {
     const o = await order();
     const { ops, sent } = fake();
     await runOrders(deps(), ops, new Date());
-    expect(sent).toEqual([{ fn: "swap", amountIn: 150_000_000n, minOut: (75_000_000n * 9900n) / 10_000n, memo: orderMemo(o.id) }]);
-    expect(await read(o.id)).toMatchObject({ status: "done", txId: "0.0.9@1.0", txStatus: "SUCCESS", error: null });
+    const quoted = 1_500_000_000_000_000n * 50_000n;
+    expect(sent).toEqual([{ fn: "swap", amountIn: 1_500_000_000_000_000n, minOut: (quoted * 9900n) / 10_000n }]);
+    expect(await read(o.id)).toMatchObject({ status: "done", txId: hash(1), txStatus: "success", error: null });
     // A second pass sends nothing more.
     await runOrders(deps(), ops, new Date());
     expect(sent).toHaveLength(1);
@@ -101,16 +102,16 @@ describe("chat orders: the agent sends a trade the owner confirmed", () => {
     const o = await order({ side: "sell", amount: "10" });
     const { ops, sent } = fake();
     await runOrders(deps(), ops, new Date());
-    expect(sent).toMatchObject([{ fn: "sell", amountIn: 10_000_000n }]);
+    expect(sent).toMatchObject([{ fn: "sell", amountIn: 10n * ETH }]);
     expect((await read(o.id)).status).toBe("done");
   });
 
   it.each([
-    ["over the per-trade limit", { amount: "3" }, walletOf(), /per-trade limit of 2 HBAR/],
-    ["over today's cap", {}, walletOf({ spentToday: 900_000_000n }), /9 of its 10 HBAR for today/],
+    ["over the per-trade limit", { amount: "0.003" }, walletOf(), /per-trade limit of 0\.002 ETH/],
+    ["over today's cap", {}, walletOf({ spentToday: ETH / 100n - 1_000_000_000_000_000n }), /0\.009 of its 0\.01 ETH for today/],
     ["a paused vault", {}, walletOf({ paused: true }), /paused/],
     ["a revoked agent", {}, walletOf({ agent: "0x0000000000000000000000000000000000000000" }), /revoked/],
-    ["too little HBAR", {}, walletOf({ balance: 100_000_000n }), /holds 1 HBAR/],
+    ["too little ETH", {}, walletOf({ balance: ETH / 1000n }), /holds 0\.001 ETH/],
   ] as const)("sends nothing for %s, and says why", async (_name, over, wallet, words) => {
     const o = await order(over);
     const { ops, sent } = fake({}, wallet);
@@ -132,40 +133,52 @@ describe("chat orders: the agent sends a trade the owner confirmed", () => {
 
   it("puts a vault revert into words", async () => {
     const o = await order();
-    const { ops } = fake({ swap: async () => ({ ok: false, txId: "0.0.9@3.0", status: "CONTRACT_REVERT_EXECUTED", revert: "OverDailyCap(1, 2, 3)" }) });
+    const { ops } = fake({ swap: async () => ({ ok: false, txId: hash(3), status: "reverted", revert: "OverDailyCap(1, 2, 3)" }) });
     await runOrders(deps(), ops, new Date());
-    expect(await read(o.id)).toMatchObject({ status: "failed", txId: "0.0.9@3.0", error: "Your vault refused it: the vault's daily cap is used up. Nothing was traded." });
+    expect(await read(o.id)).toMatchObject({ status: "failed", txId: hash(3), error: "Your vault refused it: the vault's daily cap is used up. Nothing was traded." });
   });
 
-  it("never sends twice: an unknown result is settled from the mirror node", async () => {
+  it("never sends twice: an unknown result is settled from the receipt", async () => {
     const o = await order();
-    let result: { txId: string; status: string } | null = null;
+    let result: { txId: string; status: "success" | "reverted" } | null = null;
     const { ops, sent } = fake({
       swap: async () => {
         sent.push({ fn: "swap", amountIn: 0n, minOut: 0n });
-        return { ok: false, txId: "0.0.9@4.0", status: "UNKNOWN", error: "timeout" };
+        return { ok: false, txId: hash(4), status: "UNKNOWN", error: "timeout" };
       },
       getTransactionResult: async () => result,
     });
     await runOrders(deps(), ops, new Date());
-    expect(await read(o.id)).toMatchObject({ status: "unknown", txId: "0.0.9@4.0" });
+    expect(await read(o.id)).toMatchObject({ status: "unknown", txId: hash(4) });
     await runOrders(deps(), ops, new Date());
     expect(sent).toHaveLength(1);
-    result = { txId: "0.0.9@4.0", status: "SUCCESS" };
+    result = { txId: hash(4), status: "success" };
     await runOrders(deps(), ops, new Date());
-    expect(await read(o.id)).toMatchObject({ status: "done", txStatus: "SUCCESS" });
+    expect(await read(o.id)).toMatchObject({ status: "done", txStatus: "success" });
     expect(sent).toHaveLength(1);
   });
 
-  it("a crash mid-send is settled by the memo: found means done, not found in time means not sent", async () => {
-    const found = await order({ status: "sending", sentAt: new Date() });
-    const { ops, sent } = fake({ findTransactionByMemo: async (_payer, memo) => (memo === orderMemo(found.id) ? { txId: "0.0.9@5.0", status: "SUCCESS" } : null) });
+  it("an unknown order whose receipt never comes is failed after a while, and a reverted one is failed at once", async () => {
+    const stuck = await order({ status: "unknown", txId: hash(6), sentAt: new Date(Date.now() - ORDER_NOT_FOUND_AFTER_MS - 1000) });
+    const { ops } = fake();
     await runOrders(deps(), ops, new Date());
-    expect(await read(found.id)).toMatchObject({ status: "done", txId: "0.0.9@5.0" });
+    expect(await read(stuck.id)).toMatchObject({ status: "failed", error: "The trade never reached Base. Nothing was traded." });
+    await db.db.delete(chatOrders);
+    const reverted = await order({ status: "unknown", txId: hash(7), sentAt: new Date() });
+    await runOrders(deps(), fake({ getTransactionResult: async () => ({ txId: hash(7), status: "reverted" }) }).ops, new Date());
+    expect(await read(reverted.id)).toMatchObject({ status: "failed", txStatus: "reverted" });
+  });
+
+  it("a crash mid-send leaves no hash: the order is failed once it is old, never sent again", async () => {
+    const fresh = await order({ status: "sending", sentAt: new Date() });
+    const { ops, sent } = fake();
+    await runOrders(deps(), ops, new Date());
+    expect(await read(fresh.id)).toMatchObject({ status: "sending" });
     await db.db.delete(chatOrders);
     const lost = await order({ status: "sending", sentAt: new Date(Date.now() - ORDER_UNSENT_AFTER_MS - 1000) });
     await runOrders(deps(), ops, new Date());
-    expect(await read(lost.id)).toMatchObject({ status: "failed", error: "The trade never reached Hedera. Nothing was traded." });
+    expect(await read(lost.id)).toMatchObject({ status: "failed" });
+    expect((await read(lost.id)).error).toMatch(/no transaction was recorded. Nothing was traded\.$/);
     expect(sent).toEqual([]);
   });
 });

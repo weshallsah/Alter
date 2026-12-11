@@ -1,6 +1,6 @@
 import { DEFAULT_HABIT_MAX_EXPOSURE_PCT, sortPrices, type TimedPrice } from "./habits.js";
 import { replayCard } from "./replay.js";
-import { CARD_MIN_SIZE_HBAR, CardInputSchema, type CardAction, type CardConditions, type PricePoint, type TradeSide } from "./schemas.js";
+import { CARD_MIN_SIZE_ETH, CardInputSchema, type CardAction, type CardConditions, type PricePoint, type TradeSide } from "./schemas.js";
 
 // Rules Alter finds on its own, in a token's past prices (no LLM, no owner history). Each candidate rule is
 // replayed with the live matcher, and each time it would have fired we look at the price a while later.
@@ -23,10 +23,10 @@ export const SUGGEST_MIN_WIN_RATE = 0.6;
 export const SUGGEST_MIN_MEDIAN_MOVE_PCT = 1;
 /** Share of the holding a suggested sell card sells. */
 export const SUGGEST_SELL_PCT = 25;
-/** Most HBAR a suggested buy spends per trade. */
-export const SUGGEST_MAX_SIZE_HBAR = 5;
+/** Most ETH a suggested buy spends per trade. */
+export const SUGGEST_MAX_SIZE_ETH = 0.001;
 /** Buy size when the owner has no Charter. */
-export const SUGGEST_DEFAULT_SIZE_HBAR = 1;
+export const SUGGEST_DEFAULT_SIZE_ETH = 0.0001;
 /** Least wait between a suggested card's trades, in minutes. */
 export const SUGGEST_MIN_WAIT_MIN = 60;
 
@@ -61,7 +61,7 @@ export interface SuggestedRule {
 }
 
 export interface SuggestOptions {
-  /** The Charter's per-trade limit; a buy spends half of it, between CARD_MIN_SIZE_HBAR and SUGGEST_MAX_SIZE_HBAR. */
+  /** The Charter's per-trade limit; a buy spends half of it, between CARD_MIN_SIZE_ETH and SUGGEST_MAX_SIZE_ETH. */
   maxTradeAmount?: number | null;
   /** Which sides to try. Default both. */
   sides?: readonly TradeSide[];
@@ -75,10 +75,10 @@ function median(values: number[]): number {
   return s.length % 2 ? s[mid]! : (s[mid - 1]! + s[mid]!) / 2;
 }
 
-/** HBAR a suggested buy spends: half the per-trade limit, kept between the card floor and SUGGEST_MAX_SIZE_HBAR. */
+/** ETH a suggested buy spends: half the per-trade limit, kept between the card floor and SUGGEST_MAX_SIZE_ETH. */
 export function suggestedBuySize(maxTradeAmount?: number | null): number {
-  if (!maxTradeAmount || !(maxTradeAmount > 0)) return SUGGEST_DEFAULT_SIZE_HBAR;
-  return round(Math.min(SUGGEST_MAX_SIZE_HBAR, Math.max(CARD_MIN_SIZE_HBAR, maxTradeAmount / 2)), 2);
+  if (!maxTradeAmount || !(maxTradeAmount > 0)) return SUGGEST_DEFAULT_SIZE_ETH;
+  return round(Math.min(SUGGEST_MAX_SIZE_ETH, Math.max(CARD_MIN_SIZE_ETH, maxTradeAmount / 2)), 8);
 }
 
 /** The key that says two rules are the same: token, side and every number. */

@@ -1,11 +1,10 @@
-import { idToAddress, type Address } from "@alter/chain";
+import type { Address } from "@alter/chain";
 import {
   type CardInput,
   CardInputSchema,
   ConfirmInputSchema,
   canonicalTokenId,
   isSellAction,
-  LISTED_TOKENS,
   renderCard,
   safeTokenSymbol,
   sameTokenId,
@@ -17,12 +16,12 @@ import { schema, type Db } from "@alter/db";
 import { and, desc, eq, isNotNull, ne, sql } from "drizzle-orm";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
-import { cardMetrics, emptyMetrics, evidenceFromHabit } from "../card-metrics.js";
+import { cardMetrics, emptyMetrics } from "../card-metrics.js";
 import { chainOf, type ChainOps } from "../chain.js";
 import { cardFromExtraction, plainIssues, type KnownToken } from "../compile.js";
 import { HttpError, requireAccount, requireDb, type AppDeps } from "../deps.js";
 import { limited } from "../rate-limit.js";
-import { charterAllowToken, latestCharter, requirePool, requireSellingVault, requireVault, setTokenAllowedCall } from "../vaults.js";
+import { charterAllowToken, latestCharter, requirePool, requireVault, setTokenAllowedCall } from "../vaults.js";
 
 const { cards, decisions, intents } = schema;
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -39,9 +38,8 @@ const CompileBodySchema = z.object({ text: z.string().trim().min(3).max(1000) })
  */
 const CreateBodySchema = CardInputSchema.extend({ confirmed: z.literal(true) }).strict();
 
-/** A card's tokenOut equals `tokenId`, also for rows saved before IDs had to be canonical ("0.0.0123"). */
-export const tokenOutIs = (tokenId: string) =>
-  sql`regexp_replace(${cards.action}->>'tokenOut', '^0\\.0\\.0+([0-9])', '0.0.\\1') = ${canonicalTokenId(tokenId)}`;
+/** A card's tokenOut equals `tokenId`, whatever the case it was saved in. */
+export const tokenOutIs = (tokenId: string) => sql`lower(${cards.action}->>'tokenOut') = ${canonicalTokenId(tokenId)}`;
 
 /** Whether the owner's Charter bans `tokenId`, however either is written. */
 export const charterBans = (charter: { bannedTokens: string[] } | null, tokenId: string) =>
@@ -52,7 +50,7 @@ export const MAX_ARMED_CARDS = 10;
 
 type Rule = Pick<CardRow, "conditions" | "action">;
 
-/** The size of a card's trade, side included: "buy:2" (HBAR) or "sell:25" (percent of the holding). */
+/** The size of a card's trade, side included: "buy:2" (ETH) or "sell:25" (percent of the holding). */
 const sizeKey = (a: CardAction) => (isSellAction(a) ? `sell:${a.sellPct}` : `buy:${a.sizeAmount}`);
 
 /** Same token, same side and the same numbers: a second such card could only double a trade. */
@@ -108,7 +106,7 @@ export async function armCard(tx: Tx, card: CardRow, opts: { replaceHabit?: bool
   return updated!;
 }
 
-/** Re-read the chain a few times: the mirror node shows a signed transaction a few seconds after consensus. */
+/** Re-read the chain a few times: a node may show a signed transaction a few seconds after it was sent. */
 export async function eventually(deps: AppDeps, check: () => Promise<boolean>, attempts = 5): Promise<boolean> {
   for (let i = 0; i < attempts; i++) {
     if (await check()) return true;
@@ -120,7 +118,7 @@ export async function eventually(deps: AppDeps, check: () => Promise<boolean>, a
 /**
  * Save a card the owner confirmed and arm it, or leave it pending_allow with the setTokenAllowed call the
  * browser must sign (then POST /cards/:id/confirm). Every check runs before anything is saved: the token
- * exists, the Charter does not ban it, it has a pool, a sell needs a vault that sells, and the card is not a
+ * exists, the Charter does not ban it, it has a pool, and the card is not a
  * copy of an armed one nor over MAX_ARMED_CARDS. `after` runs inside the same transaction with the new row.
  */
 export async function createConfirmedCard(
@@ -134,14 +132,13 @@ export async function createConfirmedCard(
   const vault = await requireVault(db, accountId);
   const tokenId = input.action.tokenOut;
   const token = await chain.getToken(tokenId).catch(() => {
-    throw new HttpError(400, `Token ${tokenId} was not found on Hedera testnet.`);
+    throw new HttpError(400, `Token ${tokenId} was not found on Base Sepolia.`);
   });
   if (charterBans(await latestCharter(db, accountId), tokenId)) {
     throw new HttpError(409, "Your Charter bans this token. Take it off the banned list first.");
   }
   await requirePool(chain, tokenId, safeTokenSymbol(token.symbol, tokenId));
-  if (isSellAction(input.action)) await requireSellingVault(vault, chain.vaultVersion);
-  const allowed = await chain.isTokenAllowed(vault.address as Address, idToAddress(tokenId));
+  const allowed = await chain.isTokenAllowed(vault.address as Address, tokenId as Address);
   const calls: Call[] = allowed ? [] : [setTokenAllowedCall(vault, { tokenId, symbol: safeTokenSymbol(token.symbol, tokenId) }, true)];
   const row = await db.transaction(async (tx) => {
     // Refused before anything is saved, so the owner is never asked to sign for a card that cannot arm.
@@ -222,8 +219,8 @@ export const cardRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
         rows.map(async (r) => ({
           ...(await present(r)),
           metrics: metrics.get(r.id) ?? emptyMetrics(),
-          evidence: r.evidence ?? (r.habit ? evidenceFromHabit(r.habit) : null),
-          evidenceSource: r.evidence ? "recorded" : r.habit ? "habit" : null,
+          evidence: r.evidence ?? null,
+          evidenceSource: r.evidence ? "recorded" : null,
         })),
       ),
     };
@@ -240,11 +237,10 @@ export const cardRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     const { text } = CompileBodySchema.parse(req.body);
     if (!deps.extract) throw new HttpError(503, "Card compiling needs LLM_API_KEY in .env.");
 
-    // Tokens the owner may name by symbol: the listed ones, the ones in their own Charter, and SAUCE from .env.
+    // Tokens the owner may name by symbol: the listed ones and the ones in their own Charter.
     const charter = await latestCharter(requireDb(deps), accountId);
-    const listed = new Map(LISTED_TOKENS.map((t) => [t.tokenId, t.symbol]));
+    const listed = new Map((await chain.listedTokens()).map((t) => [t.tokenId, t.symbol]));
     const ids = new Set([...listed.keys(), ...(charter?.allowedTokens ?? []), ...(charter?.bannedTokens ?? [])].map(canonicalTokenId));
-    if (process.env.SAUCE_TOKEN_ID) ids.add(canonicalTokenId(process.env.SAUCE_TOKEN_ID));
     const known: KnownToken[] = await Promise.all([...ids].map(async (tokenId) => ({ tokenId, symbol: listed.get(tokenId) ?? (await symbolOf(tokenId)) })));
 
     let extraction;
@@ -290,7 +286,7 @@ export const cardRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
   });
 
   /**
-   * Delete a card. The row stays, as "rejected", because its intents and decisions (and the HCS log)
+   * Delete a card. The row stays, as "rejected", because its intents and decisions
    * point at it; every list already leaves rejected cards out and the agent only runs armed ones.
    * A card learned from a habit then shows under Rejected habits, where it can be armed again.
    * A pending ask for it stays in Approvals: the owner still answers it there.
@@ -317,7 +313,7 @@ export const cardRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     if (card.status === "armed") return { card: await present(card) };
     if (card.status !== "pending_allow") throw new HttpError(409, `This card is ${card.status}, not waiting for confirmation.`);
     const vault = await requireVault(db, accountId);
-    const token = idToAddress(card.action.tokenOut);
+    const token = card.action.tokenOut as Address;
     const allowed = await eventually(deps, () => chain.isTokenAllowed(vault.address as Address, token));
     if (!allowed) {
       throw new HttpError(409, "Your vault does not allow this token yet. If you just signed, wait a few seconds and confirm again.");

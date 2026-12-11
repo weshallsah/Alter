@@ -21,7 +21,7 @@ import { useUsdRate } from "@/lib/usd";
 import { cx } from "@/lib/cx";
 import { exitFast, spring } from "@/lib/motion";
 import type { Call, Charter, VaultView } from "@/lib/types";
-import { hbarText, parseHbar, pauseCall } from "@/lib/vault-calls";
+import { ethText, parseEth, pauseCall } from "@/lib/vault-calls";
 import { useVaultState } from "@/lib/vault-state";
 
 export type CharterInput = Pick<Charter, "allowedTokens" | "bannedTokens" | "maxTradeAmount" | "dailyCapAmount" | "maxSlippageBps" | "statement">;
@@ -81,11 +81,11 @@ function CharterBody({ view, charter, reload }: { view: VaultView; charter: Char
   return (
     <div data-wide className="flex flex-col gap-4 md:grid md:grid-cols-2 lg:grid-cols-3">
       <EditTile {...tile} index={0} label="Per-trade limit" editor={(draft) => <AmountEditor draft={draft} field="maxTradeAmount" label="Per-trade limit" />}>
-        <Money usd={usdOf(charter.maxTradeAmount, rate)} hbar={`${hbarText(charter.maxTradeAmount)} HBAR a trade`} />
+        <Money usd={usdOf(charter.maxTradeAmount, rate)} eth={`${ethText(charter.maxTradeAmount)} ETH a trade`} />
         <p className="mt-4 text-[13px] leading-[18px] text-sub">Anything bigger waits for your signature.</p>
       </EditTile>
       <EditTile {...tile} index={1} label="Daily cap" editor={(draft) => <AmountEditor draft={draft} field="dailyCapAmount" label="Daily cap" />}>
-        <Money usd={usdOf(charter.dailyCapAmount, rate)} hbar={`${hbarText(charter.dailyCapAmount)} HBAR a day`} />
+        <Money usd={usdOf(charter.dailyCapAmount, rate)} eth={`${ethText(charter.dailyCapAmount)} ETH a day`} />
         <p className="mt-4 text-[13px] leading-[18px] text-sub">Resets at midnight UTC.</p>
       </EditTile>
       <PauseTile view={view} index={2} />
@@ -111,7 +111,7 @@ function CharterBody({ view, charter, reload }: { view: VaultView; charter: Char
         <p className="mt-4 max-w-[720px] pr-20 md:pr-28 text-[22px] leading-[1.4] tracking-[-0.015em] text-pretty text-ink">{charterWords(charter, symbols)}</p>
         {drift ? (
           <p className="mt-4 text-[13px] leading-[1.4] text-sub">
-            Your vault enforces {hbarText(view.perTradeLimit)} HBAR per trade and {hbarText(view.dailyCap)} HBAR a day.
+            Your vault enforces {ethText(view.perTradeLimit)} ETH per trade and {ethText(view.dailyCap)} ETH a day.
           </p>
         ) : null}
       </Tile>
@@ -148,10 +148,10 @@ export function TokenLogos({ ids, symbols, none }: { ids: string[]; symbols: Map
 export function charterWords(c: Pick<Charter, "maxTradeAmount" | "dailyCapAmount" | "allowedTokens" | "bannedTokens">, symbols: Map<string, string>): string {
   const name = (id: string) => symbols.get(id) ?? id;
   const list = (ids: string[]) => (ids.length < 2 ? ids.map(name).join("") : `${ids.slice(0, -1).map(name).join(", ")} and ${name(ids[ids.length - 1]!)}`);
-  const per = hbarText(c.maxTradeAmount);
+  const per = ethText(c.maxTradeAmount);
   const tokens = c.allowedTokens.length ? `, only ${list(c.allowedTokens)}` : ", but no token is allowed yet";
   const banned = c.bannedTokens.length ? ` Never ${list(c.bannedTokens)}.` : "";
-  return `Alter buys up to ${per} HBAR a trade and ${hbarText(c.dailyCapAmount)} HBAR a day${tokens}. Anything over ${per} HBAR waits for you to sign.${banned}`;
+  return `Alter buys up to ${per} ETH a trade and ${ethText(c.dailyCapAmount)} ETH a day${tokens}. Anything over ${per} ETH waits for you to sign.${banned}`;
 }
 
 /** What each editor reads and writes; `error` is the form step's reserved line. */
@@ -276,8 +276,8 @@ export function CharterEdit({ label, charter, reload, editor }: { label: string;
 }
 
 function initialText(label: string, c: Charter): string {
-  if (label === "Per-trade limit") return hbarText(c.maxTradeAmount);
-  if (label === "Daily cap") return hbarText(c.dailyCapAmount);
+  if (label === "Per-trade limit") return ethText(c.maxTradeAmount);
+  if (label === "Daily cap") return ethText(c.dailyCapAmount);
   if (label === "Max slippage") return String(c.maxSlippageBps / 100);
   if (label === "Statement") return c.statement;
   return "";
@@ -286,10 +286,10 @@ function initialText(label: string, c: Charter): string {
 /** The edited Charter, or a plain-words reason it cannot be saved. */
 function readDraft(label: string, v: CharterInput, text: string): CharterInput | string {
   if (label === "Per-trade limit" || label === "Daily cap") {
-    const p = parseHbar(text);
+    const p = parseEth(text);
     if ("error" in p) return p.error;
     const next = label === "Per-trade limit" ? { ...v, maxTradeAmount: p.value } : { ...v, dailyCapAmount: p.value };
-    if (next.maxTradeAmount > next.dailyCapAmount) return `The per-trade limit cannot be above the daily cap (${hbarText(next.dailyCapAmount)} HBAR).`;
+    if (next.maxTradeAmount > next.dailyCapAmount) return `The per-trade limit cannot be above the daily cap (${ethText(next.dailyCapAmount)} ETH).`;
     return next;
   }
   if (label === "Max slippage") {
@@ -316,7 +316,7 @@ function sameCharter(a: CharterInput, b: CharterInput): boolean {
 }
 
 export function AmountEditor({ draft, label }: { draft: Draft; field: "maxTradeAmount" | "dailyCapAmount"; label: string }) {
-  return <NumberField label={label} unit="HBAR" value={draft.text} onChange={draft.setText} invalid={draft.invalid} />;
+  return <NumberField label={label} unit="ETH" value={draft.text} onChange={draft.setText} invalid={draft.invalid} />;
 }
 
 export function SlippageEditor({ draft }: { draft: Draft }) {
@@ -363,7 +363,7 @@ export function TokenEditor({
 
   function add() {
     const id = draft.text.trim();
-    if (!/^0\.0\.\d+$/.test(id)) return setHint("A Hedera token ID looks like 0.0.1183558.");
+    if (!/^0x[0-9a-fA-F]{40}$/.test(id)) return setHint("A token address is 0x followed by 40 hex digits.");
     if (list.includes(id)) return setHint("Already on the list.");
     if (draft.value[other].includes(id)) return setHint(`It is on the ${other === "allowedTokens" ? "allowed" : "banned"} list; remove it there first.`);
     draft.set({ [field]: [...list, id] });
@@ -417,8 +417,8 @@ export function TokenEditor({
               add();
             }
           }}
-          placeholder="0.0.1183558"
-          aria-label="Token ID to add"
+          placeholder="0x…"
+          aria-label="Token address to add"
           spellCheck={false}
           autoComplete="off"
           className="h-11 min-w-0 flex-1 rounded-[12px] bg-field px-3.5 font-mono text-[14px] text-ink outline-none placeholder:text-grey focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"

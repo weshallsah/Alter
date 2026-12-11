@@ -1,5 +1,5 @@
 import {
-  AGENT_FEE_HBAR,
+  AGENT_FEE_ETH,
   AgentEventsQuerySchema,
   AgentSummaryRangeSchema,
   ErrorCategorySchema,
@@ -161,7 +161,7 @@ export const agentEventRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) =
     const st = (status: string) => sql`${agentEvents.status} = ${status}`;
     const d = (field: string) => sql`${agentEvents.detail}->>${field}`;
     const n = (cond: SQL) => sql<number>`count(*) FILTER (WHERE ${cond})`.mapWith(Number);
-    const mirror = sql`${agentEvents.kind} IN ('price_read', 'vault_read')`;
+    const rpc = sql`${agentEvents.kind} IN ('price_read', 'vault_read')`;
     const ran = sql`${k("tick_end")} AND ${agentEvents.status} <> 'skip'`;
 
     const [[t], errorRows, myCards, lastEvals, lastTriggers, lastDecisions, lastIntents] = await Promise.all([
@@ -173,9 +173,9 @@ export const agentEventRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) =
           p95: sql<number | null>`percentile_cont(0.95) WITHIN GROUP (ORDER BY ${agentEvents.ms}) FILTER (WHERE ${ran})`,
           firstTick: sql<string | null>`min(${agentEvents.at}) FILTER (WHERE ${ran})`,
           lastTick: sql<string | null>`max(${agentEvents.at}) FILTER (WHERE ${k("tick_end")})`,
-          mirror: n(mirror),
-          mirrorFailed: n(sql`${mirror} AND ${st("fail")}`),
-          mirrorP95: sql<number | null>`percentile_cont(0.95) WITHIN GROUP (ORDER BY ${agentEvents.ms}) FILTER (WHERE ${mirror})`,
+          rpc: n(rpc),
+          rpcFailed: n(sql`${rpc} AND ${st("fail")}`),
+          rpcP95: sql<number | null>`percentile_cont(0.95) WITHIN GROUP (ORDER BY ${agentEvents.ms}) FILTER (WHERE ${rpc})`,
           evals: n(k("card_eval")),
           triggers: n(sql`${k("card_eval")} AND ${d("outcome")} = 'trigger'`),
           allow: n(sql`${k("decision")} AND ${d("verdict")} = 'allow'`),
@@ -185,11 +185,6 @@ export const agentEventRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) =
           swapsOk: n(sql`${k("swap_sent")} AND ${st("ok")}`),
           swapsFailed: n(sql`${k("swap_sent")} AND ${st("fail")}`),
           swapsUnknown: n(sql`${k("swap_sent")} AND ${st("skip")}`),
-          schedCreated: n(sql`${k("schedule_created")} AND ${st("ok")}`),
-          schedDeleted: n(sql`${k("schedule_deleted")} AND ${st("ok")}`),
-          schedFailed: n(sql`${agentEvents.kind} IN ('schedule_created', 'schedule_deleted') AND ${st("fail")}`),
-          hcsOk: n(sql`${k("hcs_write")} AND ${st("ok")}`),
-          hcsFailed: n(sql`${k("hcs_write")} AND ${st("fail")}`),
         })
         .from(agentEvents)
         .where(inRange),
@@ -237,9 +232,7 @@ export const agentEventRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) =
     const firstTick = t?.firstTick ? new Date(t.firstTick).getTime() : now;
     const spanMin = Math.max(1, (now - Math.max(from.getTime(), firstTick)) / 60_000);
     const ticks = t?.ticks ?? 0;
-    const hcsAttempts = (t?.hcsOk ?? 0) + (t?.hcsFailed ?? 0);
-    const fees =
-      hcsAttempts * AGENT_FEE_HBAR.hcs + (t?.swapsSent ?? 0) * AGENT_FEE_HBAR.swap + ((t?.schedCreated ?? 0) + (t?.schedDeleted ?? 0)) * AGENT_FEE_HBAR.schedule;
+    const fees = (t?.swapsSent ?? 0) * AGENT_FEE_ETH.swap;
 
     const byCard = <T extends { cardId: string | null }>(rows: T[]) => new Map(rows.map((r) => [r.cardId, r]));
     const evals = byCard(lastEvals);
@@ -259,14 +252,12 @@ export const agentEventRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) =
         lastAt: iso(t?.lastTick),
         skipped: t?.skipped ?? 0,
       },
-      mirrorReads: { count: t?.mirror ?? 0, failed: t?.mirrorFailed ?? 0, p95Ms: num(t?.mirrorP95) },
+      rpcReads: { count: t?.rpc ?? 0, failed: t?.rpcFailed ?? 0, p95Ms: num(t?.rpcP95) },
       cardsEvaluated: t?.evals ?? 0,
       triggers: t?.triggers ?? 0,
       decisions: { allow: t?.allow ?? 0, ask: t?.ask ?? 0, refuse: t?.refuse ?? 0 },
       swaps: { sent: t?.swapsSent ?? 0, ok: t?.swapsOk ?? 0, failed: t?.swapsFailed ?? 0, unknown: t?.swapsUnknown ?? 0 },
-      schedules: { created: t?.schedCreated ?? 0, deleted: t?.schedDeleted ?? 0, failed: t?.schedFailed ?? 0 },
-      hcs: { writes: t?.hcsOk ?? 0, failures: t?.hcsFailed ?? 0 },
-      feesHbar: Math.round(fees * 1e6) / 1e6,
+      feesEth: Math.round(fees * 1e6) / 1e6,
       errors,
       cards: myCards.map((c) => {
         const last = lastIntent.get(c.id)?.at;

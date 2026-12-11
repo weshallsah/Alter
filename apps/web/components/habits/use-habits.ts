@@ -2,12 +2,11 @@
 
 import { useCallback, useRef, useState } from "react";
 import { api } from "@/lib/client";
-import type { HabitsResponse, Network, ReplayReport } from "@/lib/types";
+import type { HabitsResponse, ReplayReport } from "@/lib/types";
 import { priceRange, runReplay, sameReplay, type PricePoint } from "./model";
 
 export interface Target {
   account: string;
-  network: Network;
 }
 
 export type StageState = "waiting" | "active" | "done" | "skipped" | "error";
@@ -43,8 +42,8 @@ function initialStages(): Stage[] {
   ];
 }
 
-async function fetchPrices(token: string, network: Network, range: { from: string; to: string }): Promise<PricePoint[]> {
-  const q = new URLSearchParams({ token, network, from: range.from, to: range.to });
+async function fetchPrices(token: string, range: { from: string; to: string }): Promise<PricePoint[]> {
+  const q = new URLSearchParams({ token, from: range.from, to: range.to });
   const res = await fetch(`/habits/prices?${q}`, { cache: "no-store" });
   const body = (await res.json().catch(() => null)) as { points?: PricePoint[]; error?: string } | null;
   if (!res.ok || !body?.points) throw new Error(body?.error ?? `Could not read prices (HTTP ${res.status}).`);
@@ -68,7 +67,7 @@ export function useHabitReading() {
 
     let data: HabitsResponse;
     try {
-      const q = new URLSearchParams({ account: target.account, network: target.network, ...(fresh ? { refresh: "1" } : {}) });
+      const q = new URLSearchParams({ account: target.account, ...(fresh ? { refresh: "1" } : {}) });
       data = await api<HabitsResponse>(`/habits?${q}`);
     } catch (err) {
       if (!alive()) return;
@@ -100,7 +99,7 @@ export function useHabitReading() {
           return;
         }
         try {
-          const points = await fetchPrices(h.habit.token, target.network, range);
+          const points = await fetchPrices(h.habit.token, range);
           pointCount += points.length;
           prices[h.evidenceHash] = { points, error: null, agrees: null, clientReplay: null };
         } catch (err) {

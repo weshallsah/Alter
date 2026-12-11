@@ -61,7 +61,7 @@ export function replayCard(
     }
   }
 
-  // The owner's real trades on the card's side: buys of the token for HBAR, or sells of it for HBAR.
+  // The owner's real trades on the card's side: buys of the token for ETH, or sells of it for ETH.
   const buys = trades
     .filter((x) => (sell ? x.tokenIn === action.tokenOut && x.tokenOut === BASE_TOKEN : x.tokenIn === BASE_TOKEN && x.tokenOut === action.tokenOut))
     .map((x) => ({ t: Date.parse(x.ts), txId: x.txId }))

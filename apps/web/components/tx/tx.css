@@ -52,7 +52,7 @@
   line-height: 1.1;
   color: var(--tx-ink);
 }
-.tx-figure__hbar {
+.tx-figure__eth {
   font-size: 15px;
   line-height: 20px;
   color: var(--tx-sub);
@@ -147,26 +147,13 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Waiting: the HashPack mark inside a turning ring */
+/* Waiting: the wallet illustration inside a turning ring */
 .tx-ring {
   position: relative;
   display: grid;
   place-items: center;
   width: 136px;
   height: 136px;
-}
-/* HashPack's mark rides the ring's edge, the wallet illustration sits inside */
-.tx-ring .tx-hashpack.tx-ring__badge {
-  position: absolute;
-  right: 2px;
-  bottom: 2px;
-  width: 36px;
-  height: 36px;
-  box-shadow: 0 0 0 3px var(--tx-bg);
-}
-.tx-ring .tx-hashpack.tx-ring__badge svg {
-  width: 15px;
-  height: 16px;
 }
 .tx-ring svg.tx-ring__arc {
   position: absolute;
@@ -175,22 +162,6 @@
   height: 100%;
   animation: tx-turn 1.1s linear infinite;
 }
-.tx-hashpack {
-  display: grid;
-  place-items: center;
-  width: 60px;
-  height: 60px;
-  border-radius: 50%;
-  background: #0a0a0a;
-}
-.tx-hashpack svg {
-  width: 26px;
-  height: 28px;
-}
-[data-theme="dark"] .tx-hashpack {
-  box-shadow: inset 0 0 0 1px var(--tx-line);
-}
-
 /* Sending: a thin line with a moving segment */
 .tx-progress {
   position: relative;
@@ -251,7 +222,7 @@
   line-height: 1.05;
   color: var(--tx-ink);
 }
-.tx-amount + .tx-figure__hbar {
+.tx-amount + .tx-figure__eth {
   margin-top: 2px;
 }
 .tx-confetti {
@@ -302,7 +273,7 @@
   top: -130px;
   opacity: 0.7;
 }
-.tx-ask .tx-figure__hbar,
+.tx-ask .tx-figure__eth,
 .tx-ask .tx-sub {
   color: rgba(10, 10, 10, 0.62);
 }

@@ -54,7 +54,7 @@ describe("empty states", () => {
         <LiveTrace index={0} stream={stream()} ctx={{}} />
         <DecisionMix index={0} events={[]} range="1h" loading={false} error={null} />
         <PricePanel index={0} events={[]} cards={[]} symbols={{}} range="1h" loading={false} />
-        <ErrorsPanel index={0} counts={{ mirror: 0, hcs: 0, swap: 0, other: 0 }} events={[]} ctx={{}} range="1h" loading={false} />
+        <ErrorsPanel index={0} counts={{ rpc: 0, swap: 0, other: 0 }} events={[]} ctx={{}} range="1h" loading={false} />
         <CardsTable index={0} cards={[]} rows={[]} symbols={{}} error={null} />
       </>,
     );
@@ -93,8 +93,8 @@ describe("error states", () => {
   });
 
   it("lists the latest failed steps", () => {
-    const fail = ev(5, "swap_sent", { intentId: "i", txId: null, txStatus: null, amountHbar: 1, error: "slippage", category: "swap" }, { status: "fail" });
-    render(<ErrorsPanel index={0} counts={{ mirror: 2, hcs: 0, swap: 1, other: 0 }} events={[ev(4, "lock", { acquired: true }), fail]} ctx={{}} range="1h" loading={false} />);
+    const fail = ev(5, "swap_sent", { intentId: "i", txId: null, txStatus: null, amountEth: 1, error: "slippage", category: "swap" }, { status: "fail" });
+    render(<ErrorsPanel index={0} counts={{ rpc: 2, swap: 1, other: 0 }} events={[ev(4, "lock", { acquired: true }), fail]} ctx={{}} range="1h" loading={false} />);
     expect(screen.getByText("Swap failed: slippage")).toBeTruthy();
     expect(screen.getByText("3 in 1h")).toBeTruthy();
   });
@@ -113,7 +113,7 @@ describe("the trace", () => {
   };
 
   it("groups by tick in step order, filters, and shows errors only", () => {
-    const failRead = ev(0, "price_read", { tokenId: SAUCE, category: "mirror" }, { status: "fail" });
+    const failRead = ev(0, "price_read", { tokenId: SAUCE, category: "rpc" }, { status: "fail" });
     const events = [...tick(1), ...tick(2, [failRead])].reverse();
     const ticks = groupTicks(events);
     expect(ticks.map((t) => t.tickId.slice(0, 9))).toEqual(["tick-0002", "tick-0001"]);

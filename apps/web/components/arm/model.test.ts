@@ -1,16 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { encodeCall } from "../../lib/wallet/encode";
 import type { FoundHabit } from "../../lib/types";
-import recorded from "../habits/fixtures/sauce-0.0.11722872.json";
+import recorded from "../habits/fixtures/vault-habit.json";
 import { armCopy, armRequest, customArmRequest, depositCall, parseAmount, parseLimits, suggestionArmRequest } from "./model";
 
 const found = recorded.habit as unknown as FoundHabit;
-const base = { found, original: found.draft, learnedFrom: "0.0.11722872", network: "testnet" as const };
+const base = { found, original: found.draft, learnedFrom: "0x0000000000000000000000000000000000b2e078", network: "testnet" as const };
 
 describe("which endpoint arms a card", () => {
   it("arms the signed-in account's own habit through /habits/arm, sending only changed numbers", () => {
     const same = armRequest({ ...base, draft: found.draft, own: true });
-    expect(same).toMatchObject({ path: "/habits/arm", body: { token: "0.0.1183558", evidenceHash: found.evidenceHash } });
+    expect(same).toMatchObject({ path: "/habits/arm", body: { token: "0x0000000000000000000000000000000000120f46", evidenceHash: found.evidenceHash } });
     expect((same.body as { edit?: unknown }).edit).toBeUndefined();
 
     const draft = { ...found.draft, conditions: { ...found.draft.conditions, minMinutesSinceLastTrade: 4 } };
@@ -21,22 +21,22 @@ describe("which endpoint arms a card", () => {
     const req = armRequest({ ...base, draft: found.draft, own: false });
     expect(req.path).toBe("/cards");
     expect(req.body).toEqual({
-      sourceText: `Learned from the SaucerSwap history of 0.0.11722872 on testnet: ${found.sentence}`,
+      sourceText: `Learned from the history of 0x0000000000000000000000000000000000b2e078 on Base Sepolia: ${found.sentence}`,
       conditions: found.draft.conditions,
       action: found.draft.action,
       confirmed: true,
     });
-    expect(armCopy(req, "SAUCE")).toMatchObject({ title: "Arm this pattern for your vault", source: "Learned from 0.0.11722872. It trades from your vault, not theirs." });
+    expect(armCopy(req, "SAUCE")).toMatchObject({ title: "Arm this pattern for your vault", source: "Learned from 0x0000000000000000000000000000000000b2e078. It trades from your vault, not theirs." });
   });
 });
 
 describe("a card you made yourself", () => {
   it("arms through POST /cards as a confirmed card, titled as yours with no learned-from line", () => {
     const draft = { ...found.draft, conditions: { ...found.draft.conditions, minMinutesSinceLastTrade: 5, maxExposurePct: 50 } };
-    const req = customArmRequest(draft, "When SAUCE falls 0.4% or more within 1 minute, buy SAUCE with 1 HBAR.", "testnet");
+    const req = customArmRequest(draft, "When SAUCE falls 0.4% or more within 1 minute, buy SAUCE with 1 ETH.");
     expect(req.path).toBe("/cards");
     expect(req.body).toEqual({
-      sourceText: "Made by you: When SAUCE falls 0.4% or more within 1 minute, buy SAUCE with 1 HBAR.",
+      sourceText: "Made by you: When SAUCE falls 0.4% or more within 1 minute, buy SAUCE with 1 ETH.",
       conditions: draft.conditions,
       action: draft.action,
       confirmed: true,
@@ -47,14 +47,14 @@ describe("a card you made yourself", () => {
 
 describe("deposit and limits", () => {
   it("builds a payable deposit() the wallet encoder accepts", () => {
-    const call = depositCall("0.0.11744793", "2.5");
-    expect(call).toMatchObject({ fn: "deposit", args: [], payableHbar: "2.5" });
-    expect(encodeCall(call).payableTinybar).toBe(250_000_000n);
+    const call = depositCall("0x0000000000000000000000000000000000b33619", "2.5");
+    expect(call).toMatchObject({ fn: "deposit", args: [], payableEth: "2.5" });
+    expect(encodeCall(call).valueWei).toBe(2_500_000_000_000_000_000n);
   });
 
-  it("checks typed HBAR amounts", () => {
+  it("checks typed ETH amounts", () => {
     expect(parseAmount("2")).toEqual({ ok: true, value: "2" });
-    expect(parseAmount("0.000000001").ok).toBe(false);
+    expect(parseAmount("0.0000000000000000001").ok).toBe(false);
     expect(parseAmount("0").ok).toBe(false);
     expect(parseAmount("abc").ok).toBe(false);
   });
@@ -70,7 +70,7 @@ describe("deposit and limits", () => {
 describe("a suggestion from Alter", () => {
   it("arms through its own accept endpoint with an empty body, and says where the rule came from", () => {
     const req = suggestionArmRequest({ id: "s-1", conditions: found.draft.conditions, action: found.draft.action, sentence: "When SAUCE falls 5%." });
-    expect(req).toMatchObject({ path: "/suggestions/s-1/accept", body: {}, suggested: true, own: false, network: "testnet" });
+    expect(req).toMatchObject({ path: "/suggestions/s-1/accept", body: {}, suggested: true, own: false });
     expect(req.draft).toEqual({ sourceText: "Suggested by Alter: When SAUCE falls 5%.", conditions: found.draft.conditions, action: found.draft.action });
     const copy = armCopy(req, "SAUCE");
     expect(copy.title).toBe("Accept this suggestion");

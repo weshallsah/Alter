@@ -17,10 +17,6 @@ export const STEP_ORDER: AgentEventKind[] = [
   "charter_check",
   "decision",
   "swap_sent",
-  "schedule_created",
-  "schedule_deleted",
-  "hcs_write",
-  "hcs_retry",
   "reconcile",
   "error",
   "tick_end",
@@ -83,13 +79,13 @@ export function groupTicks(events: AgentEvent[]): Tick[] {
   return ticks.sort((a, b) => b.topId - a.topId);
 }
 
-/** Context for a tick's sentences: its vault limits, token symbols, the HCS topic. */
+/** Context for a tick's sentences: its vault limits, token symbols. */
 export function tickContext(tick: Tick, base: SentenceContext): SentenceContext {
   const vault = tick.steps.find(isKind("vault_read"));
   return {
     ...base,
-    perTradeLimitHbar: vault?.detail.perTradeLimitHbar ?? base.perTradeLimitHbar,
-    dailyCapHbar: vault?.detail.dailyCapHbar ?? base.dailyCapHbar,
+    perTradeLimitEth: vault?.detail.perTradeLimitEth ?? base.perTradeLimitEth,
+    dailyCapEth: vault?.detail.dailyCapEth ?? base.dailyCapEth,
   };
 }
 
@@ -109,8 +105,7 @@ export const FILTERS = [
   { id: "card", label: "Cards", kinds: ["card_eval"] },
   { id: "charter", label: "Charter", kinds: ["charter_check"] },
   { id: "decision", label: "Decisions", kinds: ["decision"] },
-  { id: "trade", label: "Trades", kinds: ["swap_sent", "schedule_created", "schedule_deleted"] },
-  { id: "hcs", label: "HCS", kinds: ["hcs_write", "hcs_retry"] },
+  { id: "trade", label: "Trades", kinds: ["swap_sent"] },
   { id: "follow", label: "Follow-ups", kinds: ["reconcile"] },
   { id: "error", label: "Errors", kinds: ["error"] },
 ] as const satisfies readonly { id: string; label: string; kinds: readonly AgentEventKind[] }[];
@@ -209,11 +204,11 @@ export interface PriceSeries {
 export function priceSeries(events: AgentEvent[], from: number, symbols: Record<string, string>): PriceSeries[] {
   const by = new Map<string, { t: number; price: number }[]>();
   for (const e of dedupe(events)) {
-    if (e.kind !== "price_read" || e.status !== "ok" || e.detail.priceHbar === undefined) continue;
+    if (e.kind !== "price_read" || e.status !== "ok" || e.detail.priceEth === undefined) continue;
     const t = Date.parse(e.at);
     if (t < from) continue;
     const list = by.get(e.detail.tokenId) ?? [];
-    list.push({ t, price: e.detail.priceHbar });
+    list.push({ t, price: e.detail.priceEth });
     by.set(e.detail.tokenId, list);
   }
   return [...by].map(([tokenId, pts]) => ({ tokenId, symbol: symbols[tokenId] ?? tokenId, points: pts.sort((a, b) => a.t - b.t) }));

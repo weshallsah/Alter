@@ -6,7 +6,7 @@ import type { AppDeps } from "./deps.js";
 
 declare module "fastify" {
   interface FastifyRequest {
-    /** The signed-in Hedera account, resolved from the session cookie. */
+    /** The signed-in wallet address (lowercase), resolved from the session cookie. */
     account: string | null;
   }
 }

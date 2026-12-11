@@ -9,7 +9,7 @@ import { Illustration, type IllustrationName } from "@/components/illustration";
 import { api } from "@/lib/client";
 import { usdOf } from "@/lib/money";
 import { useUsdRate } from "@/lib/usd";
-import { hashscanTx, useWallet } from "@/lib/wallet";
+import { basescanTx, useWallet } from "@/lib/wallet";
 import type { Command } from "./chat-lib";
 
 const ACTION_LABEL: Record<string, { verb: string; done: string }> = {
@@ -23,8 +23,8 @@ const DONE_WORDS: Record<string, string> = {
   set_limits: "Your new limits are on chain and in your Charter.",
   allow_token: "Your vault allows the token now.",
   disallow_token: "Your vault no longer allows the token.",
-  withdraw: "The HBAR is on its way to your account.",
-  deposit: "The HBAR is in your vault.",
+  withdraw: "The ETH is on its way to your account.",
+  deposit: "The ETH is in your vault.",
   pause_card: "The card is paused.",
   arm_card: "The card is armed.",
 };
@@ -46,8 +46,8 @@ export function CommandBlock({ command, done, onDone }: { command: Command; done
   const rate = useUsdRate();
   const n = command.calls.length;
   const sum = summarize(command.calls);
-  const hbar = sum.spend?.hbar ?? sum.get?.hbar ?? null;
-  const usd = hbar !== null ? usdOf(hbar, rate) : null;
+  const eth = sum.spend?.eth ?? sum.get?.eth ?? null;
+  const usd = eth !== null ? usdOf(eth, rate) : null;
   const signs = n ? (n === 1 ? "your wallet signs once" : `your wallet signs ${n} times`) : "nothing to sign";
   const line = [usd, usd ? signs : signs.charAt(0).toUpperCase() + signs.slice(1)].filter(Boolean).join(" · ");
   return (
@@ -59,7 +59,7 @@ export function CommandBlock({ command, done, onDone }: { command: Command; done
           <p className="mt-0.5 text-[14px] leading-5 text-sub tabular-nums">
             {done ? (
               done.txIds.length ? (
-                <a href={hashscanTx(done.txIds.at(-1)!)} target="_blank" rel="noreferrer" className="more">
+                <a href={basescanTx(done.txIds.at(-1)!)} target="_blank" rel="noreferrer" className="more">
                   Signed · View <span aria-hidden="true">›</span>
                 </a>
               ) : (
@@ -110,7 +110,7 @@ function CommandTray({ command, done, onDone }: { command: Command; done?: { txI
         txIds.push(txId);
         setSigned([...txIds]);
         tx.signed(txId);
-        toast({ title: call.label, view: { href: hashscanTx(txId) } });
+        toast({ title: call.label, view: { href: basescanTx(txId) } });
       }
       if (txIds.length) await api("/wallet/refresh", "POST").catch(() => {});
       if (command.confirm) await api(command.confirm.path, "POST", { ...command.confirm.body, txIds });
@@ -165,7 +165,7 @@ function CommandTray({ command, done, onDone }: { command: Command; done?: { txI
     success: {
       key: "success",
       title: calls.length ? "Signed" : "Done",
-      content: <TxSuccess text={DONE_WORDS[command.kind] ?? "Done."} hbar={sum.spend?.hbar ?? sum.get?.hbar ?? null} txIds={shownTx} />,
+      content: <TxSuccess text={DONE_WORDS[command.kind] ?? "Done."} eth={sum.spend?.eth ?? sum.get?.eth ?? null} txIds={shownTx} />,
       primary: { label: "Done", onClick: tray.close },
     },
   };

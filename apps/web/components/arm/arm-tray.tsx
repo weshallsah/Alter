@@ -9,13 +9,14 @@ import { claimFirst, TxError, TxReview, TxSending, TxSuccess, TxWaiting, useInli
 import { api } from "@/lib/client";
 import { cx } from "@/lib/cx";
 import { isSell, type Call, type Vault, type VaultView } from "@/lib/types";
-import { hashscanTx, useWallet } from "@/lib/wallet";
+import { shortAddress } from "@/lib/address";
+import { basescanTx, useWallet } from "@/lib/wallet";
 import { txIdOf } from "@/lib/wallet/errors";
 import { armCopy, depositCall, parseAmount, parseLimits, type ArmRequest, type ArmResult } from "./model";
 import { DeployContent, deployVault, ExplainContent, FundContent, IdLink, Lead, limitsFor, LimitsContent } from "./vault-steps";
 
-/** Starting per-trade limit offered for a new vault armed with a sell card, in HBAR. */
-const SELL_START_LIMIT = 5;
+/** Starting per-trade limit offered for a new vault armed with a sell card, in ETH. */
+const SELL_START_LIMIT = 0.001;
 
 type Kind = "signin" | "new" | "existing";
 type Key = "connect" | "explain" | "limits" | "deploy" | "review" | "allow" | "fund" | "armed";
@@ -57,7 +58,7 @@ export function ArmTray({
   tokenSymbol: string;
   armed: boolean;
   /** Why arming is not offered (a mainnet habit); the pill is disabled and the reason shown beside it. */
-  disabledReason: string | null;
+  disabledReason?: string | null;
   pending: PendingArm | null;
   onPending: (p: PendingArm | null) => void;
   onArmed: (cardId: string) => void;
@@ -76,9 +77,9 @@ export function ArmTray({
   const [needsAllow, setNeedsAllow] = useState<boolean | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // A buy card suggests limits from its own size; a sell card's HBAR size depends on the holding, so it starts at 5 HBAR.
-  const buyHbar = isSell(request.draft.action) ? null : request.draft.action.sizeAmount;
-  const [limits, setLimits] = useState(() => limitsFor(buyHbar ?? SELL_START_LIMIT));
+  // A buy card suggests limits from its own size; a sell card's ETH size depends on the holding, so it starts at 0.001 ETH.
+  const buyEth = isSell(request.draft.action) ? null : request.draft.action.sizeAmount;
+  const [limits, setLimits] = useState(() => limitsFor(buyEth ?? SELL_START_LIMIT));
   const [vault, setVault] = useState<Vault | null>(null);
   const [view, setView] = useState<VaultView | null | "none">(null);
   const [arm, setArm] = useState<ArmResult | null>(null);
@@ -145,7 +146,7 @@ export function ArmTray({
       await fn(() => id === run.current);
     } catch (err) {
       const failed = txIdOf(err);
-      if (failed) toast({ title: (err as Error).message, tone: "error", view: { href: hashscanTx(failed) } });
+      if (failed) toast({ title: (err as Error).message, tone: "error", view: { href: basescanTx(failed) } });
       if (id === run.current) {
         setError(err instanceof Error ? err.message : "That did not work.");
         setFailedTx(failed ?? null);
@@ -161,7 +162,7 @@ export function ArmTray({
       if (!alive()) return;
       setVault(made);
       setCelebrate((c) => ({ ...c, vault: claimFirst(wallet.me?.accountId, "vault") }));
-      toast({ title: `Vault ${made.contractId} deployed`, view: { href: made.url } });
+      toast({ title: `Vault ${shortAddress(made.contractId)} deployed`, view: { href: made.url } });
       void wallet.refresh();
     });
 
@@ -206,7 +207,7 @@ export function ArmTray({
         const txId = await wallet.signCall(call, { vault: theVault?.contractId });
         txIds.push(txId);
         setAllowTxs([...txIds]);
-        toast({ title: call.label, view: { href: hashscanTx(txId) } });
+        toast({ title: call.label, view: { href: basescanTx(txId) } });
         if (!alive()) return;
       }
       setBusy("Confirming");
@@ -224,7 +225,7 @@ export function ArmTray({
       const txId = await wallet.signCall(depositCall(theVault.contractId, amount.value), { vault: theVault.contractId });
       if (!alive()) return;
       setFundTx(txId);
-      toast({ title: `${amount.value} HBAR deposited in your vault`, view: { href: hashscanTx(txId) } });
+      toast({ title: `${amount.value} ETH deposited in your vault`, view: { href: basescanTx(txId) } });
       setBusy("Confirming");
       await api("/wallet/refresh", "POST").catch(() => {});
       if (alive()) go("armed");
@@ -259,7 +260,7 @@ export function ArmTray({
       key: "explain",
       title: copy.title,
       illustration: "no-vault",
-      content: <ExplainContent lead="Your first card needs a vault: a contract you own that holds the HBAR the agent trades with." />,
+      content: <ExplainContent lead="Your first card needs a vault: a contract you own that holds the ETH the agent trades with." />,
       primary: { label: "Continue", onClick: () => go("limits") },
     },
     limits: {
@@ -271,10 +272,10 @@ export function ArmTray({
           limits={limits}
           setLimits={setLimits}
           note={
-            parsedLimits.ok && buyHbar !== null && buyHbar > parsedLimits.value.perTradeLimit
-              ? `This card buys with ${buyHbar} HBAR, above the per-trade limit, so each trade will wait for your signature.`
+            parsedLimits.ok && buyEth !== null && buyEth > parsedLimits.value.perTradeLimit
+              ? `This card buys with ${buyEth} ETH, above the per-trade limit, so each trade will wait for your signature.`
               : isSell(request.draft.action)
-                ? "A sale counts the HBAR it brings against these limits. Sales above the per-trade limit wait for your signature."
+                ? "A sale counts the ETH it brings against these limits. Sales above the per-trade limit wait for your signature."
                 : "Trades above the per-trade limit wait for your signature."
           }
         />
@@ -315,7 +316,7 @@ export function ArmTray({
                   <span className="text-[var(--tx-sub)]">Could not read them</span>
                 ) : (
                   <span>
-                    {view.perTradeLimit} HBAR a trade, {view.dailyCap} a day
+                    {view.perTradeLimit} ETH a trade, {view.dailyCap} a day
                   </span>
                 )}
               </dd>
@@ -385,7 +386,7 @@ export function ArmTray({
         <TxSuccess
           illustration="card-armed"
           text={copy.sentence}
-          hbar={fundTx ? Number(parseAmount(fund).ok ? fund : 0) || null : null}
+          eth={fundTx ? Number(parseAmount(fund).ok ? fund : 0) || null : null}
           txIds={[...allowTxs, ...(fundTx ? [fundTx] : [])]}
           confetti={celebrate.card}
         >
@@ -427,11 +428,11 @@ export function ArmTray({
       {disabledReason ? <span className="text-center text-[13px] text-sub">{disabledReason}</span> : null}
       {armed && me?.vault && inline ? (
         <span className="justify-center text-center text-[14px] text-sub">
-          Trades from vault <span className="tabular-nums">{me.vault.contractId}</span>
+          Trades from vault <span className="tabular-nums">{shortAddress(me.vault.contractId)}</span>
         </span>
       ) : armed && me?.vault ? (
         <a href={me.vault.url} target="_blank" rel="noreferrer" className="more justify-center rounded text-[14px]">
-          Trades from vault <span className="tabular-nums">{me.vault.contractId}</span> <span aria-hidden="true">›</span>
+          Trades from vault <span className="tabular-nums">{shortAddress(me.vault.contractId)}</span> <span aria-hidden="true">›</span>
         </a>
       ) : null}
       <Tray

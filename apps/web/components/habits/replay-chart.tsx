@@ -194,8 +194,8 @@ export function ReplayChart({
             <p className="mt-1 text-[15px] leading-5 font-medium text-ink">{whatOf(did)[shown.kind]}</p>
             <p className="mt-1 text-[13px] leading-[18px] whitespace-nowrap text-sub tabular-nums">
               {formatPrice(shown.price)}
-              {" "}HBAR per {tokenSymbol}
-              {shown.kind !== "extra" && shown.amountIn !== undefined ? ` · ${shown.amountIn} HBAR` : ""}
+              {" "}ETH per {tokenSymbol}
+              {shown.kind !== "extra" && shown.amountIn !== undefined ? ` · ${shown.amountIn} ETH` : ""}
             </p>
           </div>
         ) : null}
@@ -206,7 +206,7 @@ export function ReplayChart({
         <Legend kind="matched" label="Matched" />
         <Legend kind="extra" label="Only Alter" />
         <Legend kind="missed" label="Missed" />
-        <span className="ml-auto hidden text-[13px] leading-[18px] text-sub sm:inline">HBAR per {tokenSymbol}</span>
+        <span className="ml-auto hidden text-[13px] leading-[18px] text-sub sm:inline">ETH per {tokenSymbol}</span>
       </figcaption>
     </figure>
   );

@@ -1,4 +1,4 @@
-import type { Call, CardRow, CompileResult, FoundHabit, Network } from "../../../lib/types";
+import type { Call, CardRow, CompileResult, FoundHabit } from "../../../lib/types";
 
 export type CompiledCard = Extract<CompileResult, { status: "ok" }>;
 
@@ -40,10 +40,10 @@ export type SetupReason = "deposit" | "limits" | "token" | "charter" | "vault";
 /** What the server sends to open a block (the `block` tool event). */
 export type BlockPayload =
   | { kind: "make_card"; prefill: Omit<CompiledCard, "status"> | null; questions: string[] }
-  | { kind: "habits"; account: string; network: Network; own: boolean; tradeCount: number; habits: FoundHabit[] }
-  | { kind: "funds"; direction: "deposit" | "withdraw"; amountHbar: number | null }
+  | { kind: "habits"; account: string; own: boolean; tradeCount: number; habits: FoundHabit[] }
+  | { kind: "funds"; direction: "deposit" | "withdraw"; amountEth: number | null }
   | { kind: "trade"; side: "buy" | "sell"; tokenId: string; tokenSymbol: string; amount: number | null }
-  | { kind: "vault_setup"; reason: SetupReason; amountHbar: number | null; perTradeHbar: number | null; dailyCapHbar: number | null }
+  | { kind: "vault_setup"; reason: SetupReason; amountEth: number | null; perTradeEth: number | null; dailyCapEth: number | null }
   | { kind: "approvals" }
   | { kind: "charter" }
   | { kind: "vault" }
@@ -65,7 +65,6 @@ export type Block =
       type: "habits";
       id: string;
       account: string;
-      network: Network;
       own: boolean;
       tradeCount: number;
       habits: FoundHabit[];
@@ -89,13 +88,13 @@ export function blockFromPayload(p: BlockPayload, id: string): Block {
     case "make_card":
       return { type: "make_card", id, prefill: p.prefill, questions: p.questions ?? [] };
     case "habits":
-      return { type: "habits", id, account: p.account, network: p.network, own: p.own, tradeCount: p.tradeCount, habits: p.habits };
+      return { type: "habits", id, account: p.account, own: p.own, tradeCount: p.tradeCount, habits: p.habits };
     case "funds":
-      return { type: "funds", id, direction: p.direction, amount: p.amountHbar };
+      return { type: "funds", id, direction: p.direction, amount: p.amountEth };
     case "trade":
       return { type: "trade", id, side: p.side, tokenId: p.tokenId, tokenSymbol: p.tokenSymbol, amount: p.amount };
     case "vault_setup":
-      return { type: "vault_setup", id, reason: p.reason, amount: p.amountHbar, perTrade: p.perTradeHbar, daily: p.dailyCapHbar };
+      return { type: "vault_setup", id, reason: p.reason, amount: p.amountEth, perTrade: p.perTradeEth, daily: p.dailyCapEth };
     case "suggestions":
       return { type: "suggestions", id, items: p.items.slice(0, 4) };
     default:
@@ -187,15 +186,15 @@ export function blockNote(b: Block): string {
       return `(Showed ${b.habits.length} habit${b.habits.length === 1 ? "" : "s"} found in ${whose} trades${b.habits.length ? `: ${b.habits.map((h) => h.sentence).join(" ")}` : "."}${armed ? ` The owner armed ${armed}.` : ""})`;
     }
     case "funds":
-      return `(Showed a ${b.direction} block${b.amount ? ` for ${b.amount} HBAR` : ""}.${b.done ? ` The owner signed a ${b.direction} of ${b.done.amount} HBAR.` : ""})`;
+      return `(Showed a ${b.direction} block${b.amount ? ` for ${b.amount} ETH` : ""}.${b.done ? ` The owner signed a ${b.direction} of ${b.done.amount} ETH.` : ""})`;
     case "trade": {
-      const what = b.side === "buy" ? `buy ${b.tokenSymbol}${b.amount ? ` with ${b.amount} HBAR` : ""}` : `sell ${b.amount ? `${b.amount} ` : ""}${b.tokenSymbol}`;
+      const what = b.side === "buy" ? `buy ${b.tokenSymbol}${b.amount ? ` with ${b.amount} ETH` : ""}` : `sell ${b.amount ? `${b.amount} ` : ""}${b.tokenSymbol}`;
       const who = b.done?.by === "agent" ? "The agent made" : "The owner signed";
-      const signed = b.done ? (b.side === "buy" ? ` ${who} a buy with ${b.done.amount} HBAR.` : ` ${who} a sale of ${b.done.amount} ${b.tokenSymbol}.`) : " Not signed yet.";
+      const signed = b.done ? (b.side === "buy" ? ` ${who} a buy with ${b.done.amount} ETH.` : ` ${who} a sale of ${b.done.amount} ${b.tokenSymbol}.`) : " Not signed yet.";
       return `(Showed a block to ${what} now.${signed})`;
     }
     case "vault_setup":
-      return `(Showed the vault setup${b.amount ? `, then a deposit of ${b.amount} HBAR` : ""}.${b.done ? " The owner set the vault up." : " Not set up yet."})`;
+      return `(Showed the vault setup${b.amount ? `, then a deposit of ${b.amount} ETH` : ""}.${b.done ? " The owner set the vault up." : " Not set up yet."})`;
     case "approvals":
       return "(Showed what waits for the owner's signature.)";
     case "charter":
@@ -305,7 +304,7 @@ export function starterPrompts(cards: Pick<CardRow, "status" | "tokenSymbol">[])
     const s = any.tokenSymbol;
     return [`What would the ${s} card have done in my history?`, `Arm the ${s} card`, "What are my limits?"];
   }
-  return ["Buy SAUCE when it drops 8% in a day, 2 HBAR, at most twice a week", "What can you do for me?", "What's in my vault?"];
+  return ["Buy SAUCE when it drops 8% in a day, 2 ETH, at most twice a week", "What can you do for me?", "What's in my vault?"];
 }
 
 export { describeCall } from "../../../lib/describe-call";

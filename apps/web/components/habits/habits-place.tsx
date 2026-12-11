@@ -19,7 +19,7 @@ import { api } from "@/lib/client";
 import { exitFast, spring } from "@/lib/motion";
 import { isAccountId, SAMPLE_ACCOUNT } from "@/lib/habits";
 import { sizeOf } from "@/lib/card-size";
-import { sideOf, type CardRow, type FoundHabit, type Network } from "@/lib/types";
+import { sideOf, type CardRow, type FoundHabit } from "@/lib/types";
 import { useWallet } from "@/lib/wallet";
 import { AccountBar } from "./account-bar";
 import { Disclosure } from "./bits";
@@ -57,8 +57,8 @@ export function HabitsPlace() {
   const { reading, read } = useHabitReading();
 
   const urlAccount = params.get("account") ?? "";
-  const urlTarget: Target | null = isAccountId(urlAccount) ? { account: urlAccount.trim(), network: params.get("network") === "mainnet" ? "mainnet" : "testnet" } : null;
-  const defaultTarget: Target | null = urlTarget ?? (wallet.me ? { account: wallet.me.accountId, network: "testnet" } : null);
+  const urlTarget: Target | null = isAccountId(urlAccount) ? { account: urlAccount.trim().toLowerCase() } : null;
+  const defaultTarget: Target | null = urlTarget ?? (wallet.me ? { account: wallet.me.accountId } : null);
 
   // With an account set (the URL's, else the signed-in one, even one signed in just now), Learn starts on its own once.
   const started = useRef(false);
@@ -72,14 +72,14 @@ export function HabitsPlace() {
     (t: Target, fresh = false) => {
       started.current = true;
       setOpen(null);
-      router.replace(`${pathname}?account=${encodeURIComponent(t.account)}&network=${t.network}`, { scroll: false });
+      router.replace(`${pathname}?account=${encodeURIComponent(t.account)}`, { scroll: false });
       void read(t, fresh);
     },
     [read, router, pathname],
   );
 
   const target = reading.phase === "idle" ? null : reading.target;
-  const prefix = target ? `${target.network}:${target.account}` : "";
+  const prefix = target ? target.account : "";
   const mine = wallet.me?.accountId ?? "";
 
   const [rejected, setRejected] = useLocal<ByTarget>("alter.habits.rejected", {});
@@ -159,8 +159,6 @@ export function HabitsPlace() {
     if (own) setRestored((all) => ({ ...all, [prefix]: [...new Set([...(all[prefix] ?? []), f.evidenceHash])] }));
   }
 
-  const network: Network = target?.network ?? "testnet";
-
   const summary =
     data && target && habits.length > 0 ? (
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2" data-testid="read-summary">
@@ -169,7 +167,6 @@ export function HabitsPlace() {
           {data.tradeCount} trade{data.tradeCount === 1 ? "" : "s"} · since {shortDate(data.period.from)}
           {data.seededTradeCount > 0 ? ` · ${data.seededTradeCount === data.tradeCount ? "all" : data.seededTradeCount} seeded by Alter` : ""}
         </span>
-        <NetworkChip network={data.network} />
         <button type="button" className="more ml-auto rounded text-[14px]" onClick={() => onRead(target, true)}>
           Read again <span aria-hidden="true">›</span>
         </button>
@@ -193,7 +190,7 @@ export function HabitsPlace() {
         {reading.phase === "idle" ? (
           <motion.div key="idle" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: exitFast }}>
             {wallet.checked ? (
-              <PlaceState illustration="welcome" title="Type any Hedera account to read its trading habits." hint="Found habits show up here as tiles, each with its replay." />
+              <PlaceState illustration="welcome" title="Type any account address to read its trading habits." hint="Found habits show up here as tiles, each with its replay." />
             ) : null}
           </motion.div>
         ) : null}
@@ -204,13 +201,12 @@ export function HabitsPlace() {
               <Illustration name={reading.phase === "error" ? "error" : "habits-read"} size={96} className="absolute top-5 right-5 md:top-6 md:right-7" />
               <div className="flex flex-wrap items-center gap-2 pr-24">
                 <AccountChip id={reading.target.account} size="md" />
-                <NetworkChip network={reading.target.network} />
               </div>
               <h2 className="serif-title mt-5 pr-24 text-ink">
                 {reading.phase === "error"
                   ? `Couldn't read ${whose(reading.target)} trades`
                   : readingMine
-                    ? "Reading your SaucerSwap trades"
+                    ? "Reading your vault's trades"
                     : `Reading ${reading.target.account}'s trades`}
               </h2>
               <div className="mt-5">
@@ -226,7 +222,7 @@ export function HabitsPlace() {
                       Try again
                     </button>
                     {reading.target.account !== SAMPLE_ACCOUNT ? (
-                      <button type="button" className="pill pill-secondary h-12" onClick={() => onRead({ account: SAMPLE_ACCOUNT, network: "testnet" })}>
+                      <button type="button" className="pill pill-secondary h-12" onClick={() => onRead({ account: SAMPLE_ACCOUNT })}>
                         Try a sample account
                       </button>
                     ) : null}
@@ -260,19 +256,18 @@ export function HabitsPlace() {
                 lead={
                   <span className="inline-flex flex-wrap items-center justify-center gap-2">
                     <AccountChip id={data.account} />
-                    <NetworkChip network={data.network} />
-                  </span>
+                              </span>
                 }
                 title={
                   data.tradeCount === 0
-                    ? `No SaucerSwap trades found for ${data.account === mine ? "you" : data.account} yet.`
+                    ? `No vault trades found for ${data.account === mine ? "you" : data.account} yet.`
                     : `No habit in ${data.account === mine ? "your" : "these"} ${data.tradeCount} trade${data.tradeCount === 1 ? "" : "s"} yet.`
                 }
                 hint={emptyReason(data.tradeCount, data.account === mine, data.account === SAMPLE_ACCOUNT)}
                 action={
                   <div className="flex flex-wrap justify-center gap-2">
                     {data.account !== SAMPLE_ACCOUNT ? (
-                      <button type="button" className="pill pill-primary" onClick={() => onRead({ account: SAMPLE_ACCOUNT, network: "testnet" })}>
+                      <button type="button" className="pill pill-primary" onClick={() => onRead({ account: SAMPLE_ACCOUNT })}>
                         Try a sample account
                       </button>
                     ) : null}
@@ -306,13 +301,11 @@ export function HabitsPlace() {
                         original: opened.draft,
                         own,
                         learnedFrom: data.account,
-                        network,
                       })}
                       tokenSymbol={opened.tokenSymbol}
                       label="Arm this card"
                       pastel
                       armed={stateOf(opened) === "armed"}
-                      disabledReason={network === "mainnet" ? "Alter trades on testnet, so mainnet habits are read-only." : null}
                       pending={pendings[armKey(opened)] ?? null}
                       onPending={(p) =>
                         setPendings((all) => {
@@ -433,7 +426,7 @@ export function HabitsPlace() {
     <div data-wide className="flex flex-col gap-4 lg:grid lg:grid-cols-3 lg:items-start">
       <div className="contents lg:col-span-2 lg:flex lg:min-w-0 lg:flex-col lg:gap-4">
         <AccountBar
-          key={defaultTarget ? `${defaultTarget.network}:${defaultTarget.account}` : "none"}
+          key={defaultTarget ? defaultTarget.account : "none"}
           initial={defaultTarget}
           busy={reading.phase === "reading"}
           onRead={onRead}
@@ -446,7 +439,7 @@ export function HabitsPlace() {
         {wallet.me ? (
           <CardsTile index={1} cards={cards} refresh={loadCards} addHref={null} onAdd={() => setMaking((m) => !m)} adding={making} />
         ) : (
-          <SampleTile disabled={reading.phase === "reading"} onTry={() => onRead({ account: SAMPLE_ACCOUNT, network: "testnet" })} />
+          <SampleTile disabled={reading.phase === "reading"} onTry={() => onRead({ account: SAMPLE_ACCOUNT })} />
         )}
       </div>
     </div>
@@ -458,7 +451,7 @@ function SampleTile({ onTry, disabled }: { onTry: () => void; disabled: boolean 
   return (
     <Tile index={1} label="Try a sample" className="flex flex-col">
       <TileHead title="No account handy?" />
-      <p className="mt-2 text-[15px] leading-[1.4] text-sub">Read a testnet account that buys SAUCE on small dips, and see the habit Alter finds.</p>
+      <p className="mt-2 text-[15px] leading-[1.4] text-sub">Read a sample account that buys on small dips, and see the habit Alter finds.</p>
       <button type="button" className="pill pill-secondary mt-6 w-full" disabled={disabled} onClick={onTry}>
         Try a sample account
       </button>
@@ -475,12 +468,8 @@ function sameConditions(a: CardRow["conditions"], b: CardRow["conditions"]): boo
   return a.priceChangePct === b.priceChangePct && a.windowMin === b.windowMin && a.minMinutesSinceLastTrade === b.minMinutesSinceLastTrade && a.maxExposurePct === b.maxExposurePct;
 }
 
-/** "on testnet": a small grey chip, so the network stays out of the sentences. */
-function NetworkChip({ network }: { network: Network }) {
-  return <span className="inline-flex h-6 flex-none items-center rounded-full bg-bg px-2.5 text-[12px] leading-none text-sub">on {network}</span>;
-}
 
 function emptyReason(tradeCount: number, mine: boolean, sample: boolean): string {
-  if (tradeCount === 0) return `${mine ? "You made" : "This account made"} no direct SaucerSwap swaps in the last year.${sample ? "" : " A sample account shows what Alter finds."}`;
+  if (tradeCount === 0) return `${mine ? "You made" : "This account made"} no vault trades yet.${sample ? "" : " A sample account shows what Alter finds."}`;
   return "Alter looks for a token bought at least 5 times after a drop of 0.2% or more, or sold as often after a rise. None was, so there is no card to make yet.";
 }

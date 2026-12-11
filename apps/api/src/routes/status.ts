@@ -1,5 +1,5 @@
 import { safeTokenSymbol } from "@alter/core";
-import { hashscanAccount, hashscanContract, hashscanTopic, type Address } from "@alter/chain";
+import { basescanAddress, unitsToToken, weiToEth, type Address } from "@alter/chain";
 import { schema } from "@alter/db";
 import { eq } from "drizzle-orm";
 import type { FastifyPluginAsync } from "fastify";
@@ -9,7 +9,7 @@ import { findVault, latestCharter, type VaultRow } from "../vaults.js";
 
 const { workerStatus } = schema;
 
-// The dashboard polls every 3 seconds; this keeps that from hammering the mirror node.
+// The dashboard polls every 3 seconds; this keeps that from hammering the RPC node.
 const CACHE_MS = 2500;
 const cache = new Map<string, { at: number; value: unknown }>();
 /** Forget the cached status of one account, or of everyone. */
@@ -18,11 +18,8 @@ export const clearStatusCache = (accountId?: string) => {
   else cache.clear();
 };
 
-const hbar = (tinybar: bigint | number) => Number(tinybar) / 1e8;
-
 async function readChain(chain: ChainOps, vault: VaultRow | null) {
-  const agentId = process.env.AGENT_ACCOUNT_ID;
-  const topicId = process.env.HCS_TOPIC_ID;
+  const agentAddress = process.env.AGENT_ADDRESS?.toLowerCase();
 
   let wallet = null;
   if (vault) {
@@ -30,35 +27,34 @@ async function readChain(chain: ChainOps, vault: VaultRow | null) {
     const tokens = await Promise.all(
       w.tokens.map(async (t) => {
         const info = await chain.getToken(t.tokenId);
-        const amount = Number(t.balance) / 10 ** info.decimals;
-        const priceHbar = await chain.priceHbar(t.tokenId);
+        const amount = unitsToToken(t.balance, info.decimals);
+        const priceEth = await chain.priceEth(t.tokenId);
         return {
           tokenId: t.tokenId,
           symbol: safeTokenSymbol(info.symbol, t.tokenId),
           amount,
-          priceHbar,
-          valueHbar: priceHbar === null ? null : amount * priceHbar,
+          priceEth,
+          valueEth: priceEth === null ? null : amount * priceEth,
         };
       }),
     );
     wallet = {
       address: w.address,
-      contractId: w.contractId,
-      url: hashscanContract(w.contractId),
-      balanceHbar: hbar(w.balance),
+      contractId: w.address,
+      url: basescanAddress(w.address),
+      balanceEth: weiToEth(w.balance),
       paused: w.paused,
-      perTradeLimit: hbar(w.perTradeLimit),
-      dailyCap: hbar(w.dailyCap),
-      spentToday: hbar(w.spentToday),
-      /** True while the vault still names Alter's agent; false after a revoke. */
+      perTradeLimit: weiToEth(w.perTradeLimit),
+      dailyCap: weiToEth(w.dailyCap),
+      spentToday: weiToEth(w.spentToday),
+      /** True while the vault still names an agent; false after a revoke. */
       agentActive: !/^0x0{40}$/i.test(w.agent),
       tokens,
     };
   }
   return {
     wallet,
-    agent: agentId ? { accountId: agentId, url: hashscanAccount(agentId), balanceHbar: hbar(await chain.accountBalance(agentId)) } : null,
-    topic: topicId ? { topicId, url: hashscanTopic(topicId) } : null,
+    agent: agentAddress ? { address: agentAddress, url: basescanAddress(agentAddress), balanceEth: weiToEth(await chain.accountBalance(agentAddress)) } : null,
   };
 }
 
@@ -79,21 +75,21 @@ export const statusRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
       chainState = await readChain(chain, vault);
     } catch (err) {
       app.log.warn(err);
-      chainError = "Could not read Hedera testnet (mirror node) just now.";
+      chainError = "Could not read Base Sepolia just now.";
     }
 
     const [worker = null] = await db.select().from(workerStatus).where(eq(workerStatus.id, 1));
     const charter = await latestCharter(db, accountId);
 
     const value = {
-      network: "testnet",
+      network: "base-sepolia",
       /** Where the limits are enforced: the vault contract checks pause, allowlist, per-trade limit and daily cap. */
       enforcement: "on-chain",
-      /** How an approved ask is executed: the owner signs a transaction the agent scheduled. */
-      approvalPath: "scheduled-transaction",
+      /** How an approved ask is executed: the owner sends ownerSwap / ownerSell from their own wallet. */
+      approvalPath: "owner-transaction",
       llmConfigured: Boolean(deps.extract ?? deps.word),
       chainError,
-      ...(chainState ?? { wallet: null, agent: null, topic: null }),
+      ...(chainState ?? { wallet: null, agent: null }),
       // The worker's detail covers every vault (errors, counts), so only these fields leave the server.
       worker: worker
         ? {

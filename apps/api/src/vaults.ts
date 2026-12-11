@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { hashscanContract, idToAddress, SELLING_VAULT_VERSION, type Address } from "@alter/chain";
-import { charterHashInput, sameTokenId, type Call, type CharterInput, type Vault } from "@alter/core";
+import { basescanAddress, ethToWei, type Address } from "@alter/chain";
+import { CALL_GAS_CAPS, charterHashInput, sameTokenId, type Call, type CharterInput, type Vault } from "@alter/core";
 import { schema, type Db } from "@alter/db";
 import { desc, eq } from "drizzle-orm";
 import { HttpError } from "./deps.js";
@@ -14,35 +14,10 @@ export async function findVault(db: Db | Tx, accountId: string): Promise<VaultRo
   return row ?? null;
 }
 
-/** Refuse a sell card for a vault deployed before selling existed (version 1): it has no sell(). */
-export async function requireSellingVault(vault: VaultRow, version: (address: Address) => Promise<number>): Promise<void> {
-  if ((await version(vault.address as Address)) < SELLING_VAULT_VERSION) {
-    throw new HttpError(409, "Your vault was made before selling existed, so it can only buy. Upgrade it from the Dashboard to use sell cards.");
-  }
-}
-
-// A contract's code never changes, so its version is read once per address.
-const versions = new Map<string, number>();
-
-/** `{ canSell }` for the vault at `address`, or nothing when its version could not be read. */
-export async function canSellCached(address: Address, version: (address: Address) => Promise<number>): Promise<{ canSell?: boolean }> {
-  const key = address.toLowerCase();
-  let v = versions.get(key);
-  if (v === undefined) {
-    try {
-      v = await version(address);
-      versions.set(key, v);
-    } catch {
-      return {};
-    }
-  }
-  return { canSell: v >= SELLING_VAULT_VERSION };
-}
-
-/** Refuse a card on a token with no SaucerSwap V1 HBAR pool: Alter could never price or trade it. */
-export async function requirePool(chain: { priceHbar(tokenId: string): Promise<number | null> }, tokenId: string, symbol: string): Promise<void> {
-  if ((await chain.priceHbar(tokenId)) === null) {
-    throw new HttpError(400, `SaucerSwap has no HBAR pool for ${symbol === tokenId ? tokenId : `${symbol} (${tokenId})`}, so Alter can't trade it.`);
+/** Refuse a card on a token with no Uniswap V2 ETH pool: Alter could never price or trade it. */
+export async function requirePool(chain: { priceEth(tokenId: string): Promise<number | null> }, tokenId: string, symbol: string): Promise<void> {
+  if ((await chain.priceEth(tokenId)) === null) {
+    throw new HttpError(400, `There is no ETH pool for ${symbol === tokenId ? tokenId : `${symbol} (${tokenId})`} on Uniswap, so Alter can't trade it.`);
   }
 }
 
@@ -52,18 +27,15 @@ export async function requireVault(db: Db, accountId: string): Promise<VaultRow>
   return row;
 }
 
-/** The vault as the browser sees it. `upgraded`: it is the new vault an upgrade just made, so it can sell. */
-export const presentVault = (row: VaultRow, upgraded = false): Vault => ({
+/** The vault as the browser sees it. Every vault made for Base can sell. */
+export const presentVault = (row: VaultRow): Vault => ({
   contractId: row.contractId,
   address: row.address.toLowerCase() as Address,
-  ownerAccountId: row.ownerAccountId,
+  ownerAccountId: row.ownerAccountId.toLowerCase() as Address,
   ownerEvm: row.ownerEvm.toLowerCase() as Address,
   deployTx: row.deployTx,
-  url: hashscanContract(row.contractId),
-  ...(upgraded ? { canSell: true } : {}),
-  ...(row.moveCalls && row.previousContractId && row.previousAddress
-    ? { movingFrom: { contractId: row.previousContractId, address: row.previousAddress.toLowerCase() as Address } }
-    : {}),
+  url: basescanAddress(row.address),
+  canSell: true,
 });
 
 export async function latestCharter(db: Db | Tx, accountId: string) {
@@ -100,26 +72,26 @@ export async function charterAllowToken(db: Db | Tx, accountId: string, tokenId:
   });
 }
 
-export const toTinybar = (hbar: number) => BigInt(Math.round(hbar * 1e8));
+/** Whole ETH to wei. */
+export const toWei = ethToWei;
 
 export interface TokenRef {
   tokenId: string;
   symbol: string;
 }
 
-export const setLimitsCall = (vault: VaultRow, perTradeHbar: number, dailyHbar: number): Call => ({
-  contractId: vault.contractId,
+export const setLimitsCall = (vault: VaultRow, perTradeEth: number, dailyEth: number): Call => ({
+  contractId: vault.address,
   fn: "setLimits",
-  args: [toTinybar(perTradeHbar).toString(), toTinybar(dailyHbar).toString()],
-  gas: 150_000,
-  label: `Set limits: ${perTradeHbar} HBAR per trade, ${dailyHbar} HBAR per day`,
+  args: [toWei(perTradeEth).toString(), toWei(dailyEth).toString()],
+  gas: CALL_GAS_CAPS.setLimits,
+  label: `Set limits: ${perTradeEth} ETH per trade, ${dailyEth} ETH per day`,
 });
 
 export const setTokenAllowedCall = (vault: VaultRow, token: TokenRef, allowed: boolean): Call => ({
-  contractId: vault.contractId,
+  contractId: vault.address,
   fn: "setTokenAllowed",
-  args: [idToAddress(token.tokenId), allowed],
-  // Allowing also associates the vault with the token, which costs far more gas.
-  gas: allowed ? 900_000 : 150_000, // allowing associates the token: measured 756k gas
+  args: [token.tokenId, allowed],
+  gas: CALL_GAS_CAPS.setTokenAllowed,
   label: allowed ? `Allow ${token.symbol} (${token.tokenId}) in your vault` : `Stop allowing ${token.symbol} (${token.tokenId}) in your vault`,
 });

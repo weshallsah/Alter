@@ -5,20 +5,19 @@ import { CheckNameSchema, VerdictSchema } from "./schemas.js";
 export const DecisionEventSchema = z.enum(["evaluated", "approved", "rejected", "settled"]);
 export type DecisionEventName = z.infer<typeof DecisionEventSchema>;
 
-/** Measured fees the agent pays, in HBAR: a vault swap (~0.06), a schedule create or delete, an HCS entry. */
-export const AGENT_FEE_HBAR = { swap: 0.06, schedule: 0.06, hcs: 0.001 } as const;
+/** Estimated fee the agent pays per vault swap, in ETH (gas on Base Sepolia). */
+export const AGENT_FEE_ETH = { swap: 0.00002 } as const;
 
 /** agent_events rows older than this are pruned by the worker. */
 export const AGENT_EVENTS_KEEP_MS = 3 * 86_400_000;
 
-export const ErrorCategorySchema = z.enum(["mirror", "hcs", "swap", "other"]);
+export const ErrorCategorySchema = z.enum(["rpc", "swap", "other"]);
 export type ErrorCategory = z.infer<typeof ErrorCategorySchema>;
 
 /** The kind of a worker error, from its message. Global views show only this, never the message. */
 export function errorCategory(text: string): ErrorCategory {
-  if (/\bhcs\b|topic/i.test(text)) return "hcs";
-  if (/swap|revert|router|slippage|CONTRACT_|INSUFFICIENT_/i.test(text)) return "swap";
-  if (/mirror|\bHTTP \d{3}\b|fetch failed|timed? ?out|ECONN|ETIMEDOUT/i.test(text)) return "mirror";
+  if (/swap|revert|router|slippage|INSUFFICIENT_|execution reverted/i.test(text)) return "swap";
+  if (/\brpc\b|\bHTTP \d{3}\b|fetch failed|timed? ?out|ECONN|ETIMEDOUT/i.test(text)) return "rpc";
   return "other";
 }
 
@@ -32,11 +31,7 @@ export const AGENT_EVENT_KINDS = [
   "charter_check",
   "decision",
   "swap_sent",
-  "schedule_created",
-  "schedule_deleted",
-  "hcs_write",
   "reconcile",
-  "hcs_retry",
   "error",
 ] as const;
 export const AgentEventKindSchema = z.enum(AGENT_EVENT_KINDS);
@@ -70,13 +65,11 @@ export const CardEvalOutcomeSchema = z.enum([
 export type CardEvalOutcome = z.infer<typeof CardEvalOutcomeSchema>;
 
 export const ReconcileWhatSchema = z.enum([
-  "ask_signed_result",
-  "ask_signed_gone",
-  "ask_approved_elsewhere",
+  /** The owner's approval transaction was read and its result recorded. */
+  "ask_executed",
+  /** A pending ask passed its expiry without an answer. */
+  "ask_expired",
   "ask_closed",
-  "answer_logged",
-  "schedule_ran_after_reject",
-  "schedule_closed",
   "trade_settled",
   "orphan_recovered",
 ]);
@@ -84,7 +77,7 @@ export type ReconcileWhat = z.infer<typeof ReconcileWhatSchema>;
 
 const failure = { error: z.string().optional(), category: ErrorCategorySchema.optional() };
 
-/** The `detail` of each kind. Amounts are HBAR; token balances are strings in the token's smallest unit. */
+/** The `detail` of each kind. Amounts are ETH; token balances are strings in the token's smallest unit. */
 export const AgentEventDetailSchemas = {
   tick_start: z.object({}),
   tick_end: z.object({
@@ -99,19 +92,19 @@ export const AgentEventDetailSchemas = {
   price_read: z.object({
     tokenId: z.string(),
     symbol: z.string().optional(),
-    priceHbar: z.number().optional(),
+    priceEth: z.number().optional(),
     pool: z.string().optional(),
     category: ErrorCategorySchema.optional(),
   }),
   vault_read: z.object({
     vault: z.string(),
-    balanceHbar: z.number().optional(),
+    balanceEth: z.number().optional(),
     tokens: z.array(z.object({ tokenId: z.string(), balance: z.string() })).optional(),
     paused: z.boolean().optional(),
     agentSet: z.boolean().optional(),
-    spentTodayHbar: z.number().optional(),
-    perTradeLimitHbar: z.number().optional(),
-    dailyCapHbar: z.number().optional(),
+    spentTodayEth: z.number().optional(),
+    perTradeLimitEth: z.number().optional(),
+    dailyCapEth: z.number().optional(),
     ...failure,
   }),
   card_eval: z.object({
@@ -129,32 +122,22 @@ export const AgentEventDetailSchemas = {
     rule: z.string().nullable(),
     intentId: z.string(),
     tokenId: z.string(),
-    amountHbar: z.number(),
+    amountEth: z.number(),
   }),
   swap_sent: z.object({
     intentId: z.string(),
     txId: z.string().nullable(),
     txStatus: z.string().nullable(),
-    amountHbar: z.number(),
-    ...failure,
-  }),
-  schedule_created: z.object({ intentId: z.string(), scheduleId: z.string().nullable(), ...failure }),
-  schedule_deleted: z.object({ scheduleId: z.string(), ...failure }),
-  hcs_write: z.object({
-    type: z.enum(["decision", "charter", "card_update"]),
-    event: z.string().optional(),
-    sequence: z.number().int().nullable(),
+    amountEth: z.number(),
     ...failure,
   }),
   reconcile: z.object({
     what: ReconcileWhatSchema,
     approvalId: z.string().optional(),
     intentId: z.string().optional(),
-    scheduleId: z.string().nullable().optional(),
     txId: z.string().nullable().optional(),
     txStatus: z.string().nullable().optional(),
   }),
-  hcs_retry: z.object({ decisionId: z.number().int(), sequence: z.number().int().nullable(), ...failure }),
   error: z.object({ category: ErrorCategorySchema, where: z.string(), message: z.string().optional() }),
 } as const satisfies Record<AgentEventKind, z.ZodType>;
 
@@ -186,11 +169,7 @@ export const AgentEventSchema = z.discriminatedUnion("kind", [
   eventOf("charter_check"),
   eventOf("decision"),
   eventOf("swap_sent"),
-  eventOf("schedule_created"),
-  eventOf("schedule_deleted"),
-  eventOf("hcs_write"),
   eventOf("reconcile"),
-  eventOf("hcs_retry"),
   eventOf("error"),
 ]);
 export type AgentEvent = z.infer<typeof AgentEventSchema>;
@@ -234,15 +213,13 @@ export const AgentSummarySchema = z.object({
     lastAt: z.string().nullable(),
     skipped: z.number().int(),
   }),
-  mirrorReads: z.object({ count: z.number().int(), failed: z.number().int(), p95Ms: z.number().nullable() }),
+  rpcReads: z.object({ count: z.number().int(), failed: z.number().int(), p95Ms: z.number().nullable() }),
   cardsEvaluated: z.number().int(),
   triggers: z.number().int(),
   decisions: counts(VerdictSchema),
   swaps: z.object({ sent: z.number().int(), ok: z.number().int(), failed: z.number().int(), unknown: z.number().int() }),
-  schedules: z.object({ created: z.number().int(), deleted: z.number().int(), failed: z.number().int() }),
-  hcs: z.object({ writes: z.number().int(), failures: z.number().int() }),
-  /** Estimated the way the worker's fee cap does (AGENT_FEE_HBAR per swap, schedule create or delete, HCS entry). */
-  feesHbar: z.number(),
+  /** Estimated the way the worker's fee cap does (AGENT_FEE_ETH per swap). */
+  feesEth: z.number(),
   errors: counts(ErrorCategorySchema),
   cards: z.array(
     z.object({

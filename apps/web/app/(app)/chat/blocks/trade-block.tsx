@@ -8,7 +8,7 @@ import { useToast } from "@/components/toast";
 import { CopyId } from "@/components/tx";
 import { api } from "@/lib/client";
 import type { Call } from "@/lib/types";
-import { hbarText, txUrl } from "@/lib/vault-calls";
+import { ethText, txUrl } from "@/lib/vault-calls";
 import { useVaultState } from "@/lib/vault-state";
 import type { Block } from "../chat-lib";
 import { BlockHead, type Update } from "./bits";
@@ -33,7 +33,7 @@ export function readTradeAmount(text: string, held: number | null, unit: string)
   if (!t) return null;
   if (!/^\d+(\.\d+)?$/.test(t)) return { error: "Give a plain number, like 2 or 0.5." };
   if (!(Number(t) > 0)) return { error: "The amount must be more than 0." };
-  if (held !== null && Number(t) > held) return { error: `The vault holds ${hbarText(held)} ${unit}.` };
+  if (held !== null && Number(t) > held) return { error: `The vault holds ${ethText(held)} ${unit}.` };
   return { amount: t };
 }
 
@@ -57,7 +57,7 @@ export function orderWords(o: ChatOrder | null): string | null {
   if (!o) return null;
   if (o.status === "pending") return "Handed to the agent. It trades within a few seconds.";
   if (o.status === "sending") return "The agent is sending the trade.";
-  if (o.status === "unknown") return "Sent. Waiting for Hedera to confirm it.";
+  if (o.status === "unknown") return "Sent. Waiting for Base Sepolia to confirm it.";
   return null;
 }
 
@@ -73,11 +73,11 @@ export function TradeBlock({ block, update }: { block: Trade; update: Update<Tra
   const tray = useTray();
   const toast = useToast();
   const buy = block.side === "buy";
-  const unit = buy ? "HBAR" : block.tokenSymbol;
+  const unit = buy ? "ETH" : block.tokenSymbol;
   const [text, setText] = useState(block.amount ? String(block.amount) : "");
   const [quote, setQuote] = useState<TradeQuote | null>(null);
   const view = vault.view;
-  const held = view ? (buy ? view.balanceHbar : (view.tokens.find((t) => t.tokenId === block.tokenId)?.amount ?? 0)) : null;
+  const held = view ? (buy ? view.balanceEth : (view.tokens.find((t) => t.tokenId === block.tokenId)?.amount ?? 0)) : null;
   const read = readTradeAmount(text, held, unit);
   const ok = read !== null && !("error" in read);
   const amount = ok ? read.amount : "";
@@ -148,7 +148,7 @@ export function TradeBlock({ block, update }: { block: Trade; update: Update<Tra
       await vault.refresh();
       setText("");
       update((b) => ({ ...b, done: { txIds: o.txId ? [o.txId] : [], amount: sent, by: "agent" } }));
-      toast({ title: buy ? `Alter bought ${block.tokenSymbol} with ${sent} HBAR.` : `Alter sold ${sent} ${block.tokenSymbol}.`, view: o.txId ? { href: txUrl(o.txId) } : undefined });
+      toast({ title: buy ? `Alter bought ${block.tokenSymbol} with ${sent} ETH.` : `Alter sold ${sent} ${block.tokenSymbol}.`, view: o.txId ? { href: txUrl(o.txId) } : undefined });
     } catch (err) {
       if (!alive.current) return;
       setProblem(err instanceof Error ? err.message : String(err));
@@ -163,8 +163,8 @@ export function TradeBlock({ block, update }: { block: Trade; update: Update<Tra
   }
 
   const title = buy ? `Buy ${block.tokenSymbol}` : `Sell ${block.tokenSymbol}`;
-  const sub = held === null ? "From your vault" : `Your vault holds ${hbarText(held)} ${unit}`;
-  const label = ok ? (buy ? `Buy ${block.tokenSymbol} with ${read.amount} HBAR` : `Sell ${read.amount} ${block.tokenSymbol}`) : title;
+  const sub = held === null ? "From your vault" : `Your vault holds ${ethText(held)} ${unit}`;
+  const label = ok ? (buy ? `Buy ${block.tokenSymbol} with ${read.amount} ETH` : `Sell ${read.amount} ${block.tokenSymbol}`) : title;
   const done = block.done;
   const working = orderWords(order);
   const note = working
@@ -179,7 +179,7 @@ export function TradeBlock({ block, update }: { block: Trade; update: Update<Tra
     <article className="tile flex flex-col gap-4 p-5 md:p-5" aria-label={title} data-testid="chat-trade">
       <BlockHead art={buy ? "deposit" : "withdraw"} title={title} sub={sub} />
       <div>
-        <NumberField label={buy ? "HBAR to spend" : `${block.tokenSymbol} to sell`} unit={unit} value={text} onChange={setText} name="trade-amount" />
+        <NumberField label={buy ? "ETH to spend" : `${block.tokenSymbol} to sell`} unit={unit} value={text} onChange={setText} name="trade-amount" />
         <p aria-live="polite" className="min-h-[22px] px-1 pt-1.5 text-[13px] leading-[18px] text-refuse" data-testid="chat-trade-problem">
           {read && "error" in read ? read.error : problem}
         </p>
@@ -213,8 +213,8 @@ export function TradeBlock({ block, update }: { block: Trade; update: Update<Tra
         illustration={buy ? "deposit" : "withdraw"}
         reviewNote={
           quote
-            ? `About ${quote.expectedOut} ${quote.outUnit} at today's SaucerSwap price. If the price moves more than ${quote.slippageBps / 100}% before it lands, you get at least ${quote.minOut} ${quote.outUnit}, or the trade reverts and nothing changes.`
-            : "Alter quotes the SaucerSwap price before you sign."
+            ? `About ${quote.expectedOut} ${quote.outUnit} at today's Uniswap price. If the price moves more than ${quote.slippageBps / 100}% before it lands, you get at least ${quote.minOut} ${quote.outUnit}, or the trade reverts and nothing changes.`
+            : "Alter quotes the Uniswap price before you sign."
         }
         plan={async () => {
           const res = await api<{ calls: Call[]; quote: TradeQuote }>("/trade/prepare", "POST", { side: block.side, tokenId: block.tokenId, amount: shown });
@@ -229,8 +229,8 @@ export function TradeBlock({ block, update }: { block: Trade; update: Update<Tra
         }}
         done={
           buy
-            ? { title: "Bought", text: `You bought ${block.tokenSymbol} with ${shown} HBAR.`, toast: `Bought ${block.tokenSymbol} with ${shown} HBAR.` }
-            : { title: "Sold", text: `You sold ${shown} ${block.tokenSymbol} for HBAR.`, toast: `Sold ${shown} ${block.tokenSymbol}.` }
+            ? { title: "Bought", text: `You bought ${block.tokenSymbol} with ${shown} ETH.`, toast: `Bought ${block.tokenSymbol} with ${shown} ETH.` }
+            : { title: "Sold", text: `You sold ${shown} ${block.tokenSymbol} for ETH.`, toast: `Sold ${shown} ${block.tokenSymbol}.` }
         }
       />
     </article>

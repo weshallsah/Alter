@@ -8,8 +8,9 @@ async function handle(req: Request) {
   return handleDevSigner(req, {
     NODE_ENV: process.env.NODE_ENV,
     NEXT_PUBLIC_DEV_SIGNER: process.env.NEXT_PUBLIC_DEV_SIGNER,
-    DEV_SIGNER_ACCOUNT_ID: process.env.DEV_SIGNER_ACCOUNT_ID,
-    DEV_SIGNER_KEY: process.env.DEV_SIGNER_KEY,
+    // OWNER_KEY is the same key the api and scripts use for the owner.
+    DEV_SIGNER_KEY: process.env.DEV_SIGNER_KEY ?? process.env.OWNER_KEY,
+    DEV_SIGNER_ADDRESS: process.env.DEV_SIGNER_ADDRESS,
   });
 }
 

@@ -8,5 +8,5 @@ export function formatUsd(n: number, opts: { sign?: boolean } = {}): string {
   return `${sign}$${text}`;
 }
 
-/** HBAR to a USD string, or null while the rate is unknown. */
-export const usdOf = (hbar: number, rate: number | null): string | null => (rate === null ? null : formatUsd(hbar * rate));
+/** ETH to a USD string, or null while the rate is unknown. */
+export const usdOf = (eth: number, rate: number | null): string | null => (rate === null ? null : formatUsd(eth * rate));

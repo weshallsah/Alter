@@ -47,7 +47,7 @@ describe("parseRich", () => {
   });
 
   it("splits a lead-in line from the list under it", () => {
-    expect(parseRich("What I checked:\n- vault [[vault:0.0.1]]\n- cards\nThat is all.").map((p) => p.t)).toEqual(["p", "ul", "p"]);
+    expect(parseRich("What I checked:\n- vault [[vault:0x0000000000000000000000000000000000000001]]\n- cards\nThat is all.").map((p) => p.t)).toEqual(["p", "ul", "p"]);
   });
 
   it("holds back a half-written citation while streaming", () => {
@@ -69,7 +69,7 @@ describe("toWire", () => {
       msg({ text: "" }),
       msg({
         text: "",
-        blocks: [{ type: "command", id: "c", command: { kind: "pause_agent", summary: "Pause your vault", calls: [] }, done: { txIds: ["0.0.1@1"] } }],
+        blocks: [{ type: "command", id: "c", command: { kind: "pause_agent", summary: "Pause your vault", calls: [] }, done: { txIds: ["0x0000000000000000000000000000000000000001@1"] } }],
       }),
     ]);
     expect(wire).toEqual([
@@ -81,15 +81,15 @@ describe("toWire", () => {
 });
 
 describe("describeCall", () => {
-  it("shows the exact values in HBAR and the raw signature", () => {
-    const d = describeCall({ contractId: "0.0.7", fn: "setLimits", args: ["200000000", "500000000"], gas: 150_000, label: "x" });
+  it("shows the exact values in ETH and the raw signature", () => {
+    const d = describeCall({ contractId: "0x0000000000000000000000000000000000000007", fn: "setLimits", args: ["2000000000000000000", "5000000000000000000"], gas: 150_000, label: "x" });
     expect(d.rows).toEqual([
-      { label: "Per trade", value: "2 HBAR" },
-      { label: "Per day", value: "5 HBAR" },
+      { label: "Per trade", value: "2 ETH" },
+      { label: "Per day", value: "5 ETH" },
       { label: "Gas limit", value: "150,000" },
     ]);
-    expect(d.signature).toBe("setLimits(200000000, 500000000)");
-    expect(describeCall({ contractId: "0.0.7", fn: "deposit", args: [], gas: 80_000, payableHbar: "1.5", label: "x" }).rows[0]).toEqual({ label: "Sends", value: "1.5 HBAR" });
+    expect(d.signature).toBe("setLimits(2000000000000000000, 5000000000000000000)");
+    expect(describeCall({ contractId: "0x0000000000000000000000000000000000000007", fn: "deposit", args: [], gas: 80_000, payableEth: "1.5", label: "x" }).rows[0]).toEqual({ label: "Sends", value: "1.5 ETH" });
   });
 });
 
@@ -97,11 +97,11 @@ describe("starterPrompts", () => {
   it("draws on an armed card, then any card, then teaching one", () => {
     expect(
       starterPrompts([
-        { status: "paused", tokenSymbol: "HBARX" },
+        { status: "paused", tokenSymbol: "ETHX" },
         { status: "armed", tokenSymbol: "SAUCE" },
       ])[0],
     ).toBe("Why didn't the SAUCE card buy the last dip?");
-    expect(starterPrompts([{ status: "paused", tokenSymbol: "HBARX" }])[1]).toBe("Arm the HBARX card");
+    expect(starterPrompts([{ status: "paused", tokenSymbol: "ETHX" }])[1]).toBe("Arm the ETHX card");
     expect(starterPrompts([])[0]).toMatch(/^Buy SAUCE when it drops 8% in a day/);
   });
 });
@@ -115,8 +115,8 @@ describe("loadHistory", () => {
 });
 
 describe("citations in the sentence", () => {
-  const decision: Source = { ref: "decision:41", kind: "decision", id: "41", label: "Refused · 4 Dec 14:02", facts: [], txId: "0.0.5@1.2" };
-  const charter: Source = { ref: "charter:v3", kind: "charter", id: "3", label: "Charter v3", facts: [{ label: "Per trade", value: "2 HBAR" }], txId: null };
+  const decision: Source = { ref: "decision:41", kind: "decision", id: "41", label: "Refused · 4 Dec 14:02", facts: [], txId: "0x0000000000000005000000000000000100000000000000020000000000000000" };
+  const charter: Source = { ref: "charter:v3", kind: "charter", id: "3", label: "Charter v3", facts: [{ label: "Per trade", value: "2 ETH" }], txId: null };
 
   it("reads a decision as its time and the Charter as yours", () => {
     expect(refPhrase(decision)).toEqual({ lead: "on ", link: "4 Dec at 14:02" });

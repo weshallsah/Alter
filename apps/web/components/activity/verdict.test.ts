@@ -11,7 +11,7 @@ describe("shownVerdict", () => {
     expect(shownVerdict(row("allow", "CONTRACT_REVERT_EXECUTED"))).toEqual({ verdict: "refuse", rule: "onchain_rejected" });
     expect(shownVerdict(row("allow", null))).toEqual({ verdict: "refuse", rule: "onchain_rejected" });
   });
-  it("shows an allowed trade Hedera hasn't confirmed as pending, not refused", () => {
+  it("shows an allowed trade Base Sepolia hasn't confirmed as pending, not refused", () => {
     expect(shownVerdict(row("allow", "UNKNOWN"))).toEqual({ verdict: "pending", rule: null });
   });
   it("keeps Charter refusals and asks as they are", () => {
@@ -38,7 +38,7 @@ describe("shownExplanation", () => {
 });
 
 describe("plainLine", () => {
-  const intent = { amountIn: 1, tokenOut: "0.0.1183558", tokenOutSymbol: "SAUCE" };
+  const intent = { amountIn: 1, tokenOut: "0x0000000000000000000000000000000000120f46", tokenOutSymbol: "SAUCE" };
   const d = (over: Partial<Parameters<typeof plainLine>[0]>) => ({
     event: "evaluated",
     verdict: "allow" as const,
@@ -50,23 +50,23 @@ describe("plainLine", () => {
     ...over,
   });
   it("says an unconfirmed trade is pending", () => {
-    expect(plainLine(d({ txStatus: "UNKNOWN", explanation: "Allowed." }))).toBe("Pending: Alter is confirming this trade with Hedera.");
+    expect(plainLine(d({ txStatus: "UNKNOWN", explanation: "Allowed." }))).toBe("Pending: Alter is confirming this trade on Base Sepolia.");
     expect(shownExplanation({ ...d({ txStatus: "UNKNOWN" }), explanation: "Allowed. Fine." })).toBe("Allowed. Fine.");
   });
   it("says what you signed and what Alter bought", () => {
-    expect(plainLine(d({ event: "approved" }))).toBe("You signed. Alter bought 1 HBAR of SAUCE.");
-    expect(plainLine(d({}))).toBe("Alter bought 1 HBAR of SAUCE.");
+    expect(plainLine(d({ event: "approved" }))).toBe("You signed. Alter bought 1 ETH of SAUCE.");
+    expect(plainLine(d({}))).toBe("Alter bought 1 ETH of SAUCE.");
   });
   it("names the vault's reason for an on-chain refusal", () => {
     const explanation = "Allowed. SAUCE is on the allowed list. Your vault refused it: Alter's agent no longer holds its key.";
     expect(plainLine(d({ txStatus: "CONTRACT_REVERT_EXECUTED", explanation }))).toBe("Refused by your vault: Alter's key was revoked.");
   });
   it("gives the per-trade limit when it asks", () => {
-    const checks = [{ name: "per_trade_limit", pass: false, detail: "This trade is 1 HBAR; the Charter's per-trade limit is 0.5 HBAR." }];
-    expect(plainLine(d({ verdict: "ask", failedCheck: "per_trade_limit", txStatus: null, checks }))).toBe("Asked you: 1 HBAR is over your 0.5 HBAR per-trade limit.");
+    const checks = [{ name: "per_trade_limit", pass: false, detail: "This trade is 1 ETH; the Charter's per-trade limit is 0.5 ETH." }];
+    expect(plainLine(d({ verdict: "ask", failedCheck: "per_trade_limit", txStatus: null, checks }))).toBe("Asked you: 1 ETH is over your 0.5 ETH per-trade limit.");
   });
   it("gives the daily cap when it refuses", () => {
-    const checks = [{ name: "daily_cap", pass: false, detail: "4.75 HBAR spent today plus this 1 HBAR would exceed the Charter's daily cap of 5 HBAR." }];
-    expect(plainLine(d({ verdict: "refuse", failedCheck: "daily_cap", txStatus: null, checks }))).toBe("Refused: 1 HBAR more would pass your 5 HBAR daily cap.");
+    const checks = [{ name: "daily_cap", pass: false, detail: "4.75 ETH spent today plus this 1 ETH would exceed the Charter's daily cap of 5 ETH." }];
+    expect(plainLine(d({ verdict: "refuse", failedCheck: "daily_cap", txStatus: null, checks }))).toBe("Refused: 1 ETH more would pass your 5 ETH daily cap.");
   });
 });

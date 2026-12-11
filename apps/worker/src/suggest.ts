@@ -1,7 +1,7 @@
 import {
-  canonicalTokenId,
   compareSuggestions,
-  LISTED_TOKENS,
+  normalizeTokenId,
+  type ListedToken,
   ruleKeyOf,
   suggestRules,
   type PricePoint,
@@ -36,6 +36,8 @@ export const SUGGEST_OWNERS_PER_CHECK = 20;
 
 export interface SuggestDeps {
   db: Db;
+  /** Tokens offered by name (TEST_STOCKS); the Charter's allowed tokens come first. */
+  listed?: readonly ListedToken[];
   /** The token's pool prices in the range, oldest first. */
   readPrices: (tokenId: string, range: { from: Date; to: Date }) => Promise<PricePoint[]>;
   now?: () => Date;
@@ -49,10 +51,10 @@ export interface SuggestSummary {
 }
 
 /** The tokens an owner's suggestions are drawn from: the Charter's allowed ones, then the listed ones, less banned ones. */
-export function tokensFor(charter: { allowedTokens: string[]; bannedTokens: string[] } | null): string[] {
-  const banned = new Set((charter?.bannedTokens ?? []).map(canonicalTokenId));
+export function tokensFor(charter: { allowedTokens: string[]; bannedTokens: string[] } | null, listed: readonly ListedToken[] = []): string[] {
+  const banned = new Set((charter?.bannedTokens ?? []).map(normalizeTokenId));
   const out: string[] = [];
-  for (const id of [...(charter?.allowedTokens ?? []), ...LISTED_TOKENS.map((t) => t.tokenId)].map(canonicalTokenId)) {
+  for (const id of [...(charter?.allowedTokens ?? []), ...listed.map((t) => t.tokenId)].map(normalizeTokenId)) {
     if (!banned.has(id) && !out.includes(id)) out.push(id);
   }
   return out.slice(0, SUGGEST_MAX_TOKENS);
@@ -91,7 +93,7 @@ export async function refreshSuggestions(deps: SuggestDeps): Promise<SuggestSumm
   const summary: SuggestSummary = { owners: 0, found: 0, failed: [] };
   for (const owner of due) {
     try {
-      const found = await refreshOwner(db, owner, now, pricesOf);
+      const found = await refreshOwner(db, owner, now, pricesOf, deps.listed ?? []);
       summary.owners++;
       summary.found += found.found;
       for (const t of found.failed) if (!summary.failed.includes(t)) summary.failed.push(t);
@@ -108,9 +110,10 @@ async function refreshOwner(
   owner: string,
   now: Date,
   pricesOf: (tokenId: string) => Promise<PricePoint[] | null>,
+  listed: readonly ListedToken[],
 ): Promise<{ found: number; failed: string[] }> {
   const [charter] = await db.select().from(charters).where(eq(charters.ownerAccountId, owner)).orderBy(desc(charters.version)).limit(1);
-  const tokens = tokensFor(charter ?? null);
+  const tokens = tokensFor(charter ?? null, listed);
 
   const failed: string[] = [];
   const rules: SuggestedRule[] = [];

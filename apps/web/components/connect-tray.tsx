@@ -8,11 +8,10 @@ import { cx } from "@/lib/cx";
 import { useWallet, type SignInRequest } from "@/lib/wallet";
 import { NOT_CONFIGURED } from "@/lib/wallet/config";
 
-type WalletChoice = "hashpack" | "any";
+type WalletChoice = "any";
 
 const CHOICES: { id: WalletChoice; name: string; note: string }[] = [
-  { id: "hashpack", name: "HashPack", note: "Browser extension or phone app" },
-  { id: "any", name: "Another Hedera wallet", note: "Any wallet that speaks WalletConnect" },
+  { id: "any", name: "Your wallet", note: "Any wallet that speaks WalletConnect" },
 ];
 
 const STEP = { choose: 0, connecting: 1, signIn: 2, done: 3 } as const;
@@ -68,7 +67,7 @@ export function ConnectTray({ place = "inline" }: { place?: "bar" | "tile" | "in
 function ConnectFlow({ tray }: { tray: TrayHandle }) {
   const wallet = useWallet();
   const [step, setStep] = useState<number>(STEP.choose);
-  const [choice, setChoice] = useState<WalletChoice>("hashpack");
+  const [choice, setChoice] = useState<WalletChoice>("any");
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [request, setRequest] = useState<SignInRequest | null>(null);
@@ -142,7 +141,7 @@ function ConnectFlow({ tray }: { tray: TrayHandle }) {
     e.currentTarget.querySelector<HTMLElement>(`[data-choice="${next}"]`)?.focus();
   }
 
-  const walletName = choice === "hashpack" ? "HashPack" : "your wallet";
+  const walletName = "your wallet";
   const account = wallet.account ?? "";
 
   const steps: TrayStep[] = [
@@ -198,13 +197,13 @@ function ConnectFlow({ tray }: { tray: TrayHandle }) {
     },
     {
       key: "connecting",
-      title: choice === "hashpack" ? "Approve in HashPack" : "Approve in your wallet",
+      title: "Approve in your wallet",
       illustration: "wallet-wait",
       content: (
         <div className="pb-1 text-center">
           <div>
             <p className="text-[15px] leading-[1.4] tracking-[-0.01em] text-ink">Open {walletName} and approve the connection.</p>
-            <p className="mt-1.5 text-[13px] leading-[1.4] text-sub">Alter sees your account ID. Nothing is signed yet.</p>
+            <p className="mt-1.5 text-[13px] leading-[1.4] text-sub">Alter sees your account address. Nothing is signed yet.</p>
           </div>
         </div>
       ),
@@ -217,7 +216,7 @@ function ConnectFlow({ tray }: { tray: TrayHandle }) {
       content: (
         <div>
           <p className="text-[15px] leading-[1.4] tracking-[-0.01em] text-sub">
-            {choice === "hashpack" ? "HashPack" : "Your wallet"} will ask you to sign this message. It proves you hold{" "}
+            Your wallet will ask you to sign this message. It proves you hold{" "}
             <span className="font-mono text-[14px] text-ink">{account}</span>, costs nothing and moves no funds.
           </p>
           <SignedMessage request={request} />

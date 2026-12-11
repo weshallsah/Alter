@@ -1,25 +1,53 @@
+import { listedToken, normalizeTokenId, type ListedToken } from "@alter/core";
+
+export { listedToken };
+
 export interface WorkerConfig {
+  /** The agent's address (AGENT_ADDRESS), a lowercase 0x address. */
   agentId: string;
   /** The agent's private key. The worker is the only process that reads AGENT_KEY. */
   agentKey: string;
-  topicId: string;
-  /** Most HBAR the agent spends on fees for one owner in one UTC day (MAX_AGENT_GAS_HBAR_PER_OWNER_DAY). */
-  maxGasHbarPerOwnerDay?: number;
+  /** Most ETH the agent spends on fees for one owner in one UTC day (MAX_AGENT_GAS_ETH_PER_OWNER_DAY). */
+  maxGasEthPerOwnerDay?: number;
 }
 
-export const NEEDED = ["AGENT_ACCOUNT_ID", "AGENT_KEY", "HCS_TOPIC_ID", "SAUCERSWAP_ROUTER", "WHBAR_TOKEN_ID"] as const;
+export const NEEDED = ["BASE_RPC_URL", "V2_ROUTER", "WETH", "AGENT_KEY", "AGENT_ADDRESS"] as const;
 
-export const DEFAULT_MAX_GAS_HBAR_PER_OWNER_DAY = 2;
+export const DEFAULT_MAX_GAS_ETH_PER_OWNER_DAY = 0.002;
 
-/** The worker's Hedera settings, or the names of the variables that are missing. Vaults and owners come from the database. */
+/** The worker's Base settings, or the names of the variables that are missing. Vaults and owners come from the database. */
 export function readConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig | { missing: string[] } {
   const missing = NEEDED.filter((name) => !env[name]);
   if (missing.length > 0) return { missing: [...missing] };
-  const gasCap = Number(env.MAX_AGENT_GAS_HBAR_PER_OWNER_DAY);
+  const gasCap = Number(env.MAX_AGENT_GAS_ETH_PER_OWNER_DAY);
   return {
-    agentId: env.AGENT_ACCOUNT_ID!,
+    agentId: env.AGENT_ADDRESS!.toLowerCase(),
     agentKey: env.AGENT_KEY!,
-    topicId: env.HCS_TOPIC_ID!,
-    maxGasHbarPerOwnerDay: env.MAX_AGENT_GAS_HBAR_PER_OWNER_DAY && gasCap > 0 ? gasCap : DEFAULT_MAX_GAS_HBAR_PER_OWNER_DAY,
+    maxGasEthPerOwnerDay: env.MAX_AGENT_GAS_ETH_PER_OWNER_DAY && gasCap > 0 ? gasCap : DEFAULT_MAX_GAS_ETH_PER_OWNER_DAY,
   };
+}
+
+/** TEST_STOCKS: a JSON array of {tokenId, symbol, name}. Empty, unset or malformed gives no listed tokens; bad entries are dropped. */
+export function readListedTokens(env: NodeJS.ProcessEnv = process.env): ListedToken[] {
+  const raw = env.TEST_STOCKS?.trim();
+  if (!raw) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) return [];
+  const out: ListedToken[] = [];
+  for (const t of parsed) {
+    if (!t || typeof t !== "object") continue;
+    const { tokenId, symbol, name } = t as Record<string, unknown>;
+    if (typeof tokenId !== "string" || typeof symbol !== "string" || typeof name !== "string") continue;
+    try {
+      out.push({ tokenId: normalizeTokenId(tokenId), symbol, name });
+    } catch {
+      // not an address
+    }
+  }
+  return out;
 }

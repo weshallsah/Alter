@@ -15,16 +15,16 @@ async function addDecision(label: string) {
   const [card] = await t.db
     .insert(schema.cards)
     .values({
-      ownerAccountId: "0.0.1",
+      ownerAccountId: "0x00000000000000000000000000000000000000d1",
       sourceText: label,
       conditions: { priceChangePct: -1, windowMin: 5, minMinutesSinceLastTrade: 2, maxExposurePct: 50 },
-      action: { tokenOut: "0.0.9", sizeAmount: 1 },
+      action: { tokenOut: "0x00000000000000000000000000000000000000a1", sizeAmount: 0.001 },
       status: "paused",
     })
     .returning();
   const [intent] = await t.db
     .insert(schema.intents)
-    .values({ cardId: card!.id, tokenIn: "HBAR", tokenOut: "0.0.9", amountIn: 1, expectedSlippageBps: 1, hash: label, reason: label })
+    .values({ cardId: card!.id, tokenIn: "ETH", tokenOut: "0x00000000000000000000000000000000000000a1", amountIn: 1, expectedSlippageBps: 1, hash: label, reason: label })
     .returning();
   await t.db.insert(schema.decisions).values({ intentId: intent!.id, verdict: "allow", checks: [], charterHash: "h", explanation: label });
 }
@@ -50,10 +50,10 @@ describe("recordTick", () => {
     await expect(
       recordTick(t.db, async () => {
         await addDecision("half done");
-        throw new Error("mirror node GET: HTTP 503");
+        throw new Error("rpc request failed: HTTP 503");
       }),
     ).rejects.toThrow(/HTTP 503/);
-    expect(await rows()).toEqual([expect.objectContaining({ vaultsRead: 0, decisions: 1, error: "mirror node GET: HTTP 503" })]);
+    expect(await rows()).toEqual([expect.objectContaining({ vaultsRead: 0, decisions: 1, error: "rpc request failed: HTTP 503" })]);
   });
 
   it("keeps an error reported inside a finished tick", async () => {

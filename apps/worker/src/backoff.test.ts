@@ -9,7 +9,7 @@ const refuse = (failedCheck: string, minAgo = 0): PastDecision => ({
   txStatus: null,
   createdAt: new Date(t0.getTime() - minAgo * 60_000),
 });
-const allowOk: PastDecision = { verdict: "allow", failedCheck: null, txId: "0.0.1@1.1", txStatus: "SUCCESS", createdAt: t0 };
+const allowOk: PastDecision = { verdict: "allow", failedCheck: null, txId: "0x" + "1".repeat(64), txStatus: "success", createdAt: t0 };
 
 describe("refusalBackoff", () => {
   it("has no backoff for a card that was not refused last", () => {
@@ -40,7 +40,7 @@ describe("refusalBackoff", () => {
   });
 
   it("treats a trade the contract rejected on-chain as a refusal", () => {
-    const reverted: PastDecision = { ...allowOk, txStatus: "CONTRACT_REVERT_EXECUTED" };
+    const reverted: PastDecision = { ...allowOk, txStatus: "reverted" };
     expect(refusalBackoff([reverted, reverted], 1)).toMatchObject({ reason: "onchain_rejected", streak: 2, waitMin: 4 });
   });
 

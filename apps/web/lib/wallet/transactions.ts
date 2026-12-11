@@ -1,67 +1,29 @@
-import {
-  Client,
-  ContractExecuteTransaction,
-  ContractId,
-  Hbar,
-  ScheduleId,
-  ScheduleSignTransaction,
-  TokenId,
-  TransactionId,
-  TransferTransaction,
-  type Transaction,
-} from "@hiero-ledger/sdk";
+import { encodeFunctionData, parseAbi } from "viem";
+import type { SendableTx } from "./backend";
 import { checkCall } from "./check-call";
 import { encodeCall } from "./encode";
 
-/** Refuses anything but a valid owner call on `vaultId` before it becomes a transaction. */
-export function contractExecuteTx(input: unknown, vaultId: Parameters<typeof checkCall>[1]): ContractExecuteTransaction {
-  const call = checkCall(input, vaultId);
-  if (call.fn === "depositToken") throw new Error("A token deposit is a transfer, not a contract call.");
-  const enc = encodeCall(call);
-  const tx = new ContractExecuteTransaction()
-    .setContractId(ContractId.fromString(enc.contractId))
-    .setGas(enc.gas)
-    .setFunctionParameters(enc.data);
-  if (enc.payableTinybar !== null) tx.setPayableAmount(Hbar.fromTinybars(enc.payableTinybar.toString()));
-  return tx;
-}
+const erc20Transfer = parseAbi(["function transfer(address to, uint256 amount) returns (bool)"]);
 
-/** "0x" + 40 hex digits in Hedera's long-zero form -> "0.0.N"; null for any other address. */
-export function tokenIdOf(address: string): string | null {
-  const m = /^0x([0-9a-fA-F]{8})([0-9a-fA-F]{16})([0-9a-fA-F]{16})$/.exec(address);
-  return m ? `${BigInt(`0x${m[1]}`)}.${BigInt(`0x${m[2]}`)}.${BigInt(`0x${m[3]}`)}` : null;
+/** Refuses anything but a valid owner call on `vaultIds` before it becomes a transaction. */
+export function contractCallTx(input: unknown, vaultIds: Parameters<typeof checkCall>[1]): SendableTx {
+  const call = checkCall(input, vaultIds);
+  if (call.fn === "depositToken") throw new Error("A token deposit is an ERC-20 transfer, not a vault call.");
+  const enc = encodeCall(call);
+  return { to: enc.contractId, data: enc.data, value: enc.valueWei ?? 0n, gas: BigInt(enc.gas) };
 }
 
 /**
- * The transaction for an owner call. A `depositToken` becomes a transfer of the token from `payer` into the vault
- * the call names (one of `vaultIds`, checked first), so tokens only ever go into the owner's own vault.
+ * The transaction for an owner call. A `depositToken` becomes an ERC-20 `transfer` of the token into the vault the
+ * call names (one of `vaultIds`, checked first), so tokens only ever go into the owner's own vault.
  */
-export function callTx(input: unknown, vaultIds: Parameters<typeof checkCall>[1], payer: string): Transaction {
+export function callTx(input: unknown, vaultIds: Parameters<typeof checkCall>[1]): SendableTx {
   const call = checkCall(input, vaultIds);
-  if (call.fn !== "depositToken") return contractExecuteTx(call, vaultIds);
-  const [address, units] = call.args;
-  const tokenId = typeof address === "string" ? tokenIdOf(address) : null;
-  if (!tokenId || typeof units !== "string" || !/^[1-9]\d*$/.test(units)) throw new Error("Alter sent a token deposit it can't show you plainly, so nothing was signed.");
-  const amount = BigInt(units);
-  const token = TokenId.fromString(tokenId);
-  return new TransferTransaction().addTokenTransfer(token, payer, -amount).addTokenTransfer(token, call.contractId, amount);
+  if (call.fn !== "depositToken") return contractCallTx(call, vaultIds);
+  const [token, units] = call.args;
+  if (typeof token !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(token) || typeof units !== "string" || !/^[1-9]\d*$/.test(units)) {
+    throw new Error("Alter sent a token deposit it can't show you plainly, so nothing was signed.");
+  }
+  const data = encodeFunctionData({ abi: erc20Transfer, functionName: "transfer", args: [call.contractId as `0x${string}`, BigInt(units)] });
+  return { to: token.toLowerCase() as `0x${string}`, data, value: 0n, gas: BigInt(call.gas) };
 }
-
-export function scheduleSignTx(scheduleId: string): ScheduleSignTransaction {
-  return new ScheduleSignTransaction().setScheduleId(ScheduleId.fromString(scheduleId));
-}
-
-let testnet: Client | null = null;
-
-/** Payer and node list, then frozen: what the wallet (or the dev signer) signs. */
-export function freezeForPayer<T extends Transaction>(tx: T, accountId: string): T {
-  testnet ??= Client.forTestnet();
-  tx.setTransactionId(TransactionId.generate(accountId));
-  return tx.freezeWith(testnet);
-}
-
-export const toBase64 = (bytes: Uint8Array) => {
-  let s = "";
-  for (const b of bytes) s += String.fromCharCode(b);
-  return btoa(s);
-};

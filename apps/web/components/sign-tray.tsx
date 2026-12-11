@@ -282,12 +282,12 @@ export function SignTray({ tray, form, reviewTitle, reviewNote, emptyNote, plan,
   });
   const amount = calls ? (() => {
     const sum = summarize(calls);
-    return sum.spend?.hbar ?? sum.get?.hbar ?? null;
+    return sum.spend?.eth ?? sum.get?.eth ?? null;
   })() : null;
   steps.push({
     key: "done",
     title: done.title,
-    content: <TxSuccess text={done.text} hbar={amount} txIds={txIds} confetti={celebrate} />,
+    content: <TxSuccess text={done.text} eth={amount} txIds={txIds} confetti={celebrate} />,
     primary: { label: "Done", onClick: tray.close },
   });
 

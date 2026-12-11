@@ -45,7 +45,7 @@ const STEPS: Step[] = [
     return {
       name: "daily_cap",
       pass,
-      detail: `${formatAmount(state.spentTodayAmount)} HBAR spent today plus this ${formatAmount(intent.amountIn)} HBAR ${pass ? "stays within" : "would exceed"} the Charter's daily cap of ${formatAmount(charter.dailyCapAmount)} HBAR.`,
+      detail: `${formatAmount(state.spentTodayAmount)} ETH spent today plus this ${formatAmount(intent.amountIn)} ETH ${pass ? "stays within" : "would exceed"} the Charter's daily cap of ${formatAmount(charter.dailyCapAmount)} ETH.`,
     };
   },
   (intent, charter) => {
@@ -53,7 +53,7 @@ const STEPS: Step[] = [
     return {
       name: "per_trade_limit",
       pass,
-      detail: `This ${intent.side === "sell" ? "sale brings about" : "trade is"} ${formatAmount(intent.amountIn)} HBAR; the Charter's per-trade limit is ${formatAmount(charter.maxTradeAmount)} HBAR.`,
+      detail: `This ${intent.side === "sell" ? "sale brings about" : "trade is"} ${formatAmount(intent.amountIn)} ETH; the Charter's per-trade limit is ${formatAmount(charter.maxTradeAmount)} ETH.`,
     };
   },
 ];
@@ -85,8 +85,8 @@ export function evaluate(intent: Intent, charter: Charter, state: AgentState): D
   let explanation: string;
   if (!failed) {
     verdict = "allow";
-    const size = intent.side === "sell" ? `selling for about ${formatAmount(intent.amountIn)} HBAR` : `${formatAmount(intent.amountIn)} HBAR`;
-    explanation = `Allowed. ${token} is on the allowed list and ${size} is within the per-trade limit (${formatAmount(charter.maxTradeAmount)} HBAR) and the daily cap (${formatAmount(charter.dailyCapAmount)} HBAR).`;
+    const size = intent.side === "sell" ? `selling for about ${formatAmount(intent.amountIn)} ETH` : `${formatAmount(intent.amountIn)} ETH`;
+    explanation = `Allowed. ${token} is on the allowed list and ${size} is within the per-trade limit (${formatAmount(charter.maxTradeAmount)} ETH) and the daily cap (${formatAmount(charter.dailyCapAmount)} ETH).`;
   } else if (failed.name === ASK_CHECK) {
     verdict = "ask";
     explanation = `Needs your signature. ${failed.detail} Every other Charter rule passes.`;

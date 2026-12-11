@@ -10,7 +10,7 @@ vi.mock("@/lib/client", async (orig) => ({ ...(await orig<object>()), api }));
 const card = {
   id: "c1",
   status: "armed",
-  sentence: "When SAUCE falls 0.5% or more within 1 minute, buy SAUCE with 2 HBAR",
+  sentence: "When SAUCE falls 0.5% or more within 1 minute, buy SAUCE with 2 ETH",
   tokenSymbol: "SAUCE",
 } as unknown as CardRow;
 
@@ -52,7 +52,7 @@ describe("deleting a card from Your cards", () => {
 });
 
 describe("telling buy cards from sell cards", () => {
-  const SAUCE = "0.0.1183558";
+  const SAUCE = "0x0000000000000000000000000000000000120f46";
   const make = (id: string, side: "buy" | "sell", status = "armed") =>
     ({
       id,

@@ -2,12 +2,13 @@ import { eq } from "drizzle-orm";
 import { schema } from "@alter/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { errorCategory, RANGES, windowFor } from "./routes/activity.js";
-import { giveVault, harness, signIn, testAccount, TOKEN, type Harness, type TestAccount } from "./test/helpers.js";
+import { giveVault, harness, signIn, testAccount, TOKEN, tokenAddr, type Harness, type TestAccount } from "./test/helpers.js";
 
-const alice = testAccount("0.0.8101", "ED25519");
-const bob = testAccount("0.0.8102", "ECDSA");
-const carol = testAccount("0.0.8103", "ED25519");
-const OTHER = "0.0.4242";
+const alice = testAccount("t8101");
+const bob = testAccount("t8102");
+const carol = testAccount("t8103");
+const AGENT = "0x00000000000000000000000000000000000a9e47";
+const OTHER = tokenAddr(0x4242);
 
 interface Seeded {
   cookie: string;
@@ -31,23 +32,23 @@ async function seed(account: TestAccount, label: "alice" | "bob" | "carol", verd
     statement: label,
     allowedTokens: [TOKEN],
     bannedTokens: [],
-    maxTradeAmount: 2,
-    dailyCapAmount: 10,
+    maxTradeAmount: 0.002,
+    dailyCapAmount: 0.01,
     maxSlippageBps: 100,
   });
   const conditions = { priceChangePct: -0.5, windowMin: 5, minMinutesSinceLastTrade: 2, maxExposurePct: 50 };
   const [card] = await db
     .insert(schema.cards)
-    .values({ ownerAccountId: account.accountId, sourceText: `armed ${label}`, conditions, action: { tokenOut: TOKEN, sizeAmount: 2 }, status: "armed" })
+    .values({ ownerAccountId: account.accountId, sourceText: `armed ${label}`, conditions, action: { tokenOut: TOKEN, sizeAmount: 0.002 }, status: "armed" })
     .returning();
   const [paused] = await db
     .insert(schema.cards)
-    .values({ ownerAccountId: account.accountId, sourceText: `paused ${label}`, conditions, action: { tokenOut: OTHER, sizeAmount: 1 }, status: "paused" })
+    .values({ ownerAccountId: account.accountId, sourceText: `paused ${label}`, conditions, action: { tokenOut: OTHER, sizeAmount: 0.001 }, status: "paused" })
     .returning();
   for (const [i, v] of verdicts.entries()) {
     const [intent] = await db
       .insert(schema.intents)
-      .values({ cardId: card!.id, tokenIn: "HBAR", tokenOut: TOKEN, tokenOutSymbol: "SAUCE", amountIn: 1.5, expectedSlippageBps: 50, hash: `${label}-${i}`, reason: label })
+      .values({ cardId: card!.id, tokenIn: "ETH", tokenOut: TOKEN, tokenOutSymbol: "tAAPL", amountIn: 0.0015, expectedSlippageBps: 50, hash: `${label}-${i}`, reason: label })
       .returning();
     await db.insert(schema.decisions).values({
       intentId: intent!.id,
@@ -70,16 +71,14 @@ async function seed(account: TestAccount, label: "alice" | "bob" | "carol", verd
 }
 
 beforeAll(async () => {
-  process.env.AGENT_ACCOUNT_ID = "0.0.7777";
-  process.env.HCS_TOPIC_ID = "0.0.6666";
+  process.env.AGENT_ADDRESS = AGENT;
   h = await harness([alice, bob, carol]);
-  h.chain.ops.topicMessageCount = async () => 321;
   const readWallet = h.chain.ops.readWallet!;
-  h.chain.ops.readWallet = async (address) => ({ ...(await readWallet(address)), spentToday: 150_000_000n });
+  h.chain.ops.readWallet = async (address) => ({ ...(await readWallet(address)), spentToday: 1_500_000_000_000_000n });
 
   await seed(alice, "alice", [
-    { verdict: "allow", mins: 3, tx: "SUCCESS" },
-    { verdict: "allow", mins: 4, tx: "CONTRACT_REVERT_EXECUTED" },
+    { verdict: "allow", mins: 3, tx: "success" },
+    { verdict: "allow", mins: 4, tx: "reverted" },
     { verdict: "refuse", mins: 10, rule: "daily_cap" },
     { verdict: "refuse", mins: 70, rule: "daily_cap" },
     { verdict: "ask", mins: 60 * 20 },
@@ -92,9 +91,9 @@ beforeAll(async () => {
 
   const db = h.db.db;
   await db.insert(schema.pricePoints).values([
-    { tokenId: TOKEN, price: 0.021, reserveHbar: "1", reserveToken: "1", at: minsAgo(20) },
-    { tokenId: TOKEN, price: 0.02, reserveHbar: "1", reserveToken: "1", at: minsAgo(5) },
-    { tokenId: OTHER, price: 9, reserveHbar: "1", reserveToken: "1", at: minsAgo(5) },
+    { tokenId: TOKEN, price: 0.021, reserveEth: "1", reserveToken: "1", at: minsAgo(20) },
+    { tokenId: TOKEN, price: 0.02, reserveEth: "1", reserveToken: "1", at: minsAgo(5) },
+    { tokenId: OTHER, price: 9, reserveEth: "1", reserveToken: "1", at: minsAgo(5) },
   ]);
   await db.insert(schema.workerTicks).values([
     { at: minsAgo(1), durationMs: 300, vaultsRead: 2, decisions: 1 },
@@ -104,8 +103,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await h.close();
-  delete process.env.AGENT_ACCOUNT_ID;
-  delete process.env.HCS_TOPIC_ID;
+  delete process.env.AGENT_ADDRESS;
 });
 
 const get = (url: string, who?: "alice" | "bob" | "carol") =>
@@ -122,8 +120,6 @@ const identities = () => [
   seeded.bob.vaultId,
   seeded.alice.vaultAddress.slice(2),
   seeded.bob.vaultAddress.slice(2),
-  String(alice.mirror.evm_address).slice(2),
-  String(bob.mirror.evm_address).slice(2),
 ];
 
 describe("GET /activity", () => {
@@ -160,13 +156,13 @@ describe("GET /activity", () => {
     expect(Date.parse(armed.metrics.lastFiredAt)).toBeGreaterThan(Date.now() - 4 * 60_000);
 
     expect(body.prices).toHaveLength(1);
-    expect(body.prices[0]).toMatchObject({ tokenId: TOKEN, symbol: "SAUCE", cardIds: [seeded.alice.card] });
+    expect(body.prices[0]).toMatchObject({ tokenId: TOKEN, symbol: "tAAPL", cardIds: [seeded.alice.card] });
     expect(body.prices[0].points.map((p: { price: number }) => p.price)).toEqual([0.021, 0.02]);
     expect(body.prices[0].fires.map((f: { verdict: string }) => f.verdict)).toEqual(["refuse", "refuse", "allow"]);
     expect(body.prices[0].fires.every((f: { cardId: string }) => f.cardId === seeded.alice.card)).toBe(true);
 
-    expect(body.spend).toMatchObject({ today: 1.5, cap: 10, perTrade: 2, source: "vault" });
-    expect(body.spend.series.reduce((n: number, s: { hbar: number }) => n + s.hbar, 0)).toBe(1.5);
+    expect(body.spend).toMatchObject({ today: 0.0015, cap: 0.01, perTrade: 0.002, source: "vault" });
+    expect(body.spend.series.reduce((n: number, s: { eth: number }) => n + s.eth, 0)).toBe(0.0015);
     expect(JSON.stringify(body)).not.toContain(bob.accountId);
     expect(JSON.stringify(body)).not.toContain(seeded.bob.card);
   });
@@ -184,7 +180,7 @@ describe("GET /activity", () => {
     expect(total).toBe(3);
     expect(body.cards.map((c: { id: string }) => c.id).sort()).toEqual([seeded.bob.card, seeded.bob.pausedCard].sort());
     expect(body.prices[0].fires.map((f: { verdict: string }) => f.verdict)).toEqual(["refuse", "ask", "ask"]);
-    expect(body.spend.series.every((s: { hbar: number }) => s.hbar === 0)).toBe(true);
+    expect(body.spend.series.every((s: { eth: number }) => s.eth === 0)).toBe(true);
     expect(JSON.stringify(body)).not.toContain(alice.accountId);
   });
 
@@ -202,11 +198,11 @@ describe("GET /activity", () => {
   it("falls back to the charter when the vault cannot be read", async () => {
     const readWallet = h.chain.ops.readWallet;
     h.chain.ops.readWallet = async () => {
-      throw new Error("mirror down");
+      throw new Error("rpc down");
     };
     try {
       const body = (await get("/activity?range=1h", "alice")).json();
-      expect(body.spend).toMatchObject({ today: 1.5, cap: 10, perTrade: 2, source: "charter" });
+      expect(body.spend).toMatchObject({ today: 0.0015, cap: 0.01, perTrade: 0.002, source: "charter" });
     } finally {
       h.chain.ops.readWallet = readWallet;
     }
@@ -223,8 +219,7 @@ describe("GET /network", () => {
       armedCards: 2,
       ticks: 2,
       decisions: { allow: 1, ask: 2, refuse: 3 },
-      agentBalanceHbar: 10,
-      hcsMessages: 321,
+      agentBalanceEth: 5,
     });
     expect(body.series).toHaveLength(60);
     expect(body.decisionsPerMin.ask).toBeGreaterThan(0);
@@ -235,7 +230,7 @@ describe("GET /network", () => {
     for (const who of [undefined, "alice", "bob"] as const) {
       for (const range of ["1h", "24h", "7d"]) {
         const text = (await get(`/network?range=${range}`, who)).body;
-        for (const id of [...identities(), "0.0.7777", "0.0.6666"]) expect(text).not.toContain(id);
+        for (const id of [...identities(), AGENT]) expect(text).not.toContain(id);
         expect(text).not.toMatch(/\b0\.0\.\d+\b/);
       }
     }
@@ -252,13 +247,11 @@ describe("helpers", () => {
   });
 
   it("reduces worker error text to a category", () => {
-    expect(errorCategory("mirror node GET /api/v1/accounts/0.0.81: HTTP 503")).toBe("mirror");
-    expect(errorCategory("fetch failed")).toBe("mirror");
-    expect(errorCategory("HCS entry is 1100 bytes; the limit is 1024")).toBe("hcs");
-    expect(errorCategory("TopicMessageSubmitTransaction failed: INVALID_TOPIC_ID")).toBe("hcs");
-    expect(errorCategory("vault 0xabc of 0.0.81 failed: CONTRACT_REVERT_EXECUTED")).toBe("swap");
+    expect(errorCategory("rpc HTTP 503")).toBe("rpc");
+    expect(errorCategory("fetch failed")).toBe("rpc");
+    expect(errorCategory("vault 0xabc failed: execution reverted")).toBe("swap");
     expect(errorCategory("ownerSwap slippage too high")).toBe("swap");
-    expect(errorCategory("vault 0xabc of 0.0.81 failed: owner wrote something odd")).toBe("other");
+    expect(errorCategory("vault 0xabc failed: owner wrote something odd")).toBe("other");
   });
 });
 
@@ -283,8 +276,8 @@ describe("GET /activity with trades whose receipt was lost", () => {
         createdAt: minsAgo(2),
       });
     };
-    await settle("carol-1", "CONTRACT_REVERT_EXECUTED");
-    await settle("carol-2", "SUCCESS");
+    await settle("carol-1", "reverted");
+    await settle("carol-2", "success");
   });
 
   it("counts an unsettled trade as pending, not refused, and a settled one by its real status", async () => {
@@ -296,6 +289,6 @@ describe("GET /activity with trades whose receipt was lost", () => {
     expect(armed.trades).toBe(1);
     expect(armed.refusedByRule).toEqual({ onchain_rejected: 1 });
     expect(body.prices[0].fires.map((f: { verdict: string }) => f.verdict)).toEqual(["allow", "refuse", "allow"]);
-    expect(body.spend.series.reduce((n: number, s: { hbar: number }) => n + s.hbar, 0)).toBe(1.5);
+    expect(body.spend.series.reduce((n: number, s: { eth: number }) => n + s.eth, 0)).toBe(0.0015);
   });
 });

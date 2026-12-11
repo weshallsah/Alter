@@ -2,16 +2,12 @@
 
 import type { AgentEventKind, AgentEventStatus, Verdict } from "@alter/core";
 import {
-  ArrowClockwise,
   ArrowsClockwise,
   ArrowsLeftRight,
-  CalendarPlus,
-  CalendarX,
   Cards,
   ChartLineUp,
   FlagCheckered,
   LockSimple,
-  Notepad,
   Play,
   Scales,
   ShieldCheck,
@@ -34,11 +30,7 @@ export const KIND_ICON: Record<AgentEventKind, Icon> = {
   charter_check: ShieldCheck,
   decision: Scales,
   swap_sent: ArrowsLeftRight,
-  schedule_created: CalendarPlus,
-  schedule_deleted: CalendarX,
-  hcs_write: Notepad,
   reconcile: ArrowsClockwise,
-  hcs_retry: ArrowClockwise,
   error: WarningCircle,
 };
 
@@ -104,12 +96,12 @@ export function VerdictChip({ verdict }: { verdict: Verdict }) {
   );
 }
 
-/** An ID or hash in mono, linking to HashScan when it can. */
+/** An ID or hash in mono, linking to Basescan when it can. */
 export function MonoId({ id, label, href, className }: { id: string; label?: string; href?: string; className?: string }) {
   const cls = cx("font-mono text-[12.5px] tracking-[-0.01em] tabular-nums", className);
   if (!href) return <span className={cls} title={id}>{label ?? id}</span>;
   return (
-    <a href={href} target="_blank" rel="noreferrer" title={`${id} on HashScan`} className={cx(cls, "underline decoration-line underline-offset-[3px] hover:decoration-current")}>
+    <a href={href} target="_blank" rel="noreferrer" title={`${id} on Basescan`} className={cx(cls, "underline decoration-line underline-offset-[3px] hover:decoration-current")}>
       {label ?? id}
     </a>
   );

@@ -1,10 +1,10 @@
-import { idToAddress, type Address } from "@alter/chain";
+import { weiToEth, type Address } from "@alter/chain";
 import { CharterInputSchema, safeTokenSymbol, type Call, type CharterInput } from "@alter/core";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import { chainOf, type ChainOps } from "../chain.js";
 import { HttpError, requireAccount, requireDb, type AppDeps } from "../deps.js";
-import { findVault, latestCharter, requireVault, saveCharter, setLimitsCall, setTokenAllowedCall, toTinybar, type VaultRow } from "../vaults.js";
+import { findVault, latestCharter, requireVault, saveCharter, setLimitsCall, setTokenAllowedCall, toWei, type VaultRow } from "../vaults.js";
 import { eventually } from "./cards.js";
 import { clearStatusCache } from "./status.js";
 
@@ -19,13 +19,13 @@ export async function planCharterCalls(chain: ChainOps, vault: VaultRow, next: C
   const calls: Call[] = [];
   const address = vault.address as Address;
   const [state, onChainAllowed] = await Promise.all([chain.readWallet(address), chain.vaultAllowlist(address)]);
-  if (state.perTradeLimit !== toTinybar(next.maxTradeAmount) || state.dailyCap !== toTinybar(next.dailyCapAmount)) {
+  if (state.perTradeLimit !== toWei(next.maxTradeAmount) || state.dailyCap !== toWei(next.dailyCapAmount)) {
     calls.push(setLimitsCall(vault, next.maxTradeAmount, next.dailyCapAmount));
   }
   // A token is allowed on-chain only if the Charter allows it and does not ban it.
   for (const tokenId of new Set([...next.allowedTokens, ...next.bannedTokens, ...onChainAllowed])) {
     const wanted = next.allowedTokens.includes(tokenId) && !next.bannedTokens.includes(tokenId);
-    if ((await chain.isTokenAllowed(address, idToAddress(tokenId))) === wanted) continue;
+    if ((await chain.isTokenAllowed(address, tokenId as Address)) === wanted) continue;
     const token = await chain.getToken(tokenId);
     calls.push(setTokenAllowedCall(vault, { tokenId, symbol: safeTokenSymbol(token.symbol, tokenId) }, wanted));
   }
@@ -45,7 +45,7 @@ export const charterRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     if (input.maxTradeAmount > input.dailyCapAmount) throw new HttpError(400, "The per-trade limit cannot be larger than the daily cap.");
     for (const tokenId of [...input.allowedTokens, ...input.bannedTokens]) {
       await chain.getToken(tokenId).catch(() => {
-        throw new HttpError(400, `Token ${tokenId} was not found on Hedera testnet.`);
+        throw new HttpError(400, `Token ${tokenId} was not found on Base Sepolia.`);
       });
     }
   }
@@ -69,15 +69,15 @@ export const charterRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     } catch (err) {
       throw new HttpError(503, `Your vault could not be read just now (${err instanceof Error ? err.message : String(err)}).`);
     }
-    const perTrade = Number(state.perTradeLimit) / 1e8;
-    const daily = Number(state.dailyCap) / 1e8;
+    const perTrade = weiToEth(state.perTradeLimit);
+    const daily = weiToEth(state.dailyCap);
     const { charter } = await saveCharter(db, accountId, {
       allowedTokens: [...new Set(allowed)].sort(),
       bannedTokens: [],
       maxTradeAmount: perTrade,
       dailyCapAmount: daily,
       maxSlippageBps: 100,
-      statement: `Read from your vault: up to ${perTrade} HBAR per trade and ${daily} HBAR per day.`,
+      statement: `Read from your vault: up to ${perTrade} ETH per trade and ${daily} ETH per day.`,
     });
     return { charter };
   });

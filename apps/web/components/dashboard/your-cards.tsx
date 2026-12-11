@@ -66,7 +66,7 @@ export function useCardDelete(onChanged: () => void) {
   return { asking, ask: setAsking, remove, busy, error };
 }
 
-/** "sell" for a card that sells its token for HBAR; every other card buys. */
+/** "sell" for a card that sells its token for ETH; every other card buys. */
 export const cardSide = (card: Pick<CardRow, "action">): TradeSide => (card.action?.side === "sell" ? "sell" : "buy");
 
 /** The same words and icons the habits use: a buy follows a drop, a sale a rise. */

@@ -2,7 +2,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "@/components/toast";
-import { resetTokenIconCache } from "@/components/token-icon";
 import type { Suggestion, SuggestionsResponse } from "@/lib/types";
 import type { Wallet } from "@/lib/wallet";
 import { fakeWallet } from "@/test/fake-wallet";
@@ -13,7 +12,7 @@ vi.mock("@/lib/client", async (orig) => ({ ...(await orig<object>()), api }));
 const w = vi.hoisted(() => ({ wallet: null as unknown as Wallet }));
 vi.mock("@/lib/wallet", async (orig) => ({ ...(await orig<object>()), useWallet: () => w.wallet }));
 
-const SAUCE = "0.0.1183558";
+const SAUCE = "0x0000000000000000000000000000000000120f46";
 const suggestion = (id: string, over: Partial<Suggestion> = {}): Suggestion => ({
   id,
   tokenId: SAUCE,
@@ -21,7 +20,7 @@ const suggestion = (id: string, over: Partial<Suggestion> = {}): Suggestion => (
   side: "buy",
   conditions: { priceChangePct: -5, windowMin: 240, minMinutesSinceLastTrade: 240, maxExposurePct: 50 },
   action: { tokenOut: SAUCE, sizeAmount: 1 },
-  sentence: `When SAUCE falls 5% or more within 240 minutes, buy SAUCE with 1 HBAR (${id})`,
+  sentence: `When SAUCE falls 5% or more within 240 minutes, buy SAUCE with 1 ETH (${id})`,
   evidence: { fires: 9, scored: 8, wins: 7, winRate: 0.875, medianMovePct: 2.4, horizonMin: 1440, from: "2026-11-06T00:00:00.000Z", to: "2026-12-06T00:00:00.000Z", pricePoints: 640, examples: [] },
   evidenceSentence: "In the last 30 days…",
   waiting: null,
@@ -34,7 +33,6 @@ const data = (...suggestions: Suggestion[]): SuggestionsResponse => ({ suggestio
 
 let refresh: ReturnType<typeof vi.fn<() => void>>;
 beforeEach(() => {
-  resetTokenIconCache();
   api.mockReset();
   refresh = vi.fn<() => void>();
   w.wallet = fakeWallet();
@@ -73,7 +71,7 @@ describe("SuggestionsTile", () => {
     show(data(suggestion("s1"), suggestion("s2", { side: "sell" })));
     const rows = screen.getAllByTestId("suggestion");
     expect(rows).toHaveLength(2);
-    expect(within(rows[0]!).getByText(/buy SAUCE with 1 HBAR \(s1\)/)).toBeTruthy();
+    expect(within(rows[0]!).getByText(/buy SAUCE with 1 ETH \(s1\)/)).toBeTruthy();
     expect(within(rows[0]!).getByText("Right 7 of 8 times in 30 days · median 2.4% higher 24 h later")).toBeTruthy();
     expect(within(rows[1]!).getByText(/2\.4% lower 24 h later/)).toBeTruthy();
     expect(within(rows[0]!).getByTestId("arm-trigger").textContent).toContain("Accept");
@@ -120,7 +118,7 @@ describe("SuggestionsTile", () => {
   });
 
   it("keeps an accepted rule that still needs a signature, ready to finish", () => {
-    const call = { contractId: "0.0.7001", fn: "setTokenAllowed", args: ["0x01", true], gas: 100000, label: "Let your vault trade SAUCE" };
+    const call = { contractId: "0x0000000000000000000000000000000000001b59", fn: "setTokenAllowed", args: ["0x01", true], gas: 100000, label: "Let your vault trade SAUCE" };
     show(data(suggestion("s1", { waiting: { cardId: "card-1", calls: [call] } as Suggestion["waiting"] })));
     expect(screen.getByTestId("arm-trigger").textContent).toContain("Sign to finish");
     expect(screen.getByText(/It still needs your signature to allow SAUCE/)).toBeTruthy();

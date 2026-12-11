@@ -1,12 +1,11 @@
-import { idToAddress } from "@alter/chain";
 import { CallSchema } from "@alter/core";
 import { schema } from "@alter/db";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { fromUnits, toUnits } from "./routes/trade.js";
-import { giveVault, harness, signIn, testAccount, TOKEN, type Harness } from "./test/helpers.js";
+import { giveVault, harness, signIn, testAccount, TOKEN, tokenAddr, type Harness } from "./test/helpers.js";
 
-const owner = testAccount("0.0.9301", "ED25519");
-const other = testAccount("0.0.9302", "ECDSA");
+const owner = testAccount("t9301");
+const other = testAccount("t9302");
 
 let h: Harness;
 let cookies: Record<string, string>;
@@ -21,10 +20,10 @@ const prepare = (payload: unknown, who = "owner") =>
 
 describe("amount units", () => {
   it("converts decimal strings without floating point", () => {
-    expect(toUnits("1.5", 8)).toBe(150_000_000n);
+    expect(toUnits("1.5", 18)).toBe(1_500_000_000_000_000_000n);
     expect(toUnits("2", 6)).toBe(2_000_000n);
     expect(toUnits("0.1234567", 6)).toBeNull();
-    expect(fromUnits(150_000_000n, 8)).toBe("1.5");
+    expect(fromUnits(1_500_000_000_000_000_000n, 18)).toBe("1.5");
     expect(fromUnits(40_000_000n, 6)).toBe("40");
     expect(fromUnits(5n, 6)).toBe("0.000005");
   });
@@ -34,18 +33,18 @@ describe("POST /trade/prepare", () => {
   it("prepares one ownerSwap for a buy, with the minimum out from the quote less the slippage", async () => {
     const vault = await giveVault(h, owner);
     h.chain.allow(vault.address, TOKEN);
-    const res = await prepare({ side: "buy", tokenId: TOKEN, amount: "2" });
+    const res = await prepare({ side: "buy", tokenId: TOKEN, amount: "0.002" });
     expect(res.statusCode).toBe(200);
     const { calls, quote } = res.json();
-    // 2 HBAR buys 40 tokens in the fake pool; 1% slippage leaves 39.6.
-    expect(quote).toMatchObject({ side: "buy", expectedOut: "40", minOut: "39.6", outUnit: "SAUCE", slippageBps: 100 });
+    // 0.002 ETH buys 0.04 tokens in the fake pool; 1% slippage leaves 0.0396.
+    expect(quote).toMatchObject({ side: "buy", expectedOut: "0.04", minOut: "0.0396", outUnit: "tAAPL", slippageBps: 100 });
     expect(calls).toEqual([
       {
-        contractId: vault.contractId,
+        contractId: vault.address,
         fn: "ownerSwap",
-        args: [idToAddress(TOKEN), "200000000", "39600000"],
+        args: [TOKEN, "2000000000000000", "39600"],
         gas: 500_000,
-        label: "Buy SAUCE with 2 HBAR from your vault, for at least 39.6 SAUCE",
+        label: "Buy tAAPL with 0.002 ETH from your vault, for at least 0.0396 tAAPL",
       },
     ]);
     expect(CallSchema.safeParse(calls[0]).success).toBe(true);
@@ -57,14 +56,14 @@ describe("POST /trade/prepare", () => {
     h.chain.vaults.get(vault.address.toLowerCase())!.tokens.set(TOKEN, 50_000_000n);
     const res = await prepare({ side: "sell", tokenId: TOKEN, amount: "20" });
     expect(res.statusCode).toBe(200);
-    expect(res.json().calls[0]).toMatchObject({ fn: "ownerSell", gas: 2_000_000, args: [idToAddress(TOKEN), "20000000", "99000000"] });
-    expect(res.json().quote).toMatchObject({ expectedOut: "1", minOut: "0.99", outUnit: "HBAR" });
+    expect(res.json().calls[0]).toMatchObject({ fn: "ownerSell", gas: 500_000, args: [TOKEN, "20000000", "990000000000000000"] });
+    expect(res.json().quote).toMatchObject({ expectedOut: "1", minOut: "0.99", outUnit: "ETH" });
   });
 
   it("uses the Charter's slippage, and refuses a banned token", async () => {
     const vault = await giveVault(h, owner);
     h.chain.allow(vault.address, TOKEN);
-    const charter = { ownerAccountId: owner.accountId, version: 1, hash: "h", statement: "s", allowedTokens: [TOKEN], maxTradeAmount: 2, dailyCapAmount: 10 };
+    const charter = { ownerAccountId: owner.accountId, version: 1, hash: "h", statement: "s", allowedTokens: [TOKEN], maxTradeAmount: 0.002, dailyCapAmount: 0.01 };
     await h.db.db.insert(schema.charters).values({ ...charter, bannedTokens: [], maxSlippageBps: 300 });
     expect((await prepare({ side: "buy", tokenId: TOKEN, amount: "1" })).json().quote).toMatchObject({ minOut: "19.4", slippageBps: 300 });
     await h.db.db.insert(schema.charters).values({ ...charter, version: 2, hash: "h2", allowedTokens: [], bannedTokens: [TOKEN], maxSlippageBps: 100 });
@@ -79,9 +78,9 @@ describe("POST /trade/prepare", () => {
     expect(notAllowed.statusCode).toBe(409);
     expect(notAllowed.json().error).toMatch(/isn't allowed in your vault/);
     h.chain.allow(vault.address, TOKEN);
-    // The fake vault holds 15 HBAR.
-    expect((await prepare({ side: "buy", tokenId: TOKEN, amount: "16" })).json().error).toMatch(/holds 15 HBAR, less than 16/);
-    expect((await prepare({ side: "sell", tokenId: TOKEN, amount: "1" })).json().error).toMatch(/holds 0 SAUCE/);
+    // The fake vault holds 1.5 ETH.
+    expect((await prepare({ side: "buy", tokenId: TOKEN, amount: "2" })).json().error).toMatch(/holds 1.5 ETH, less than 2/);
+    expect((await prepare({ side: "sell", tokenId: TOKEN, amount: "1" })).json().error).toMatch(/holds 0 tAAPL/);
     expect((await prepare({ side: "sell", tokenId: TOKEN, amount: "0.0000001" })).statusCode).toBe(400);
     expect((await prepare({ side: "buy", tokenId: TOKEN, amount: "0" })).statusCode).toBe(400);
   });
@@ -108,30 +107,30 @@ describe("chat trades the agent sends: POST /trade/orders", () => {
     const vault = await giveVault(h, owner);
     h.chain.allow(vault.address, TOKEN);
     // No worker seen yet.
-    expect((await prepare({ side: "buy", tokenId: TOKEN, amount: "1" })).json().agent).toEqual({ can: false, reason: "The agent isn't running just now, so you sign this one." });
+    expect((await prepare({ side: "buy", tokenId: TOKEN, amount: "0.001" })).json().agent).toEqual({ can: false, reason: "The agent isn't running just now, so you sign this one." });
     await workerSeen(new Date(Date.now() - 5 * 60_000));
-    expect((await prepare({ side: "buy", tokenId: TOKEN, amount: "1" })).json().agent.can).toBe(false);
+    expect((await prepare({ side: "buy", tokenId: TOKEN, amount: "0.001" })).json().agent.can).toBe(false);
     await workerSeen(new Date(), { configured: false });
-    expect((await prepare({ side: "buy", tokenId: TOKEN, amount: "1" })).json().agent.can).toBe(false);
+    expect((await prepare({ side: "buy", tokenId: TOKEN, amount: "0.001" })).json().agent.can).toBe(false);
     await workerSeen();
-    expect((await prepare({ side: "buy", tokenId: TOKEN, amount: "2" })).json().agent).toEqual({ can: true });
-    // The fake vault's per-trade limit is 2 HBAR.
-    const over = await prepare({ side: "buy", tokenId: TOKEN, amount: "2.5" });
-    expect(over.json().agent).toEqual({ can: false, reason: "2.5 HBAR is over the agent's per-trade limit of 2 HBAR, so you sign this one." });
+    expect((await prepare({ side: "buy", tokenId: TOKEN, amount: "0.002" })).json().agent).toEqual({ can: true });
+    // The fake vault's per-trade limit is 0.002 ETH.
+    const over = await prepare({ side: "buy", tokenId: TOKEN, amount: "0.0025" });
+    expect(over.json().agent).toEqual({ can: false, reason: "0.0025 ETH is over the agent's per-trade limit of 0.002 ETH, so you sign this one." });
     expect(over.json().calls[0].fn).toBe("ownerSwap");
     h.chain.vaults.get(vault.address.toLowerCase())!.agent = "0x0000000000000000000000000000000000000000";
-    expect((await prepare({ side: "buy", tokenId: TOKEN, amount: "1" })).json().agent.reason).toMatch(/revoked/);
+    expect((await prepare({ side: "buy", tokenId: TOKEN, amount: "0.001" })).json().agent.reason).toMatch(/revoked/);
   });
 
   it("queues one order for the worker, readable only by its owner, and signs nothing", async () => {
     await ready();
-    const res = await order({ side: "buy", tokenId: TOKEN, amount: "1.5" });
+    const res = await order({ side: "buy", tokenId: TOKEN, amount: "0.0015" });
     expect(res.statusCode).toBe(201);
     const { order: o, quote } = res.json();
-    expect(o).toMatchObject({ side: "buy", tokenId: TOKEN, tokenSymbol: "SAUCE", amount: "1.5", status: "pending", txId: null, error: null });
-    expect(quote).toMatchObject({ expectedOut: "30" });
+    expect(o).toMatchObject({ side: "buy", tokenId: TOKEN, tokenSymbol: "tAAPL", amount: "0.0015", status: "pending", txId: null, error: null });
+    expect(quote).toMatchObject({ expectedOut: "0.03" });
     const rows = await h.db.db.select().from(schema.chatOrders);
-    expect(rows).toMatchObject([{ ownerAccountId: owner.accountId, amount: "1.5", status: "pending" }]);
+    expect(rows).toMatchObject([{ ownerAccountId: owner.accountId, amount: "0.0015", status: "pending" }]);
 
     const mine = await h.app.inject({ method: "GET", url: `/trade/orders/${o.id}`, headers: { cookie: cookies.owner! } });
     expect(mine.json().order).toMatchObject({ id: o.id, status: "pending" });
@@ -139,19 +138,19 @@ describe("chat trades the agent sends: POST /trade/orders", () => {
     expect((await h.app.inject({ method: "GET", url: `/trade/orders/${o.id}` })).statusCode).toBe(401);
 
     // One open order at a time.
-    const second = await order({ side: "buy", tokenId: TOKEN, amount: "1" });
+    const second = await order({ side: "buy", tokenId: TOKEN, amount: "0.001" });
     expect(second.statusCode).toBe(409);
     expect(second.json().error).toMatch(/still sending/);
   });
 
   it("refuses an order the agent may not send, with the reason, and queues nothing", async () => {
     await ready();
-    const over = await order({ side: "buy", tokenId: TOKEN, amount: "3" });
+    const over = await order({ side: "buy", tokenId: TOKEN, amount: "0.003" });
     expect(over.statusCode).toBe(409);
-    expect(over.json().error).toMatch(/per-trade limit of 2 HBAR/);
+    expect(over.json().error).toMatch(/per-trade limit of 0.002 ETH/);
     expect((await order({ side: "buy", tokenId: TOKEN, amount: "100" })).statusCode).toBe(409);
-    expect((await order({ side: "buy", tokenId: "0.0.4444", amount: "1" })).statusCode).toBeGreaterThanOrEqual(400);
-    expect((await order({ side: "buy", tokenId: TOKEN, amount: "1" }, "other")).statusCode).toBeGreaterThanOrEqual(400);
+    expect((await order({ side: "buy", tokenId: tokenAddr(0x4444), amount: "0.001" })).statusCode).toBeGreaterThanOrEqual(400);
+    expect((await order({ side: "buy", tokenId: TOKEN, amount: "0.001" }, "other")).statusCode).toBeGreaterThanOrEqual(400);
     expect(await h.db.db.select().from(schema.chatOrders)).toEqual([]);
   });
 });

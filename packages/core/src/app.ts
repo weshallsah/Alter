@@ -1,9 +1,11 @@
 import { z } from "zod";
 
-export const AccountIdSchema = z.string().regex(/^0\.0\.(0|[1-9]\d*)$/, "expected a Hedera account ID like 0.0.1234");
 export const EvmAddressSchema = z.string().regex(/^0x[0-9a-fA-F]{40}$/).transform((v) => v.toLowerCase() as `0x${string}`);
+/** An account is its EVM address (any case in, lowercase out). The name is kept to limit churn. */
+export const AccountIdSchema = EvmAddressSchema;
 
 export const VaultSchema = z.object({
+  /** The vault contract address (lowercase). Same value as `address`; the field name is kept to limit churn. */
   contractId: z.string(),
   address: EvmAddressSchema,
   ownerAccountId: AccountIdSchema,
@@ -21,37 +23,28 @@ export const VaultSchema = z.object({
 export type Vault = z.infer<typeof VaultSchema>;
 
 /**
- * What the owner may sign. Every call targets one of the owner's own vaults. `depositToken` is no contract call:
- * it is a plain token transfer from the owner's account into the vault named by `contractId`.
+ * What the owner may sign. Every call targets one of the owner's own vaults. `depositToken` is no vault call:
+ * it is an ERC-20 transfer from the owner's account into the vault named by `contractId`.
  */
 export const CallFnSchema = z.enum(["setLimits", "setTokenAllowed", "setPaused", "deposit", "withdraw", "setAgent", "withdrawToken", "depositToken", "ownerSwap", "ownerSell"]);
 export type CallFn = z.infer<typeof CallFnSchema>;
 
-/** Highest gas limit of an agent swap the owner co-signs through a scheduled transaction. */
+/** Highest gas limit of an owner-sent ownerSwap (approving an over-limit buy). */
 export const OWNER_SWAP_MAX_GAS = 500_000;
-/**
- * Gas for any sell (the agent's sell(), a scheduled or chat ownerSell): the vault reads its token balance,
- * approves the router and the router pulls the token and unwraps WHBAR, all through HTS. Measured 1,684,568
- * gas on testnet for SAUCE (2026-12-06); 400k and 500k limits ran out of gas. About 20% headroom.
- */
-export const OWNER_SELL_MAX_GAS = 2_000_000;
+/** Gas for an owner-sent ownerSell (approving an over-limit sale, or a sale asked for in the chat): balance read, approve, router swap. */
+export const OWNER_SELL_MAX_GAS = 500_000;
 
-/**
- * Highest gas limit the owner signs for each call. Hedera bills at least 80% of the limit, so a
- * padded limit spends the owner's HBAR. From the measured costs in docs/app/contract.md.
- */
+/** Highest gas limit the owner signs for each call. A cap above what the call ever needs, so a bad request cannot burn the owner's ETH. */
 export const CALL_GAS_CAPS: Readonly<Record<CallFn, number>> = {
-  setTokenAllowed: 1_000_000,
-  setLimits: 300_000,
-  deposit: 150_000,
-  withdraw: 150_000,
-  setPaused: 150_000,
-  setAgent: 150_000,
-  // An HTS transfer out of the vault through the token's ERC-20 facade.
-  withdrawToken: 300_000,
-  // Not a contract call: a token transfer has no gas. The schema needs a positive number, so it is always 1.
-  depositToken: 1,
-  // A trade the owner asks for in the chat and signs themselves: the same caps as a scheduled owner trade.
+  setTokenAllowed: 100_000,
+  setLimits: 100_000,
+  deposit: 100_000,
+  withdraw: 100_000,
+  setPaused: 100_000,
+  setAgent: 100_000,
+  withdrawToken: 150_000,
+  // A plain ERC-20 transfer from the owner's account into the vault named by `contractId`.
+  depositToken: 150_000,
   ownerSwap: OWNER_SWAP_MAX_GAS,
   ownerSell: OWNER_SELL_MAX_GAS,
 };
@@ -63,8 +56,8 @@ export const CallSchema = z
     fn: CallFnSchema,
     args: z.array(z.union([z.string(), z.boolean()])),
     gas: z.number().int().positive(),
-    /** HBAR sent with a payable call, as a decimal string. */
-    payableHbar: z.string().optional(),
+    /** ETH sent with a payable call, as a decimal string. */
+    payableEth: z.string().optional(),
     /** Plain words shown in the review tray before signing. */
     label: z.string(),
   })
@@ -80,8 +73,8 @@ export const AuthNonceResponseSchema = z.object({ nonce: z.string(), message: z.
 export const AuthVerifyInputSchema = z.object({
   accountId: AccountIdSchema,
   nonce: z.string().min(16),
-  /** base64 signature map returned by hedera_signMessage. */
-  signatureMap: z.string().min(1),
+  /** EIP-191 personal_sign signature (0x hex) of the sign-in message. */
+  signature: z.string().regex(/^0x[0-9a-fA-F]+$/),
 });
 
 export const MeSchema = z.object({
@@ -92,8 +85,8 @@ export const MeSchema = z.object({
 export type Me = z.infer<typeof MeSchema>;
 
 export const VaultInputSchema = z.object({
-  perTradeLimit: z.number().positive().max(100_000),
-  dailyCap: z.number().positive().max(1_000_000),
+  perTradeLimit: z.number().positive().max(100),
+  dailyCap: z.number().positive().max(1000),
 }).refine((v) => v.dailyCap >= v.perTradeLimit, { message: "daily cap must be at least the per-trade limit", path: ["dailyCap"] });
 
 export const VaultResponseSchema = z.object({ vault: VaultSchema, deployTx: z.string(), calls: z.array(CallSchema) });
@@ -115,7 +108,7 @@ const SIGN_IN_HEAD = (accountId: string, nonce: string, domain?: string) => [
   `nonce: ${nonce}`,
 ];
 const SIGN_IN_FIELDS = ["domain", "uri", "chain", "issued-at", "expiration-time"] as const;
-export const SIGN_IN_CHAIN = "hedera:testnet";
+export const SIGN_IN_CHAIN = "eip155:84532";
 /** How far a message's issued-at may be from the browser's clock. */
 export const SIGN_IN_CLOCK_SKEW_MS = 5 * 60_000;
 

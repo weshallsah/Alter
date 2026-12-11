@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "@/lib/client";
+import { api, onChanged } from "@/lib/client";
 import { createPollGate } from "@/lib/poll-gate";
 export { useNow } from "@/lib/hooks";
 
@@ -44,6 +44,8 @@ export function useLive<T>(path: string, ms: number, enabled = true): Live<T> {
       clearInterval(timer);
     };
   }, [load, ms, enabled, gate]);
+
+  useEffect(() => (enabled ? onChanged(() => void load()) : undefined), [load, enabled]);
 
   return state;
 }

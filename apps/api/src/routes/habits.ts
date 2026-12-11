@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { idToAddress, type Address } from "@alter/chain";
+import { basescanTx, type Address } from "@alter/chain";
 import {
   AccountIdSchema,
   BuyActionSchema,
@@ -8,7 +8,6 @@ import {
   TradeSideSchema,
   isSellAction,
   type TradeSide,
-  NetworkSchema,
   TokenIdSchema,
   safeTokenSymbol,
   extractHabits,
@@ -21,7 +20,6 @@ import {
   type Call,
   type CardInput,
   type Habit,
-  type Network,
   type ReplayReport,
   type Trade,
 } from "@alter/core";
@@ -35,14 +33,13 @@ import { HttpError, requireAccount, requireDb, type AppDeps, type HistoryResult 
 import { BoundedCache } from "../lru.js";
 import { plainIssues } from "../compile.js";
 import { callerKey, limited, limitOf } from "../rate-limit.js";
-import { charterAllowToken, latestCharter, requirePool, requireSellingVault, requireVault, setTokenAllowedCall } from "../vaults.js";
+import { charterAllowToken, latestCharter, findVault, requirePool, requireVault, setTokenAllowedCall } from "../vaults.js";
 import { armCard, assertCanArm, charterBans, tokenOutIs } from "./cards.js";
 
 const { cards } = schema;
 
 const QuerySchema = z.object({
   account: AccountIdSchema,
-  network: NetworkSchema.default("testnet"),
   /** "1" reads the history again, skipping the one-minute cache. */
   refresh: z.enum(["0", "1"]).default("0"),
 });
@@ -72,12 +69,12 @@ const habitSideOf = (habit: Habit | null | undefined): TradeSide => habit?.side 
 const fromHabitSide = (side: TradeSide) => sql`coalesce(${cards.habit}->>'side', 'buy') = ${side}`;
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
-const explorerTx = (network: Network, txId: string) => `https://hashscan.io/${network}/transaction/${txId}`;
+const explorerTx = (txId: string) => basescanTx(txId);
 
 /** Most LLM re-wordings kept in memory; the oldest is dropped first. */
 export const WORDED_CACHE_MAX = 500;
 
-// History reads cost many mirror-node calls; the same account is not re-read within a minute.
+// History reads cost many RPC calls (event logs and pool syncs); the same account is not re-read within a minute.
 const CACHE_MS = 60_000;
 const historyCache = new Map<string, { at: number; value: HistoryResult }>();
 export const clearHabitCache = () => historyCache.clear();
@@ -104,7 +101,7 @@ export interface FoundHabit {
 }
 
 /** Extract habits from a history and attach evidence, a draft card and its replay. Pure apart from `symbolOf`. */
-export async function analyse(history: HistoryResult, network: Network, symbolOf: (tokenId: string) => Promise<string>) {
+export async function analyse(history: HistoryResult, symbolOf: (tokenId: string) => Promise<string>) {
   const seededIds = new Set(history.seededTxIds ?? []);
   const habits = extractHabits(history.trades, history.pricesByToken);
   const found: FoundHabit[] = [];
@@ -115,7 +112,7 @@ export async function analyse(history: HistoryResult, network: Network, symbolOf
     const evidenceIds = new Set(habit.evidenceTxIds);
     // The replay covers the owner's own trading period for this token and side: from one window before
     // the first such trade to two minutes after the last. Price moves outside it are not the owner's history.
-    const onSide = (t: Trade) => (habit.side === "sell" ? t.tokenIn === habit.token && t.tokenOut === "HBAR" : t.tokenIn === "HBAR" && t.tokenOut === habit.token);
+    const onSide = (t: Trade) => (habit.side === "sell" ? t.tokenIn === habit.token && t.tokenOut === "ETH" : t.tokenIn === "ETH" && t.tokenOut === habit.token);
     const buyTimes = history.trades.filter(onSide).map((t) => Date.parse(t.ts));
     const period = {
       from: new Date(Math.min(...buyTimes) - draft.conditions.windowMin * 60_000).toISOString(),
@@ -123,7 +120,7 @@ export async function analyse(history: HistoryResult, network: Network, symbolOf
     };
     const evidence = history.trades
       .filter((t) => evidenceIds.has(t.txId))
-      .map((t) => ({ ...t, url: explorerTx(network, t.txId), seeded: seededIds.has(t.txId) }));
+      .map((t) => ({ ...t, url: explorerTx(t.txId), seeded: seededIds.has(t.txId) }));
     found.push({
       habit,
       sentence: habitSentence(habit, tokenSymbol),
@@ -134,7 +131,7 @@ export async function analyse(history: HistoryResult, network: Network, symbolOf
       evidence,
       buys: history.trades
         .filter(onSide)
-        .map((t) => ({ ...t, url: explorerTx(network, t.txId), seeded: seededIds.has(t.txId), evidence: evidenceIds.has(t.txId) })),
+        .map((t) => ({ ...t, url: explorerTx(t.txId), seeded: seededIds.has(t.txId), evidence: evidenceIds.has(t.txId) })),
       draft,
       draftSentence: renderCard(draft, tokenSymbol),
       replay: prices.length > 1 ? replayCard(draft, prices, history.trades, period) : null,
@@ -146,28 +143,31 @@ export async function analyse(history: HistoryResult, network: Network, symbolOf
 
 export const habitRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
   const chain = chainOf(deps);
-  const lookUp =
-    deps.tokenSymbol ??
-    ((tokenId: string, network: Network) =>
-      network === "testnet" ? chain.getToken(tokenId).then((t) => t.symbol) : Promise.resolve(tokenId));
+  const lookUp = deps.tokenSymbol ?? ((tokenId: string) => chain.getToken(tokenId).then((t) => t.symbol));
   // A token's symbol is set by whoever created the token, so only a short plain one is shown; otherwise the ID.
-  const symbolOf = (network: Network) => (tokenId: string) =>
-    lookUp(tokenId, network)
+  const symbolOf = (tokenId: string) =>
+    lookUp(tokenId)
       .then((s) => safeTokenSymbol(s, tokenId))
       .catch(() => tokenId);
 
-  async function readHistory(account: string, network: Network, fresh = false): Promise<HistoryResult> {
+  /** The vault's own trades and pool prices. An account with no vault has no history. */
+  async function readHistory(account: string, fresh = false): Promise<HistoryResult> {
     if (!deps.history) throw new HttpError(503, "Reading trade history is not configured on this server.");
-    const key = `${network}:${account}`;
+    const vault = deps.db ? await findVault(deps.db, account) : null;
+    if (!vault) {
+      const now = new Date().toISOString();
+      return { source: "live", note: `${account} has no Alter vault, so there are no trades to read.`, trades: [], pricesByToken: {}, from: now, to: now, seededTxIds: [] };
+    }
+    const key = vault.address;
     const hit = historyCache.get(key);
     if (!fresh && hit && Date.now() - hit.at < CACHE_MS) return hit.value;
     let value: HistoryResult;
     try {
-      value = await deps.history(account, network);
+      value = await deps.history(vault.address as Address);
     } catch (err) {
       app.log.warn(err);
       const why = err instanceof Error ? err.message : String(err);
-      throw new HttpError(502, `Could not read the trade history of ${account} on ${network}: ${why}`);
+      throw new HttpError(502, `Could not read the trade history of ${account} on Base Sepolia: ${why}`);
     }
     if (historyCache.size > 50) historyCache.clear();
     historyCache.set(key, { at: Date.now(), value });
@@ -198,18 +198,17 @@ export const habitRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
   }
 
   /**
-   * Habits found in an account's SaucerSwap history, each with its evidence
-   * trades, a draft card and the replay of that card over the same period.
-   * Any account on testnet or mainnet can be read; only the signed-in
-   * account's own testnet habits can be armed.
+   * Habits found in an account's vault history (the trades its vault made on Base Sepolia), each with its
+   * evidence trades, a draft card and the replay of that card over the same period.
+   * Any account's habits can be read; only the signed-in account's own can be armed.
    */
   app.get("/habits", limited(deps, "habits"), async (req) => {
     const q = QuerySchema.parse(req.query);
     const account = q.account;
-    const isOwner = q.network === "testnet" && account === req.account;
+    const isOwner = account === req.account;
 
-    const history = await readHistory(account, q.network, q.refresh === "1");
-    const found = await Promise.all((await analyse(history, q.network, symbolOf(q.network))).map((f) => word(f, req)));
+    const history = await readHistory(account, q.refresh === "1");
+    const found = await Promise.all((await analyse(history, symbolOf)).map((f) => word(f, req)));
 
     // What the owner already decided about each habit (token and side).
     const decided = new Map<string, { id: string; status: string; evidenceHash: string | null; sentence: string }>();
@@ -235,9 +234,8 @@ export const habitRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
 
     return {
       account,
-      network: q.network,
       isOwner,
-      /** "live": read from the mirror node now. "sample": the labelled sample file. */
+      /** "live": read from Base Sepolia now. "sample": the labelled sample file. */
       source: history.source,
       label: history.label ?? null,
       note: history.note ?? null,
@@ -250,8 +248,8 @@ export const habitRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
 
   /** Find the signed-in account's habit for a token and side again, on the server. The client never supplies the habit itself. */
   async function ownerHabit(account: string, token: string, side: TradeSide): Promise<FoundHabit & { history: HistoryResult }> {
-    const history = await readHistory(account, "testnet");
-    const found = (await analyse(history, "testnet", symbolOf("testnet"))).find((f) => f.habit.token === token && habitSideOf(f.habit) === side);
+    const history = await readHistory(account);
+    const found = (await analyse(history, symbolOf)).find((f) => f.habit.token === token && habitSideOf(f.habit) === side);
     if (!found) throw new HttpError(404, `No ${side} habit for that token in your history.`);
     return { ...found, history };
   }
@@ -334,7 +332,7 @@ export const habitRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
       throw new HttpError(400, side === "sell" ? "A sell habit's card sells after a rise: the move must be above 0." : "A buy habit's card buys after a drop: the move must be below 0.");
     }
     if (side === "sell" ? sizeAmount !== undefined : sellPct !== undefined) {
-      throw new HttpError(400, side === "sell" ? "A sell card sells a share of the holding, not an HBAR amount." : "A buy card spends HBAR, not a share of the holding.");
+      throw new HttpError(400, side === "sell" ? "A sell card sells a share of the holding, not an ETH amount." : "A buy card spends ETH, not a share of the holding.");
     }
     const card: CardInput = {
       sourceText: found.sentence,
@@ -344,8 +342,7 @@ export const habitRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
         : { tokenOut: found.habit.token, sizeAmount: sizeAmount ?? draft.sizeAmount },
     };
     await requirePool(chain, token, found.tokenSymbol);
-    if (isSellAction(card.action)) await requireSellingVault(vault, chain.vaultVersion);
-    const allowed = await chain.isTokenAllowed(vault.address as Address, idToAddress(token));
+    const allowed = await chain.isTokenAllowed(vault.address as Address, token as Address);
     const calls: Call[] = allowed ? [] : [setTokenAllowedCall(vault, { tokenId: token, symbol: found.tokenSymbol }, true)];
     const row = await saveDecision(account, found, allowed ? "armed" : "pending_allow", card);
     return reply.status(201).send({ card: { ...row, sentence: renderCard(row, found.tokenSymbol) }, calls });

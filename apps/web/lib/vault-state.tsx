@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api } from "./client";
+import { api, onChanged } from "./client";
 import { createPollGate } from "./poll-gate";
 import type { ApprovalRow, VaultView } from "./types";
 import { useWallet } from "./wallet";
@@ -77,6 +77,9 @@ export function VaultStateProvider({ children }: { children: ReactNode }) {
     const t = setInterval(() => void load(true), POLL_MS);
     return () => clearInterval(t);
   }, [vaultId, load, gate]);
+
+  // Any write in the app (a chat block, a card, an approval) may have changed the vault: read it now.
+  useEffect(() => (vaultId ? onChanged(() => void load()) : undefined), [vaultId, load]);
 
   // The wallet signed after a Cancel: the vault may have changed, so read it again now.
   const lateSigns = wallet.lateSigns ?? 0;

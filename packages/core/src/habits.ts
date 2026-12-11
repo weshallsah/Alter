@@ -1,7 +1,7 @@
 import { canonicalJson } from "./canonical.js";
 import { formatAmount } from "./evaluate.js";
 import { priceChangePct } from "./match.js";
-import { BASE_TOKEN, CARD_MIN_SELL_PCT, CARD_MIN_SIZE_HBAR, CARD_MIN_WAIT_MIN, CardInputSchema, HabitSchema, type CardInput, type Habit, type PricePoint, type Trade } from "./schemas.js";
+import { BASE_TOKEN, CARD_MIN_SELL_PCT, CARD_MIN_SIZE_ETH, CARD_MIN_WAIT_MIN, CardInputSchema, HabitSchema, type CardInput, type Habit, type PricePoint, type Trade } from "./schemas.js";
 
 const MS_PER_MIN = 60_000;
 const MIN_PER_DAY = 1440;
@@ -104,7 +104,7 @@ function sortTrades(trades: Trade[]): TimedTrade[] {
 /**
  * Median gain of one token's sells over the buys they close, in percent.
  * Sells are matched to buys first-in-first-out by token quantity; prices are
- * the trades' own execution prices (HBAR per token). A sell of tokens that
+ * the trades' own execution prices (ETH per token). A sell of tokens that
  * were never bought in this history is not matched. Undefined with fewer than
  * three matched sells, or when the median is not a gain.
  */
@@ -139,8 +139,8 @@ function takeProfitPct(tokenTrades: TimedTrade[]): number | undefined {
 
 /**
  * One side's habit for one token, before the schema: the shortest window with enough supporting trades.
- * Buy: HBAR for the token after a drop, not right after the account's own sell of it.
- * Sell: the token for HBAR after a rise, not right after the account's own buy of it.
+ * Buy: ETH for the token after a drop, not right after the account's own sell of it.
+ * Sell: the token for ETH after a rise, not right after the account's own buy of it.
  */
 function findHabit(
   side: "buy" | "sell",
@@ -154,8 +154,8 @@ function findHabit(
   const sell = side === "sell";
   const trades = ordered.filter((x) => (sell ? isSell(x.trade) && x.trade.tokenIn === token : isBuy(x.trade) && x.trade.tokenOut === token));
   if (!trades.length) return null;
-  // HBAR size of a trade: spent on a buy, received for a sell.
-  const hbar = (t: Trade) => (sell ? t.amountOut : t.amountIn);
+  // ETH size of a trade: spent on a buy, received for a sell.
+  const eth = (t: Trade) => (sell ? t.amountOut : t.amountIn);
   // The opposite trades in the same token: for a buy every swap out of the token, whatever it was swapped for;
   // for a sell every swap into it.
   const opposite = ordered.filter((x) => (sell ? x.trade.tokenOut === token : x.trade.tokenIn === token));
@@ -165,11 +165,11 @@ function findHabit(
       // A move the account made itself is not one it reacted to: a trade that follows its own opposite
       // trade of the token inside the window is a round trip, not evidence. Opposite trades worth, together,
       // less than half this one are too small to be the cause and are ignored. One against another token
-      // has no HBAR value here and always counts.
+      // has no ETH value here and always counts.
       const before = opposite.filter((s) => s.t < t && s.t >= t - windowMin * MS_PER_MIN);
       const own =
         before.some((s) => (sell ? s.trade.tokenIn : s.trade.tokenOut) !== BASE_TOKEN) ||
-        before.reduce((sum, s) => sum + (sell ? s.trade.amountIn : s.trade.amountOut), 0) >= OWN_SELL_SHARE * hbar(trade);
+        before.reduce((sum, s) => sum + (sell ? s.trade.amountIn : s.trade.amountOut), 0) >= OWN_SELL_SHARE * eth(trade);
       if (own) return [];
       const move = priceChangePct({ now: iso(t), prices: windowOfSorted(sorted, t, windowMin, false) }, windowMin);
       if (move === null) return [];
@@ -189,7 +189,7 @@ function findHabit(
     token,
     // Numbers that do not survive rounding give no habit (the schema refuses them).
     medianDipPct: sell ? Math.max(med, 0.01) : Math.min(med, -0.01),
-    medianSize: round(median(s.map((x) => hbar(x.trade))), 4),
+    medianSize: round(median(s.map((x) => eth(x.trade))), 8),
     medianGapMin: gaps.length ? round(median(gaps), 1) : 0,
     count: s.length,
     periodDays: round((s[s.length - 1]!.t - s[0]!.t) / MS_PER_MIN / MIN_PER_DAY, 4),
@@ -219,7 +219,7 @@ function sellShares(tokenTrades: TimedTrade[], evidence: Set<string>): number[] 
 /**
  * Find buy-the-dip habits in an account's swaps. Pure code, no LLM.
  *
- * A buy is HBAR for a token. Its dip is the price change over the preceding
+ * A buy is ETH for a token. Its dip is the price change over the preceding
  * window, measured just before the buy: price points at or after the buy's
  * own time are left out, because the buy itself moves the pool. The change is
  * measured exactly as the live card does (`priceChangePct`: oldest price in
@@ -294,7 +294,7 @@ export function habitSentenceVariants(habit: Habit, symbol?: string): string[] {
   const period = duration(habit.periodDays * MIN_PER_DAY);
   const dip = `${formatAmount(Math.abs(habit.medianDipPct))}%`;
   const window = duration(habit.windowMin);
-  const size = `${formatAmount(habit.medianSize)} HBAR`;
+  const size = `${formatAmount(habit.medianSize)} ETH`;
   const gap = duration(habit.medianGapMin);
   if (habit.side === "sell") {
     const share = habit.medianSellPct === undefined ? "" : `, about ${formatAmount(habit.medianSellPct)}% of what you held`;
@@ -332,7 +332,7 @@ export const DEFAULT_SELL_PCT = 50;
  * A draft card for a habit; the owner can edit every number before arming.
  * The trigger is 0.8 x the median dip, so a typical trade of the owner clears
  * it; the wait is half the median gap, in whole minutes, at least CARD_MIN_WAIT_MIN;
- * the size is at least CARD_MIN_SIZE_HBAR; the card
+ * the size is at least CARD_MIN_SIZE_ETH; the card
  * stops at DEFAULT_HABIT_MAX_EXPOSURE_PCT of the wallet.
  */
 export function habitToCard(habit: Habit): CardInput {
@@ -358,7 +358,7 @@ export function habitToCard(habit: Habit): CardInput {
       minMinutesSinceLastTrade: Math.max(CARD_MIN_WAIT_MIN, Math.floor(habit.medianGapMin / 2)),
       maxExposurePct: DEFAULT_HABIT_MAX_EXPOSURE_PCT,
     },
-    action: { tokenOut: habit.token, sizeAmount: Math.max(CARD_MIN_SIZE_HBAR, habit.medianSize) },
+    action: { tokenOut: habit.token, sizeAmount: Math.max(CARD_MIN_SIZE_ETH, habit.medianSize) },
   });
 }
 

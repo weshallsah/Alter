@@ -5,7 +5,7 @@ import { useToast } from "@/components/toast";
 import { api } from "../client";
 import type { Call, Me } from "../types";
 import { txUrl } from "../vault-calls";
-import type { Preferred, WalletBackend } from "./backend";
+import type { Preferred, SendableTx, WalletBackend } from "./backend";
 import { NOT_CONFIGURED, walletConfigured, wcProjectId } from "./config";
 import { plainWalletError, txIdOf } from "./errors";
 import { requestSignIn, signInSequence, type SignInRequest } from "./sign-in";
@@ -31,7 +31,6 @@ export interface Wallet {
    * owner moves funds out of it (pass it for a vault just deployed).
    */
   signCall: (call: Call, opts?: { vault?: string | readonly string[] } & LateOpts) => Promise<string>;
-  signSchedule: (scheduleId: string, opts?: LateOpts) => Promise<string>;
   /** Gives up on a wallet that never answered: the pending signature rejects and the status resets. */
   cancelSigning: () => void;
   refresh: () => Promise<Me | null>;
@@ -61,7 +60,7 @@ async function fetchMe(): Promise<Me | null> {
   return (await res.json()) as Me;
 }
 
-// The WalletConnect bundle is large; it loads on first use or after first paint, never before.
+// The wallet bundle is large; it loads on first use or after first paint, never before.
 // The condition is spelled out so the bundler drops the dev signer branch from production builds.
 const loadBackend = (): Promise<WalletBackend> =>
   process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_DEV_SIGNER === "1"
@@ -146,7 +145,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     const words = plainWalletError(err);
     setStatus("error");
     setError(words);
-    // Keeps the failed transaction's ID so the error toast can link it on HashScan.
+    // Keeps the failed transaction's ID so the error toast can link it on Basescan.
     const txId = txIdOf(err);
     throw Object.assign(new Error(words), txId ? { txId } : {});
   }, []);
@@ -243,7 +242,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   }, [applyMe, setAccount]);
 
   const execute = useCallback(
-    async (build: () => Promise<import("@hiero-ledger/sdk").Transaction>, onLate?: LateOpts["onLate"]) => {
+    async (build: () => Promise<SendableTx>, onLate?: LateOpts["onLate"]) => {
       const signedIn = meRef.current;
       if (!signedIn) throw new Error("Sign in with your wallet first.");
       setStatus("signing");
@@ -256,7 +255,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
             const b = await backend();
             const connected = (await b.restore()) ?? (await b.connect("any"));
             setAccount(connected);
-            if (connected !== signedIn.accountId) {
+            if (connected.toLowerCase() !== signedIn.accountId.toLowerCase()) {
               throw new Error(`Your wallet is on ${connected}, but you signed in as ${signedIn.accountId}. Switch accounts in your wallet.`);
             }
             return b.execute(connected, tx);
@@ -277,15 +276,10 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       execute(async () => {
         const me = meRef.current;
         const vaults = opts?.vault ? (typeof opts.vault === "string" ? [opts.vault] : opts.vault) : [me?.vault?.contractId, me?.vault?.movingFrom?.contractId];
-        return (await import("./transactions")).callTx(call, vaults, me?.accountId ?? "");
+        return (await import("./transactions")).callTx(call, vaults);
       }, opts?.onLate),
     [execute],
   );
-  const signSchedule = useCallback(
-    (scheduleId: string, opts?: LateOpts) => execute(async () => (await import("./transactions")).scheduleSignTx(scheduleId), opts?.onLate),
-    [execute],
-  );
-
   const value = useMemo<Wallet>(
     () => ({
       account,
@@ -299,12 +293,11 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       prepareSignIn,
       signIn,
       signCall,
-      signSchedule,
       cancelSigning,
       refresh,
       lateSigns,
     }),
-    [account, me, status, error, checked, connect, disconnect, prepareSignIn, signIn, signCall, signSchedule, cancelSigning, refresh, lateSigns],
+    [account, me, status, error, checked, connect, disconnect, prepareSignIn, signIn, signCall, cancelSigning, refresh, lateSigns],
   );
 
   return <WalletContext.Provider value={value}>{children}</WalletContext.Provider>;

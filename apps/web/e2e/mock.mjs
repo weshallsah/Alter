@@ -1,6 +1,6 @@
-// A mock Alter api, mirror node and wallet for Playwright: every request the page makes is answered here.
+// A mock Alter api, Base Sepolia RPC and wallet for Playwright: every request the page makes is answered here.
 // The wallet is the dev signer's browser side; its /api/dev-signer calls are answered with fake transaction IDs,
-// so nothing reaches Hedera.
+// so nothing reaches Base Sepolia.
 import * as F from "./fixtures.mjs";
 
 /** Everything a test can set up or read back. */
@@ -16,22 +16,18 @@ export function createState(o = {}) {
     habitsError: o.habitsError ?? false,
     /** Merged into /me's vault, e.g. { canSell: false } for a vault made before selling existed. */
     vaultExtra: o.vaultExtra ?? {},
-    /** The scheduled transaction the mirror node serves for every schedule ID. */
-    schedule: o.schedule ?? F.SCHED,
     wallet: { ...F.wallet(), ...(o.wallet ?? {}) },
     approvals: o.approvals ?? [F.approval("a1", 6)],
     decisions: o.decisions ?? F.decisions(),
     cards: o.cards ?? F.cards(),
     /** Rules Alter suggests; none unless a test asks for them. */
     suggestions: o.suggestions ?? [],
-    /** Token ID to logo URL, as GET /tokens/icons answers; empty unless a test asks. */
-    icons: o.icons ?? {},
     charter: o.charter === undefined ? F.charter() : o.charter,
     /** @type {string[]} */
     chat: [...(o.chat ?? [])],
-    /** How long the fake wallet takes to sign, so "Confirm in HashPack" can be seen. */
+    /** How long the fake wallet takes to sign, so "Confirm in your wallet" can be seen. */
     signDelay: o.signDelay ?? 900,
-    /** How long the api takes to note a signed change, so "Sending to Hedera" can be seen. */
+    /** How long the api takes to note a signed change, so "Sending to Base Sepolia" can be seen. */
     saveDelay: o.saveDelay ?? 700,
     /** The chat trade handed to the agent, if any; `orderFails` is the reason the worker gives for failing it. */
     order: null,
@@ -50,21 +46,22 @@ let seq = 1;
 export async function mock(page, state, base) {
   const origin = base.replace(/\/$/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-  await page.route(/testnet\.mirrornode\.hedera\.com/, (route) => {
-    const u = route.request().url();
-    if (u.includes("/schedules/")) return route.fulfill({ json: { transaction_body: state.schedule, payer_account_id: F.ACC, deleted: false, executed_timestamp: null } });
-    if (u.includes("/tokens/")) return route.fulfill({ json: { decimals: "6" } });
-    if (u.includes("/network/exchangerate"))
-      return route.fulfill({
-        json: {
-          current_rate: { cent_equivalent: 127439, hbar_equivalent: 30000, expiration_time: 1 },
-          next_rate: { cent_equivalent: 127439, hbar_equivalent: 30000, expiration_time: 2 },
-          timestamp: "1",
-        },
-      });
-    if (u.includes("/network/fees")) return route.fulfill({ json: { fees: [{ gas: 71, transaction_type: "ContractCall" }] } });
-    if (u.includes("/accounts/")) return route.fulfill({ json: { account: F.ACC, balance: { balance: 4_213_000_000, tokens: [] } } });
-    return route.fulfill({ status: 404, json: {} });
+  // The chain's JSON-RPC: a token's decimals, the gas price and balances, so the page never reaches Base Sepolia.
+  await page.route(/sepolia\.base\.org/, (route) => {
+    const req = route.request();
+    const call = (() => {
+      try {
+        return req.postDataJSON();
+      } catch {
+        return {};
+      }
+    })();
+    const answer = (c) => {
+      const result =
+        c.method === "eth_call" ? `0x${"6".padStart(64, "0")}` : c.method === "eth_gasPrice" ? "0x3b9aca00" : c.method === "eth_chainId" ? "0x14a34" : "0x0";
+      return { jsonrpc: "2.0", id: c.id, result };
+    };
+    return route.fulfill({ json: Array.isArray(call) ? call.map(answer) : answer(call ?? {}) });
   });
 
   await page.route(new RegExp(`^${origin}/api/`), async (route) => {
@@ -85,11 +82,11 @@ export async function mock(page, state, base) {
     // The wallet.
     if (p === "/dev-signer") {
       if (m === "GET") return json({ accountId: F.ACC });
-      if (body?.method === "hedera_signMessage") return json({ signatureMap: "c2lnbmVkLWJ5LXRoZS1tb2Nr" });
+      if (body?.method === "personal_sign") return json({ signature: `0x${"ab".repeat(65)}` });
       await sleep(state.signDelay);
-      const transactionId = `${F.ACC}@1764950400.${String(seq++).padStart(9, "0")}`;
+      const transactionId = `0x${(seq++).toString(16).padStart(64, "0")}`;
       state.signed_txs.push(transactionId);
-      return json({ transactionId });
+      return json({ transactionId, status: "success" });
     }
 
     // Sign-in.
@@ -104,7 +101,7 @@ export async function mock(page, state, base) {
         `nonce: ${nonce}`,
         `domain: ${u.host}`,
         `uri: ${u.origin}`,
-        "chain: hedera:testnet",
+        "chain: eip155:84532",
         `issued-at: ${issued.toISOString()}`,
         `expiration-time: ${new Date(issued.getTime() + 5 * 60_000).toISOString()}`,
       ].join("\n");
@@ -124,18 +121,18 @@ export async function mock(page, state, base) {
       state.vaultExtra = {
         contractId: F.NEW_VAULT,
         address: F.NEW_VAULT_EVM,
-        url: `https://hashscan.io/testnet/contract/${F.NEW_VAULT}`,
+        url: `https://sepolia.basescan.org/address/${F.NEW_VAULT}`,
         canSell: true,
         movingFrom: { contractId: F.VAULT, address: F.me.vault.address },
       };
       return json({
         vault: { ...F.me.vault, ...state.vaultExtra },
         calls: [
-          { contractId: F.NEW_VAULT, fn: "setTokenAllowed", args: [F.SAUCE_EVM, true], gas: 900000, label: "Allow SAUCE (0.0.1183558) in your new vault" },
-          { contractId: F.VAULT, fn: "withdraw", args: ["300000000"], gas: 100000, label: "Take 3 HBAR out of your old vault" },
-          { contractId: F.NEW_VAULT, fn: "deposit", args: [], gas: 100000, payableHbar: "3", label: "Put 3 HBAR into your new vault" },
-          { contractId: F.VAULT, fn: "withdrawToken", args: [F.SAUCE_EVM, "2000000"], gas: 200000, label: "Take 2 SAUCE out of your old vault" },
-          { contractId: F.NEW_VAULT, fn: "depositToken", args: [F.SAUCE_EVM, "2000000"], gas: 1, label: "Put 2 SAUCE into your new vault" },
+          { contractId: F.NEW_VAULT, fn: "setTokenAllowed", args: [F.SAUCE_EVM, true], gas: 100000, label: "Allow SAUCE (0x0000000000000000000000000000000000120f46) in your new vault" },
+          { contractId: F.VAULT, fn: "withdraw", args: [F.wei(3)], gas: 100000, label: "Take 3 ETH out of your old vault" },
+          { contractId: F.NEW_VAULT, fn: "deposit", args: [], gas: 100000, payableEth: "3", label: "Put 3 ETH into your new vault" },
+          { contractId: F.VAULT, fn: "withdrawToken", args: [F.SAUCE_EVM, "2000000"], gas: 150000, label: "Take 2 SAUCE out of your old vault" },
+          { contractId: F.NEW_VAULT, fn: "depositToken", args: [F.SAUCE_EVM, "2000000"], gas: 150000, label: "Put 2 SAUCE into your new vault" },
         ],
         left: [],
       });
@@ -149,7 +146,7 @@ export async function mock(page, state, base) {
     if (p === "/habits" && m === "GET") {
       const acc = url.searchParams.get("account");
       if (state.habitsDelay) await sleep(state.habitsDelay);
-      if (state.habitsError) return json({ error: "SaucerSwap's history did not answer in time. Try again in a moment." }, 502);
+      if (state.habitsError) return json({ error: "The trade history did not answer in time. Try again in a moment." }, 502);
       return json(state.emptyHabits ? F.habitsEmpty(acc) : F.habits(acc));
     }
     if (p === "/chat" && m === "GET") return json({ ready: state.chatReady });
@@ -159,7 +156,7 @@ export async function mock(page, state, base) {
     if (p === "/vault" && m === "POST") {
       await sleep(state.saveDelay);
       state.noVault = false;
-      state.wallet = { ...state.wallet, perTradeLimit: body?.perTradeLimit ?? 2, dailyCap: body?.dailyCap ?? 6, balanceHbar: 0, tokens: [], spentToday: 0, remainingToday: body?.dailyCap ?? 6 };
+      state.wallet = { ...state.wallet, perTradeLimit: body?.perTradeLimit ?? 2, dailyCap: body?.dailyCap ?? 6, balanceEth: 0, tokens: [], spentToday: 0, remainingToday: body?.dailyCap ?? 6 };
       return json({ vault: F.me.vault, deployTx: F.me.vault.deployTx }, 201);
     }
     if (p === "/wallet/refresh") {
@@ -218,8 +215,8 @@ export async function mock(page, state, base) {
     }
     if (p === "/charter" && m === "GET") return json({ charter: state.charter });
     if (p === "/charter/prepare") {
-      const per = Math.round((body?.maxTradeAmount ?? 0.5) * 1e8).toString();
-      const cap = Math.round((body?.dailyCapAmount ?? 5) * 1e8).toString();
+      const per = F.wei(body?.maxTradeAmount ?? 0.5);
+      const cap = F.wei(body?.dailyCapAmount ?? 5);
       return json({ calls: [{ contractId: F.VAULT, fn: "setLimits", args: [per, cap], gas: 100000, label: "Set your vault's limits" }] });
     }
     if (p === "/charter" && m === "POST") {
@@ -233,9 +230,9 @@ export async function mock(page, state, base) {
       const amount = Number(body?.amount);
       const quote = { side: "buy", tokenId: F.SAUCE, symbol: "SAUCE", amountIn: String(body?.amount), expectedOut: String(amount * 20), minOut: String(amount * 19.8), outUnit: "SAUCE", slippageBps: 100 };
       const over = amount > state.wallet.perTradeLimit;
-      const reason = `${amount} HBAR is over the agent's per-trade limit of ${state.wallet.perTradeLimit} HBAR, so you sign this one.`;
+      const reason = `${amount} ETH is over the agent's per-trade limit of ${state.wallet.perTradeLimit} ETH, so you sign this one.`;
       if (p === "/trade/prepare") {
-        const calls = [{ contractId: F.VAULT, fn: "ownerSwap", args: [F.SAUCE_EVM, String(amount * 1e8), "1"], gas: 500000, label: `Buy SAUCE with ${amount} HBAR from your vault` }];
+        const calls = [{ contractId: F.VAULT, fn: "ownerSwap", args: [F.SAUCE_EVM, F.wei(amount), "1"], gas: 500000, label: `Buy SAUCE with ${amount} ETH from your vault` }];
         return json({ calls, quote, agent: over ? { can: false, reason } : { can: true } });
       }
       if (over) return json({ error: reason }, 409);
@@ -247,8 +244,8 @@ export async function mock(page, state, base) {
       state.order.polls++;
       if (state.order.polls === 1) state.order.status = "sending";
       else {
-        state.order = { ...state.order, status: state.orderFails ? "failed" : "done", txId: state.orderFails ? null : "0.0.9@1796555000.000000001", error: state.orderFails ?? null };
-        if (!state.orderFails) state.wallet = { ...state.wallet, balanceHbar: state.wallet.balanceHbar - Number(state.order.amount) };
+        state.order = { ...state.order, status: state.orderFails ? "failed" : "done", txId: state.orderFails ? null : `0x${"9".repeat(64)}`, error: state.orderFails ?? null };
+        if (!state.orderFails) state.wallet = { ...state.wallet, balanceEth: state.wallet.balanceEth - Number(state.order.amount) };
       }
       return json({ order: state.order });
     }
@@ -263,16 +260,12 @@ export async function mock(page, state, base) {
   await page.route(/\/habits\/prices\?/, (route) =>
     state.noPrices ? route.fulfill({ status: 502, json: { error: "down" } }) : route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(F.prices) }),
   );
-  // Token logos come from SaucerSwap's list; the tests never reach it. One far logo proves the dynamic lookup.
-  await page.route(/\/tokens\/icons$/, (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ byId: state.icons ?? {}, bySymbol: {} }) }),
-  );
   await page.route(/\/tokens\/price\?/, (route) => {
     if (state.noPrices) return route.fulfill({ status: 502, json: { error: "down" } });
     const token = new URL(route.request().url()).searchParams.get("token") ?? "";
     if (token === F.NO_POOL) return route.fulfill({ status: 404, json: { error: "no pool", symbol: "NOPE", noPool: true } });
     const pool = F.POOLS[token];
-    if (!pool) return route.fulfill({ status: 404, json: { error: `Hedera testnet has no token ${token}.` } });
+    if (!pool) return route.fulfill({ status: 404, json: { error: `Base Sepolia has no token at ${token}.` } });
     return route.fulfill({ json: { token, decimals: 6, ...pool, at: new Date().toISOString() } });
   });
 }

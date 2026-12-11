@@ -1,4 +1,4 @@
-import type { CardEvidence, DecisionEventName, Habit, ReplayReport, Trade, Verdict } from "@alter/core";
+import type { CardEvidence, DecisionEventName, ReplayReport, Trade, Verdict } from "@alter/core";
 
 /** One row of the decisions table, joined to its card. */
 export interface DecisionEvent {
@@ -18,7 +18,7 @@ export const TX_STATUS_UNKNOWN = "UNKNOWN";
 
 /** The verdict as it played out: an allowed trade the vault contract rejected (say, after the agent key was revoked) counts as refused; a pending one stays allowed. */
 export function shownVerdict(e: Pick<DecisionEvent, "event" | "verdict" | "txStatus">): Verdict {
-  if (e.event === "evaluated" && e.verdict === "allow" && e.txStatus !== undefined && e.txStatus !== "SUCCESS" && e.txStatus !== TX_STATUS_UNKNOWN) {
+  if (e.event === "evaluated" && e.verdict === "allow" && e.txStatus !== undefined && e.txStatus !== "success" && e.txStatus !== TX_STATUS_UNKNOWN) {
     return "refuse";
   }
   return e.verdict;
@@ -99,23 +99,4 @@ export function evidenceAtArm(evidence: Pick<Trade, "ts">[], backtest: ReplayRep
       ? { fired: backtest.fired, matched: backtest.coincided, extra: backtest.extra, missed: backtest.missed, realTrades: backtest.realTrades }
       : null,
   };
-}
-
-/** Hedera transaction ID ("0.0.1@1700000000.000000001" or the mirror's "0.0.1-1700000000-000000001") to its valid-start time. */
-export function txIdTime(txId: string): string | null {
-  const m = /^\d+\.\d+\.\d+[@-](\d+)[.-](\d+)$/.exec(txId);
-  if (!m) return null;
-  return new Date(Number(m[1]) * 1000 + Math.floor(Number(m[2]!.padEnd(9, "0")) / 1e6)).toISOString();
-}
-
-/**
- * For habit cards armed before evidence was stored: the trade count and window from the
- * stored habit (a transaction's valid-start time is within seconds of the trade). No backtest:
- * it was not recorded when the card was armed.
- */
-export function evidenceFromHabit(habit: Habit): CardEvidence | null {
-  return evidenceAtArm(
-    habit.evidenceTxIds.map(txIdTime).filter((t): t is string => t !== null).map((ts) => ({ ts })),
-    null,
-  );
 }

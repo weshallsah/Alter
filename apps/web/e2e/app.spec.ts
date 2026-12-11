@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import * as F from "./fixtures.mjs";
 import { createState, mock, watchConsole } from "./mock.mjs";
 
-// The whole owner journey against e2e/mock.mjs: the api, mirror node and wallet are mocked, so nothing reaches Hedera.
+// The whole owner journey against e2e/mock.mjs: the api, the chain RPC and the wallet are mocked, so nothing reaches Base Sepolia.
 
 async function open(page: Page, baseURL: string | undefined, o: Parameters<typeof createState>[0] = {}) {
   const state = createState(o);
@@ -65,7 +65,7 @@ test("2. dashboard", async ({ page, baseURL }) => {
   await page.getByRole("link", { name: "View all" }).click();
   await expect(page).toHaveURL(/\/activity/);
   await expect(page.getByTestId("activity-log")).toBeVisible();
-  await expect(page.getByRole("link", { name: /Proof on HashScan/ }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: /Proof on Basescan/ }).first()).toBeVisible();
   clean(errors);
 });
 
@@ -87,12 +87,12 @@ test("3. deposit: review, waiting, success", async ({ page, baseURL }) => {
     .last()
     .click();
 
-  await expect(d.getByText("Confirm in HashPack")).toBeVisible();
+  await expect(d.getByText("Confirm in your wallet")).toBeVisible();
   await expect(art(d, "wallet-wait")).toBeVisible();
-  await expect(d.getByText("Sending to Hedera")).toBeVisible();
+  await expect(d.getByText("Sending to Base Sepolia")).toBeVisible();
   await expect(art(d, "sending")).toBeVisible();
 
-  await expect(d.getByText("2 HBAR is in your vault.")).toBeVisible();
+  await expect(d.getByText("2 ETH is in your vault.")).toBeVisible();
   await expect(art(d, "success")).toBeVisible();
   expect(state.signed_txs).toHaveLength(1);
   clean(errors);
@@ -114,7 +114,7 @@ test("4. withdraw", async ({ page, baseURL }) => {
     .last()
     .click();
 
-  await expect(d.getByText("1 HBAR is back in your account.")).toBeVisible();
+  await expect(d.getByText("1 ETH is back in your account.")).toBeVisible();
   await expect(art(d, "success")).toBeVisible();
   expect(state.signed_txs).toHaveLength(1);
   clean(errors);
@@ -125,7 +125,7 @@ test("5. habits: read, arm, armed", async ({ page, baseURL }) => {
   await page.goto("/habits");
   await expect(page.getByRole("heading", { name: "Read an account" })).toBeVisible();
   await expect(art(page, "habits-read")).toBeVisible();
-  await page.getByPlaceholder("0.0.1234").fill("0.0.11722872");
+  await page.getByPlaceholder("0x00000000000000000000000000000000000004d2").fill("0x0000000000000000000000000000000000b2e078");
   await page.getByRole("button", { name: "Read history" }).click();
 
   await page.getByRole("button", { name: "Replay" }).first().click();
@@ -148,12 +148,12 @@ test("6. approvals: sign one, decline one", async ({ page, baseURL }) => {
   await page.goto("/approvals");
 
   const first = page.locator('[data-approval="a1"]');
-  const holdPill = first.getByRole("button", { name: /Hold to sign/ });
+  const holdPill = first.getByRole("button", { name: /Hold to approve/ });
   await expect(holdPill).toBeEnabled();
   await hold(page, holdPill);
-  await expect(first.getByText("Confirm in HashPack")).toBeVisible();
+  await expect(first.getByText("Confirm in your wallet")).toBeVisible();
   await expect(art(first, "wallet-wait")).toBeVisible();
-  await expect(page.getByText("The SAUCE buy is signed")).toBeVisible();
+  await expect(page.getByText("The SAUCE buy is approved")).toBeVisible();
   await expect(art(page, "success")).toBeVisible();
 
   await page.locator('[data-approval="a2"]').getByRole("button", { name: "Decline" }).click();
@@ -200,26 +200,26 @@ test("8. chat: an answer with its sources, then a command, reviewed and signed",
   await expect(chatPanel.getByRole("link")).toHaveCount(0);
   await page.getByRole("button", { name: "4 Dec at 14:02" }).click();
   const detail = page.getByTestId("source-detail");
-  await expect(detail.getByText("1 HBAR is over the 0.5 HBAR limit")).toBeVisible();
-  await expect(detail.getByRole("button", { name: "Copy 0.0.7425312@1764950400.000000041" })).toBeVisible();
+  await expect(detail.getByText("1 ETH is over the 0.5 ETH limit")).toBeVisible();
+  await expect(detail.getByRole("button", { name: "Copy 0x0000000000714d20000000006933018000000000000000290000000000000000" })).toBeVisible();
   await page.getByRole("button", { name: "your Charter" }).click();
-  await expect(page.getByRole("region", { name: "Charter v3" }).getByText("0.5 HBAR", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Charter v3" }).getByText("0.5 ETH", { exact: true })).toBeVisible();
   await expect(page.getByText("From decision #41 · Charter v3")).toBeVisible();
   await expect(page.getByRole("button", { name: "New chat" })).toBeVisible();
 
   // A deposit opens a block with the amount already in it; the wallet signs it right there.
-  await page.getByLabel("Message Alter").fill("Deposit 1 HBAR");
+  await page.getByLabel("Message Alter").fill("Deposit 1 ETH");
   await page.getByRole("button", { name: "Send" }).click();
   await expect(chatPanel.getByLabel("Amount to deposit")).toHaveValue("1");
-  await chatPanel.getByRole("button", { name: "Deposit 1 HBAR" }).click();
+  await chatPanel.getByRole("button", { name: "Deposit 1 ETH" }).click();
   const d = dialog(page);
   await expect(art(d, "deposit")).toBeVisible();
   await d.getByRole("button", { name: "Sign", exact: true }).click();
   await expect(d.getByRole("heading", { name: "Deposited" })).toBeVisible();
   await expect(art(d, "success")).toBeVisible();
   expect(state.signed_txs).toHaveLength(1);
-  // Inside the chat the transaction is text to copy, not a HashScan link.
-  await expect(d.getByRole("link", { name: /HashScan/ })).toHaveCount(0);
+  // Inside the chat the transaction is text to copy, not a Basescan link.
+  await expect(d.getByRole("link", { name: /Basescan/ })).toHaveCount(0);
   await expect(d.getByRole("button", { name: `Copy ${state.signed_txs[0]}` })).toBeVisible();
   await d.getByRole("button", { name: "Done" }).click();
   await expect(dialog(page)).toHaveCount(0);
@@ -303,13 +303,13 @@ test("12. chat: add new card shows the form, and Arm runs the whole flow in plac
   await ask(page, "i want to add new card");
   const block = chat.getByTestId("chat-make-card");
   await expect(block).toBeVisible();
-  await expect(block.getByTestId("made-sentence")).toHaveText(/^When SAUCE falls 0\.5% or more within 1 minute, buy SAUCE with 2 HBAR, at most once every 5 minutes/);
+  await expect(block.getByTestId("made-sentence")).toHaveText(/^When SAUCE falls 0\.5% or more within 1 minute, buy SAUCE with 2 ETH, at most once every 5 minutes/);
   await expect(chat.getByText("Here is a card to start from.")).toBeVisible();
   await page.waitForTimeout(600);
   await page.screenshot({ path: `${SHOTS}make-card-defaults.png`, clip: (await chat.boundingBox())! });
   // Changing a number rewrites the sentence.
   await block.locator('input[name="size"]').fill("3");
-  await expect(block.getByTestId("made-sentence")).toHaveText(/buy SAUCE with 3 HBAR/);
+  await expect(block.getByTestId("made-sentence")).toHaveText(/buy SAUCE with 3 ETH/);
 
   await block.getByTestId("arm-trigger").click();
   const d = dialog(page);
@@ -359,7 +359,7 @@ test("13. chat: deposit 1 with no vault sets the vault up, then deposits, in one
   expect(state.signed_txs).toHaveLength(1);
   await d.getByRole("button", { name: "Done" }).click();
   // The vault exists now, so the same block deposits more straight away.
-  await expect(chat.getByTestId("chat-funds").getByText("Deposit HBAR")).toBeVisible();
+  await expect(chat.getByTestId("chat-funds").getByText("Deposit ETH")).toBeVisible();
   clean(errors);
 });
 
@@ -383,7 +383,7 @@ test("15. chat blocks: one screenshot each", async ({ page, baseURL }) => {
   test.setTimeout(240_000);
   await page.setViewportSize({ width: 1440, height: 1900 });
   const { errors } = await open(page, baseURL, {
-    chat: [F.CHAT_TEACH, F.CHAT_HABITS(), F.CHAT_HABITS("0.0.11722872"), F.CHAT_VAULT, F.CHAT_CHARTER, F.CHAT_APPROVALS, F.CHAT_COMMAND, F.CHAT_WITHDRAW, F.CHAT_ASK],
+    chat: [F.CHAT_TEACH, F.CHAT_HABITS(), F.CHAT_HABITS("0x0000000000000000000000000000000000b2e078"), F.CHAT_VAULT, F.CHAT_CHARTER, F.CHAT_APPROVALS, F.CHAT_COMMAND, F.CHAT_WITHDRAW, F.CHAT_ASK],
   });
   const chat = await openChat(page);
   await page.evaluate(() => {
@@ -391,13 +391,13 @@ test("15. chat blocks: one screenshot each", async ({ page, baseURL }) => {
     if (el) Object.assign(el.style, { height: "1780px", maxHeight: "none" });
   });
   const shots: [string, string, string][] = [
-    ["Buy SAUCE when it drops 8% in a day, 2 HBAR, at most twice a week", "chat-make-card", "make-card-prefilled"],
+    ["Buy SAUCE when it drops 8% in a day, 2 ETH, at most twice a week", "chat-make-card", "make-card-prefilled"],
     ["Find my habits", "chat-habits", "habits-own"],
-    ["What habits does 0.0.11722872 have?", "chat-habits", "habits-other-account"],
+    ["What habits does 0x0000000000000000000000000000000000b2e078 have?", "chat-habits", "habits-other-account"],
     ["Show my vault", "chat-vault", "vault"],
     ["What are my limits?", "chat-charter", "charter"],
     ["What waits for me?", "chat-approvals", "approvals"],
-    ["Deposit 1 HBAR", "chat-funds", "deposit"],
+    ["Deposit 1 ETH", "chat-funds", "deposit"],
     ["Withdraw", "chat-funds", "withdraw"],
   ];
   for (const [text, testId, name] of shots) {

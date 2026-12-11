@@ -19,7 +19,7 @@ describe("api", () => {
   it("answers 503, not a crash, when a route needs the database and there is none", async () => {
     const app = buildApp({ checkDb: async () => false });
     expect((await app.inject({ method: "GET", url: "/cards" })).statusCode).toBe(503);
-    expect((await app.inject({ method: "POST", url: "/auth/nonce", payload: { accountId: "0.0.5" } })).statusCode).toBe(503);
+    expect((await app.inject({ method: "POST", url: "/auth/nonce", payload: { accountId: "0x00000000000000000000000000000000000000a5" } })).statusCode).toBe(503);
   });
 
   it("has no backend-signed owner routes any more", async () => {

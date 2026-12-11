@@ -8,6 +8,7 @@
     "check-env": "tsx check-env.ts",
     "create-account": "tsx create-account.ts",
     "market-mover": "tsx market-mover.ts",
+    "market-sim": "tsx market-sim.ts",
     "create-topic": "tsx create-topic.ts",
     "deploy-wallet": "tsx deploy-wallet.ts",
     "wallet-smoke": "tsx wallet-smoke.ts",

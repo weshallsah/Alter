@@ -4,7 +4,7 @@ const WORDS: Record<string, string> = {
   TokenNotAllowed: "Your vault refused it: the token is not allowed in the vault.",
   OverPerTradeLimit: "Your vault refused it: the trade is over the vault's per-trade limit.",
   OverDailyCap: "Your vault refused it: the vault's daily cap is used up.",
-  InsufficientBalance: "Your vault refused it: the vault does not hold enough HBAR.",
+  InsufficientBalance: "Your vault refused it: the vault does not hold enough ETH.",
   InsufficientTokenBalance: "Your vault refused it: the vault does not hold enough of the token to sell.",
 };
 

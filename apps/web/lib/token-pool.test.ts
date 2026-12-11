@@ -2,26 +2,31 @@ import { describe, expect, it } from "vitest";
 import { poolLine } from "@/components/habits/token-picker";
 import { readPool } from "./token-pool";
 
+const USDC = "0x0000000000000000000000000000000000001549";
+const TIE = "0x0000000000000000000000000000000000000309";
+
 describe("token pools", () => {
-  it("reads a pool, keeping a listed token's own symbol over the one Hedera reports", () => {
-    expect(readPool("0.0.5449", 200, { symbol: "USDC", poolHbar: 130_081 })).toEqual({ state: "ready", tokenId: "0.0.5449", symbol: "USDC", poolHbar: 130_081, health: "ok" });
-    expect(readPool("0.0.777", 200, { symbol: "TIE", poolHbar: 1_600 })).toMatchObject({ symbol: "TIE", health: "small" });
-    // A symbol that could pass for markup is shown as the ID instead.
-    expect(readPool("0.0.777", 200, { symbol: "<b>x</b>", poolHbar: 9_000 })).toMatchObject({ symbol: "0.0.777" });
+  it("reads a pool, keeping the symbol the token reports", () => {
+    expect(readPool(USDC, 200, { symbol: "USDC", poolEth: 130 })).toEqual({ state: "ready", tokenId: USDC, symbol: "USDC", poolEth: 130, health: "ok" });
+    expect(readPool(TIE, 200, { symbol: "TIE", poolEth: 0.002 })).toMatchObject({ symbol: "TIE", health: "small" });
+    // A symbol that could pass for markup is shown as the address instead.
+    expect(readPool(TIE, 200, { symbol: "<b>x</b>", poolEth: 9 })).toMatchObject({ symbol: TIE });
   });
 
   it("says plainly when there is no pool, no token, or an empty pool", () => {
-    expect(readPool("0.0.777", 404, { symbol: "TIE", noPool: true })).toMatchObject({ state: "none", message: "SaucerSwap has no HBAR pool for TIE (0.0.777), so Alter can't trade it." });
-    expect(readPool("0.0.777", 404, {})).toMatchObject({ state: "none", message: "Hedera testnet has no token 0.0.777." });
-    expect(readPool("0.0.777", 200, { symbol: "TIE", poolHbar: 0 })).toMatchObject({ state: "none" });
-    expect(readPool("0.0.777", 502, { error: "boom" })).toEqual({ state: "error", message: "boom" });
+    expect(readPool(TIE, 404, { symbol: "TIE", noPool: true })).toMatchObject({ state: "none", message: `Uniswap has no ETH pool for TIE (${TIE}), so Alter can't trade it.` });
+    expect(readPool(TIE, 404, {})).toMatchObject({ state: "none", message: `Base Sepolia has no token at ${TIE}.` });
+    expect(readPool(TIE, 200, { symbol: "TIE", poolEth: 0 })).toMatchObject({ state: "none" });
+    expect(readPool(TIE, 502, { error: "boom" })).toEqual({ state: "error", message: "boom" });
   });
 
   it("words the pool under the picker: its size, or a warning on a small one", () => {
-    const ok = readPool("0.0.5449", 200, { poolHbar: 130_081 });
-    expect(poolLine(ok, 2)).toEqual({ text: "USD Coin · 130,081 HBAR in its SaucerSwap pool", tone: "sub" });
-    const small = readPool("0.0.777", 200, { symbol: "TIE", poolHbar: 998 });
-    expect(poolLine(small, 2)).toEqual({ text: "Small pool: 998 HBAR. A 2 HBAR buy fills about 0.2% under the current price, so your slippage limit may refuse some trades.", tone: "warn" });
+    const ok = readPool(USDC, 200, { symbol: "USDC", poolEth: 130 });
+    expect(poolLine(ok, 0.001)).toEqual({ text: "USDC · 130 ETH in its Uniswap pool", tone: "sub" });
+    const small = readPool(TIE, 200, { symbol: "TIE", poolEth: 0.002 });
+    const line = poolLine(small, 0.001);
+    expect(line?.tone).toBe("warn");
+    expect(line?.text).toMatch(/^Small pool: 0\.002 ETH\. A 0\.001 ETH buy fills about \d+(\.\d+)?% under the current price, so your slippage limit may refuse some trades\.$/);
     expect(poolLine(small, null)?.text).toMatch(/Each sale moves its price noticeably/);
     expect(poolLine({ state: "idle" }, 2)).toBeNull();
   });

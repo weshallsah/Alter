@@ -4,7 +4,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useState } from "react";
 import { spring } from "@/lib/motion";
 
-/** The number inside a figure like "$12.08" or "-1.5 HBAR", for the roll direction; null when there is none. */
+/** The number inside a figure like "$12.08" or "-1.5 ETH", for the roll direction; null when there is none. */
 export function numberIn(text: string): number | null {
   const m = text.replace(/,/g, "").match(/-?\d+(\.\d+)?/);
   return m ? Number(m[0]) : null;

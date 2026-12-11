@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { avatarSrc } from "@/components/avatar";
 import { formatUsd } from "./money";
-import { parseUsdRate } from "./usd";
 
 describe("formatUsd", () => {
   it("shows cents, sub-cent and large values", () => {
@@ -14,16 +13,10 @@ describe("formatUsd", () => {
   });
 });
 
-describe("parseUsdRate", () => {
-  it("reads cent_equivalent over hbar_equivalent", () => {
-    expect(parseUsdRate({ current_rate: { cent_equivalent: 127439, hbar_equivalent: 30000 } })).toBeCloseTo(0.04248, 5);
-  });
-});
-
 describe("avatarSrc", () => {
   it("is stable per account and one of the eleven", () => {
-    const a = avatarSrc("0.0.7425312");
-    expect(avatarSrc(" 0.0.7425312 ")).toBe(a);
+    const a = avatarSrc("0x7425312000000000000000000000000000000001");
+    expect(avatarSrc(" 0x7425312000000000000000000000000000000001 ")).toBe(a);
     expect(a).toMatch(/^\/avatars\/u(0\d|10)\.webp$/);
   });
 });

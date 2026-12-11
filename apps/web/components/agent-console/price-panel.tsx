@@ -103,7 +103,7 @@ function TokenPrice({ series, line }: { series: PriceSeries; line: TriggerLine |
         </div>
         <div className="text-right">
           <p className="money text-[24px] leading-7 text-ink">{num(hp?.price ?? last.price, 6)}</p>
-          <p className="text-[12px] leading-4 text-sub tabular-nums">{hp ? clock(hp.t) : `HBAR · ${pct(change)}`}</p>
+          <p className="text-[12px] leading-4 text-sub tabular-nums">{hp ? clock(hp.t) : `ETH · ${pct(change)}`}</p>
         </div>
       </div>
       <div className="relative mt-4 touch-none" onPointerMove={onMove} onPointerDown={onMove} onPointerLeave={() => setHover(null)}>
@@ -113,7 +113,7 @@ function TokenPrice({ series, line }: { series: PriceSeries; line: TriggerLine |
           className="block w-full overflow-visible"
           style={{ height: H }}
           role="img"
-          aria-label={`${series.symbol} price over ${pts.length} reads, now ${num(last.price, 6)} HBAR${line ? `; the card fires at ${num(line.price, 6)} HBAR` : ""}.`}
+          aria-label={`${series.symbol} price over ${pts.length} reads, now ${num(last.price, 6)} ETH${line ? `; the card fires at ${num(line.price, 6)} ETH` : ""}.`}
         >
           <defs>
             <linearGradient id={id} x1="0" x2="0" y1="0" y2="1">

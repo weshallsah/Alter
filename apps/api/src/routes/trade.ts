@@ -1,4 +1,4 @@
-import { idToAddress, type Address } from "@alter/chain";
+import { type Address } from "@alter/chain";
 import { canonicalTokenId, OWNER_SELL_MAX_GAS, OWNER_SWAP_MAX_GAS, safeTokenSymbol, sameTokenId, TokenIdSchema, type Call } from "@alter/core";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
@@ -6,7 +6,7 @@ import { chainOf } from "../chain.js";
 import { schema } from "@alter/db";
 import { and, count, desc, eq, gte, inArray } from "drizzle-orm";
 import { HttpError, requireAccount, requireDb, type AppDeps } from "../deps.js";
-import { latestCharter, requireSellingVault, requireVault } from "../vaults.js";
+import { latestCharter, requireVault } from "../vaults.js";
 
 /** Slippage used when the owner has no Charter yet: 1%. */
 const DEFAULT_SLIPPAGE_BPS = 100;
@@ -14,19 +14,19 @@ const DEFAULT_SLIPPAGE_BPS = 100;
 const TradeInputSchema = z.object({
   side: z.enum(["buy", "sell"]),
   tokenId: TokenIdSchema,
-  /** HBAR to spend on a buy; tokens to sell on a sell. A decimal string, so nothing is rounded on the way. */
+  /** ETH to spend on a buy; tokens to sell on a sell. A decimal string, so nothing is rounded on the way. */
   amount: z.string().regex(/^\d+(\.\d+)?$/, "Give the amount as a plain number, like 2 or 0.5."),
 });
 export type TradeInput = z.infer<typeof TradeInputSchema>;
 
-/** "1.5" with 8 decimals -> 150000000n, without floating point. Null when it has more decimals than the unit. */
+/** "1.5" with 18 decimals -> 1500000000000000000n, without floating point. Null when it has more decimals than the unit. */
 export function toUnits(amount: string, decimals: number): bigint | null {
   const [whole, frac = ""] = amount.split(".");
   if (frac.length > decimals) return null;
   return BigInt(whole!) * 10n ** BigInt(decimals) + BigInt(frac.padEnd(decimals, "0") || "0");
 }
 
-/** 150000000n with 8 decimals -> "1.5". */
+/** 1500000000000000000n with 18 decimals -> "1.5". */
 export function fromUnits(units: bigint, decimals: number): string {
   const s = units.toString().padStart(decimals + 1, "0");
   const whole = s.slice(0, s.length - decimals);
@@ -80,51 +80,49 @@ export const tradeRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     if (charter?.bannedTokens.some((t) => sameTokenId(t, tokenId))) {
       throw new HttpError(409, `Your Charter bans ${tokenId}, so Alter won't trade it. Change your Charter first.`);
     }
-    if (input.side === "sell") await requireSellingVault(vault, chain.vaultVersion);
 
     const token = await chain.getToken(tokenId).catch(() => {
-      throw new HttpError(400, `Token ${tokenId} was not found on Hedera.`);
+      throw new HttpError(400, `Token ${tokenId} was not found on Base Sepolia.`);
     });
     const symbol = safeTokenSymbol(token.symbol, tokenId);
     const address = vault.address as Address;
-    if (!(await chain.isTokenAllowed(address, idToAddress(tokenId)))) {
+    if (!(await chain.isTokenAllowed(address, tokenId as Address))) {
       throw new HttpError(409, `${symbol} isn't allowed in your vault yet. Allow it first, then trade.`);
     }
 
     const buy = input.side === "buy";
-    const amountIn = toUnits(input.amount, buy ? 8 : token.decimals);
-    if (amountIn === null) throw new HttpError(400, `${buy ? "HBAR" : symbol} has at most ${buy ? 8 : token.decimals} decimals.`);
+    const amountIn = toUnits(input.amount, buy ? 18 : token.decimals);
+    if (amountIn === null) throw new HttpError(400, `${buy ? "ETH" : symbol} has at most ${buy ? 18 : token.decimals} decimals.`);
     if (amountIn <= 0n) throw new HttpError(400, "The amount must be more than 0.");
 
     const wallet = await chain.readWallet(address);
     const held = buy ? wallet.balance : (wallet.tokens.find((t) => sameTokenId(t.tokenId, tokenId))?.balance ?? 0n);
     if (amountIn > held) {
-      throw new HttpError(409, `Your vault holds ${fromUnits(held, buy ? 8 : token.decimals)} ${buy ? "HBAR" : symbol}, less than ${input.amount}.`);
+      throw new HttpError(409, `Your vault holds ${fromUnits(held, buy ? 18 : token.decimals)} ${buy ? "ETH" : symbol}, less than ${input.amount}.`);
     }
 
     let quoted: bigint;
     try {
       quoted = await chain.quote(input.side, tokenId, amountIn);
     } catch (err) {
-      throw new HttpError(503, `No price for ${symbol} on SaucerSwap just now (${err instanceof Error ? err.message : String(err)}).`);
+      throw new HttpError(503, `No price for ${symbol} on Uniswap just now (${err instanceof Error ? err.message : String(err)}).`);
     }
-    if (quoted <= 0n) throw new HttpError(409, `SaucerSwap would give nothing for this ${input.side}. Try a bigger amount.`);
+    if (quoted <= 0n) throw new HttpError(409, `Uniswap would give nothing for this ${input.side}. Try a bigger amount.`);
     const slippageBps = charter?.maxSlippageBps ?? DEFAULT_SLIPPAGE_BPS;
     const minOut = (quoted * BigInt(10_000 - slippageBps)) / 10_000n;
-    const outDecimals = buy ? token.decimals : 8;
-    const outUnit = buy ? symbol : "HBAR";
+    const outDecimals = buy ? token.decimals : 18;
+    const outUnit = buy ? symbol : "ETH";
 
     // Can the agent send it? The vault holds its key to these on chain; here they only pick the path.
-    const hbarMoved = buy ? amountIn : quoted;
-    const hb = (t: bigint) => fromUnits(t, 8);
+    const ethMoved = buy ? amountIn : quoted;
+    const hb = (t: bigint) => fromUnits(t, 18);
     let agentReason: string | null = null;
-    if (vault.moveCalls) agentReason = "Your funds are moving to a new vault, so the agent waits. You sign this one.";
-    else if (ZERO_ADDRESS.test(wallet.agent)) agentReason = "You revoked the agent's key on your vault, so you sign this one.";
+    if (ZERO_ADDRESS.test(wallet.agent)) agentReason = "You revoked the agent's key on your vault, so you sign this one.";
     else if (wallet.paused) agentReason = "Your vault is paused, so the agent can't trade. You sign this one.";
-    else if (hbarMoved > wallet.perTradeLimit) {
-      agentReason = `${hb(hbarMoved)} HBAR is over the agent's per-trade limit of ${hb(wallet.perTradeLimit)} HBAR, so you sign this one.`;
-    } else if (wallet.spentToday + hbarMoved > wallet.dailyCap) {
-      agentReason = `The agent has traded ${hb(wallet.spentToday)} of its ${hb(wallet.dailyCap)} HBAR for today, so you sign this one.`;
+    else if (ethMoved > wallet.perTradeLimit) {
+      agentReason = `${hb(ethMoved)} ETH is over the agent's per-trade limit of ${hb(wallet.perTradeLimit)} ETH, so you sign this one.`;
+    } else if (wallet.spentToday + ethMoved > wallet.dailyCap) {
+      agentReason = `The agent has traded ${hb(wallet.spentToday)} of its ${hb(wallet.dailyCap)} ETH for today, so you sign this one.`;
     } else {
       const [worker] = await db.select().from(workerStatus).limit(1);
       const fresh = worker && Date.now() - worker.lastTickAt.getTime() < WORKER_FRESH_MS && (worker.detail as { configured?: boolean }).configured !== false;
@@ -132,13 +130,13 @@ export const tradeRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     }
 
     const call: Call = {
-      contractId: vault.contractId,
+      contractId: vault.address,
       fn: buy ? "ownerSwap" : "ownerSell",
-      args: [idToAddress(tokenId), amountIn.toString(), minOut.toString()],
+      args: [tokenId, amountIn.toString(), minOut.toString()],
       gas: buy ? OWNER_SWAP_MAX_GAS : OWNER_SELL_MAX_GAS,
       label: buy
-        ? `Buy ${symbol} with ${input.amount} HBAR from your vault, for at least ${fromUnits(minOut, outDecimals)} ${outUnit}`
-        : `Sell ${input.amount} ${symbol} from your vault, for at least ${fromUnits(minOut, outDecimals)} HBAR`,
+        ? `Buy ${symbol} with ${input.amount} ETH from your vault, for at least ${fromUnits(minOut, outDecimals)} ${outUnit}`
+        : `Sell ${input.amount} ${symbol} from your vault, for at least ${fromUnits(minOut, outDecimals)} ETH`,
     };
     return {
       input,

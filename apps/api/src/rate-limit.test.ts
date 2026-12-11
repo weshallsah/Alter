@@ -3,8 +3,8 @@ import { sql } from "drizzle-orm";
 import { buildApp } from "./app.js";
 import { harness, SECRET, signIn, testAccount, type Harness } from "./test/helpers.js";
 
-const a = testAccount("0.0.7301");
-const b = testAccount("0.0.7302");
+const a = testAccount("t7301");
+const b = testAccount("t7302");
 const tight = { max: 2, windowMs: 60_000 };
 
 let h: Harness;
@@ -58,7 +58,7 @@ describe("rate limits", () => {
       expect((await chat(replica)).statusCode).not.toBe(429);
       expect((await chat(h2.app)).statusCode).toBe(429);
       expect((await chat(replica)).statusCode).toBe(429);
-      const [row] = (await h2.db.db.execute<{ count: number }>(sql`SELECT count FROM rate_limits WHERE key LIKE '%/chat|account:0.0.7301'`)).rows;
+      const [row] = (await h2.db.db.execute<{ count: number }>(sql`SELECT count FROM rate_limits WHERE key LIKE ${`%/chat|account:${a.accountId}`}`)).rows;
       expect(row?.count).toBe(4);
     } finally {
       await replica.close();

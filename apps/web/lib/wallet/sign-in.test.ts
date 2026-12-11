@@ -1,26 +1,28 @@
-import { signMessageAsWallet, verifyMessageSignature } from "@alter/chain";
 import { signInMessage } from "@alter/core";
-import { PrivateKey } from "@hashgraph/sdk";
+import { verifyMessage } from "viem";
+import { generatePrivateKey, privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
 import { describe, expect, it } from "vitest";
 import type { Me } from "../types";
 import { requestSignIn, signInSequence, type SignInDeps } from "./sign-in";
 
-const ACCOUNT = "0.0.4242";
+const signer = privateKeyToAccount(generatePrivateKey());
+const ACCOUNT = signer.address.toLowerCase();
+const sign = (who: PrivateKeyAccount, message: string) => who.signMessage({ message });
 const CTX = { origin: "https://app.altrego.org", issuedAt: new Date("2026-12-05T00:00:00Z"), expiresAt: new Date("2026-12-05T00:05:00Z") };
 const SITE = { host: "app.altrego.org", origin: "https://app.altrego.org" };
 const NOW = () => new Date("2026-12-05T00:01:00Z");
 const page = { site: SITE, now: NOW };
 
 /** A stand-in for apps/api's /auth routes: same message, same signature check, a session cookie. */
-function fakeApi(key: PrivateKey) {
+function fakeApi(owner: PrivateKeyAccount) {
   const nonces = new Set<string>();
   const calls: string[] = [];
   let session: string | null = null;
-  const me: Me = { accountId: ACCOUNT, evmAddress: "0x0000000000000000000000000000000000001092", vault: null };
+  const me: Me = { accountId: ACCOUNT, evmAddress: ACCOUNT as `0x${string}`, vault: null };
   const deps: Pick<SignInDeps, "post" | "get"> = {
     async post<T>(path: string, body: unknown) {
       calls.push(path);
-      const b = body as { accountId: string; nonce: string; signatureMap: string };
+      const b = body as { accountId: string; nonce: string; signature: `0x${string}` };
       if (path === "/auth/nonce") {
         const nonce = `n${nonces.size}`.padEnd(32, "0");
         nonces.add(nonce);
@@ -28,7 +30,7 @@ function fakeApi(key: PrivateKey) {
       }
       if (path === "/auth/verify") {
         if (!nonces.delete(b.nonce)) throw new Error("This sign-in request has expired or was already used. Start again.");
-        if (!verifyMessageSignature(signInMessage(b.accountId, b.nonce, CTX), b.signatureMap, key.publicKey)) {
+        if (!(await verifyMessage({ address: owner.address, message: signInMessage(b.accountId, b.nonce, CTX), signature: b.signature }))) {
           throw new Error(`The signature does not match the key of account ${b.accountId}.`);
         }
         session = b.accountId;
@@ -46,33 +48,26 @@ function fakeApi(key: PrivateKey) {
 }
 
 describe("sign-in sequence", () => {
-  for (const [name, make] of [["ED25519", () => PrivateKey.generateED25519()], ["ECDSA", () => PrivateKey.generateECDSA()]] as const) {
-    it(`nonce, wallet signature, verify, then /me (${name})`, async () => {
-      const key = make();
-      const api = fakeApi(key);
-      const signed: string[] = [];
-      const me = await signInSequence(
-        { ...api.deps, ...page, signMessage: async (_id, message) => (signed.push(message), signMessageAsWallet(key, message)) },
-        ACCOUNT,
-      );
-      expect(me).toEqual(api.me);
-      expect(api.calls).toEqual(["/auth/nonce", "/auth/verify", "/me"]);
-      expect(signed).toEqual([signInMessage(ACCOUNT, "n0".padEnd(32, "0"), CTX)]);
-    });
-  }
+  it("nonce, wallet signature, verify, then /me", async () => {
+    const api = fakeApi(signer);
+    const signed: string[] = [];
+    const me = await signInSequence({ ...api.deps, ...page, signMessage: async (_id, message) => (signed.push(message), sign(signer, message)) }, ACCOUNT);
+    expect(me).toEqual(api.me);
+    expect(api.calls).toEqual(["/auth/nonce", "/auth/verify", "/me"]);
+    expect(signed).toEqual([signInMessage(ACCOUNT, "n0".padEnd(32, "0"), CTX)]);
+  });
 
   it("signs the message the tray showed, without a second nonce", async () => {
-    const key = PrivateKey.generateED25519();
-    const api = fakeApi(key);
+    const api = fakeApi(signer);
     const shown = await requestSignIn(api.deps.post, ACCOUNT, SITE, NOW);
-    await signInSequence({ ...api.deps, ...page, signMessage: async (_id, m) => signMessageAsWallet(key, m) }, ACCOUNT, shown);
+    await signInSequence({ ...api.deps, ...page, signMessage: async (_id, m) => sign(signer, m) }, ACCOUNT, shown);
     expect(api.calls).toEqual(["/auth/nonce", "/auth/verify", "/me"]);
   });
 
   it("fails when the wallet's key is not the account's key", async () => {
-    const api = fakeApi(PrivateKey.generateED25519());
-    const other = PrivateKey.generateED25519();
-    await expect(signInSequence({ ...api.deps, ...page, signMessage: async (_id, m) => signMessageAsWallet(other, m) }, ACCOUNT)).rejects.toThrow(
+    const api = fakeApi(signer);
+    const other = privateKeyToAccount(generatePrivateKey());
+    await expect(signInSequence({ ...api.deps, ...page, signMessage: async (_id, m) => sign(other, m) }, ACCOUNT)).rejects.toThrow(
       /does not match/,
     );
     expect(api.calls).toEqual(["/auth/nonce", "/auth/verify"]);
@@ -81,7 +76,7 @@ describe("sign-in sequence", () => {
   it("never sends an unexpected message to the wallet", async () => {
     const post = async <T,>() => ({ nonce: "a".repeat(32), message: "Transfer everything" }) as T;
     await expect(requestSignIn(post, ACCOUNT, SITE, NOW)).rejects.toThrow(/unexpected message/);
-    const wrongAccount = async <T,>() => ({ nonce: "a".repeat(32), message: signInMessage("0.0.1", "a".repeat(32), CTX) }) as T;
+    const wrongAccount = async <T,>() => ({ nonce: "a".repeat(32), message: signInMessage("0x0000000000000000000000000000000000000001", "a".repeat(32), CTX) }) as T;
     await expect(requestSignIn(wrongAccount, ACCOUNT, SITE, NOW)).rejects.toThrow(/unexpected message/);
   });
 
@@ -100,7 +95,7 @@ describe("sign-in sequence", () => {
     for (const [, post, site, now] of refused) {
       await expect(requestSignIn(post, ACCOUNT, site, now)).rejects.toThrow(/unexpected message/);
     }
-    const mainnet = async <T,>() => ({ nonce, message: signInMessage(ACCOUNT, nonce, CTX).replace("hedera:testnet", "hedera:mainnet") }) as T;
+    const mainnet = async <T,>() => ({ nonce, message: signInMessage(ACCOUNT, nonce, CTX).replace("eip155:84532", "eip155:8453") }) as T;
     await expect(requestSignIn(mainnet, ACCOUNT, SITE, NOW)).rejects.toThrow(/unexpected message/);
   });
 

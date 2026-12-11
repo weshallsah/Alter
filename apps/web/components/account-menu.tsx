@@ -1,7 +1,9 @@
 "use client";
 
 import { ArrowSquareOut, Check, Copy, GearSix, Moon, SignOut, SlidersHorizontal } from "@phosphor-icons/react";
+import { erc20Abi } from "@alter/chain/abi";
 import { useEffect, useState } from "react";
+import { formatEther, formatUnits } from "viem";
 import { Avatar } from "@/components/avatar";
 import { DropdownMenu, type DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { ProfileHeader } from "@/components/ui/profile-menu";
@@ -9,36 +11,39 @@ import { setAdvanced, useAdvanced } from "@/lib/advanced";
 import { setDark, useDark } from "@/lib/theme";
 import { formatUsd } from "@/lib/money";
 import { useTokenPrices } from "@/lib/prices";
+import { shortAddress } from "@/lib/address";
+import { browserClient } from "@/lib/rpc";
+import { useVaultState } from "@/lib/vault-state";
 import { useUsdRate } from "@/lib/usd";
-import { hbarBig } from "@/lib/vault-calls";
-import { hashscanAccount, useWallet } from "@/lib/wallet";
+import { ethBig } from "@/lib/vault-calls";
+import { basescanAddress, useWallet } from "@/lib/wallet";
 
-const MIRROR = "https://testnet.mirrornode.hedera.com/api/v1/";
+type Holdings = { eth: number; tokens: { tokenId: string; symbol: string; amount: number }[] };
 
-type Holdings = { hbar: number; tokens: { tokenId: string; symbol: string; amount: number }[] };
-
-/** The account's HBAR and tokens on testnet, read from the mirror while the menu is open. */
-function useAccountHoldings(accountId: string | null, active: boolean): Holdings | null | undefined {
+/** The account's ETH (eth_getBalance) and the vault's allowed tokens it holds (ERC-20 balanceOf), read while the menu is open. */
+function useAccountHoldings(accountId: string | null, tokenIds: string[], active: boolean): Holdings | null | undefined {
   const [held, setHeld] = useState<Holdings | null | undefined>(undefined);
+  const key = tokenIds.join(",");
   useEffect(() => {
     if (!accountId || !active) return;
     let alive = true;
-    const get = (path: string) =>
-      fetch(`${MIRROR}${path}`, { cache: "no-store", signal: AbortSignal.timeout(10_000) }).then((r) =>
-        r.ok ? r.json() : Promise.reject(new Error(String(r.status))),
-      );
+    const client = browserClient();
     (async () => {
-      const acct = (await get(`accounts/${encodeURIComponent(accountId)}`)) as { balance?: { balance?: number; tokens?: { token_id: string; balance: number }[] } };
-      if (typeof acct.balance?.balance !== "number") throw new Error("no balance");
-      const raw = (acct.balance.tokens ?? []).filter((t) => t.balance > 0);
-      const tokens = await Promise.all(
-        raw.map(async (t) => {
-          const info = (await get(`tokens/${t.token_id}`).catch(() => null)) as { symbol?: string; decimals?: string } | null;
-          const decimals = Number(info?.decimals ?? 0);
-          return { tokenId: t.token_id, symbol: info?.symbol ?? t.token_id, amount: t.balance / 10 ** decimals };
-        }),
-      );
-      return { hbar: acct.balance.balance / 1e8, tokens };
+      const wei = await client.getBalance({ address: accountId as `0x${string}` });
+      const tokens = (
+        await Promise.all(
+          (key ? key.split(",") : []).map(async (tokenId) => {
+            const address = tokenId as `0x${string}`;
+            const [balance, decimals, symbol] = await Promise.all([
+              client.readContract({ address, abi: erc20Abi, functionName: "balanceOf", args: [accountId as `0x${string}`] }),
+              client.readContract({ address, abi: erc20Abi, functionName: "decimals" }),
+              client.readContract({ address, abi: erc20Abi, functionName: "symbol" }).catch(() => tokenId),
+            ]);
+            return { tokenId, symbol, amount: Number(formatUnits(balance, decimals)) };
+          }),
+        )
+      ).filter((t) => t.amount > 0);
+      return { eth: Number(formatEther(wei)), tokens };
     })().then(
       (h) => alive && setHeld(h),
       () => alive && setHeld(null),
@@ -46,7 +51,7 @@ function useAccountHoldings(accountId: string | null, active: boolean): Holdings
     return () => {
       alive = false;
     };
-  }, [accountId, active]);
+  }, [accountId, key, active]);
   return held;
 }
 
@@ -59,16 +64,17 @@ export function AccountMenu() {
   const dark = useDark();
   const [open, setOpen] = useState(false);
   const me = wallet.me;
-  const held = useAccountHoldings(me?.accountId ?? null, open);
-  const usdPerHbar = useUsdRate();
+  const { view } = useVaultState();
+  const held = useAccountHoldings(me?.accountId ?? null, (view?.allowlist ?? []).map((t) => t.tokenId), open);
+  const usdPerEth = useUsdRate();
   const prices = useTokenPrices(held ? held.tokens.map((t) => t.tokenId) : []);
-  // Tokens count at their testnet pool price; one that can't be priced is left out and said so, never guessed
-  const unpriced = held ? held.tokens.filter((t) => prices[t.tokenId]?.priceHbar == null) : [];
-  const totalHbar = held ? held.hbar + held.tokens.reduce((n, t) => n + t.amount * (prices[t.tokenId]?.priceHbar ?? 0), 0) : 0;
+  // Tokens count at their pool price; one that can't be priced is left out and said so, never guessed
+  const unpriced = held ? held.tokens.filter((t) => prices[t.tokenId]?.priceEth == null) : [];
+  const totalEth = held ? held.eth + held.tokens.reduce((n, t) => n + t.amount * (prices[t.tokenId]?.priceEth ?? 0), 0) : 0;
   if (!me) return null;
 
   const items: DropdownMenuItem[] = [
-    { label: "View on HashScan", icon: <ArrowSquareOut />, onSelect: () => window.open(hashscanAccount(me.accountId), "_blank", "noopener,noreferrer") },
+    { label: "View on Basescan", icon: <ArrowSquareOut />, onSelect: () => window.open(basescanAddress(me.accountId), "_blank", "noopener,noreferrer") },
     { label: "Advanced", icon: <SlidersHorizontal />, type: "switch", checked: advanced, keepOpen: true, divider: true, onSelect: () => setAdvanced(!advanced) },
     { label: "Dark mode", icon: <Moon />, type: "switch", checked: dark, keepOpen: true, onSelect: () => setDark(!dark) },
     { label: "Sign out", icon: <SignOut />, divider: true, onSelect: () => void wallet.disconnect() },
@@ -87,7 +93,7 @@ export function AccountMenu() {
           avatar={<Avatar accountId={me.accountId} size={40} />}
           name="You"
           action={<CopyButton text={me.accountId} />}
-          detail={<span className="tabular-nums">{me.accountId} · testnet</span>}
+          detail={<span className="tabular-nums">{shortAddress(me.accountId)} · Base Sepolia</span>}
         >
           <p className="text-[13px] leading-[18px] text-sub">In your account</p>
           {held === undefined ? (
@@ -96,9 +102,9 @@ export function AccountMenu() {
             <p className="mt-0.5 h-[46px] text-[15px] text-sub">Balance unavailable</p>
           ) : (
             <>
-              <p className="money mt-0.5 text-[24px] leading-[28px] text-ink">{usdPerHbar === null ? "–" : formatUsd(totalHbar * usdPerHbar)}</p>
+              <p className="money mt-0.5 text-[24px] leading-[28px] text-ink">{usdPerEth === null ? "–" : formatUsd(totalEth * usdPerEth)}</p>
               <p className="text-[13px] leading-[18px] text-sub tabular-nums">
-                {[`${hbarBig(held.hbar)} HBAR`, ...held.tokens.map((t) => `${amount(t.amount)} ${t.symbol}`)].join(" · ")}
+                {[`${ethBig(held.eth)} ETH`, ...held.tokens.map((t) => `${amount(t.amount)} ${t.symbol}`)].join(" · ")}
               </p>
               {unpriced.length > 0 && (
                 <p className="text-[12px] leading-[16px] text-sub">{unpriced.map((t) => t.symbol).join(", ")} not priced yet</p>
@@ -108,7 +114,7 @@ export function AccountMenu() {
         </ProfileHeader>
       }
       trigger={({ triggerProps }) => (
-        <button type="button" className="flex-none rounded-full" aria-label={`Signed in as ${me.accountId}. Open account menu`} {...triggerProps}>
+        <button type="button" className="flex-none rounded-full" aria-label={`Signed in as ${shortAddress(me.accountId)}. Open account menu`} {...triggerProps}>
           <Avatar accountId={me.accountId} size={44} />
         </button>
       )}
@@ -139,7 +145,7 @@ export function SettingsMenu() {
 }
 
 /** Copies the text; the icon turns into a check for a moment. */
-export function CopyButton({ text, label = "Copy account ID" }: { text: string; label?: string }) {
+export function CopyButton({ text, label = "Copy account address" }: { text: string; label?: string }) {
   const [done, setDone] = useState(false);
   useEffect(() => {
     if (!done) return;

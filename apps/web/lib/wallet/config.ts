@@ -8,11 +8,11 @@ export const walletConfigured = devSignerOn || wcProjectId.length > 0;
 
 export const NOT_CONFIGURED = "Wallet connect isn't set up on this server yet.";
 
-/** CAIP-10 form the wallet methods expect. Alter signs on testnet only. */
-export const signerAccountId = (accountId: string) => `hedera:testnet:${accountId}`;
+/** Base Sepolia, the only chain Alter signs on. */
+export const BASE_CHAIN_ID = Number(process.env.NEXT_PUBLIC_BASE_CHAIN_ID ?? 84532);
 
-/** The testnet mirror node: Alter reads schedules, tokens and contract results from it. */
-export const MIRROR_URL = "https://testnet.mirrornode.hedera.com";
-
-export const hashscanAccount = (accountId: string) => `https://hashscan.io/testnet/account/${accountId}`;
-export const hashscanTx = (txId: string) => `https://hashscan.io/testnet/transaction/${txId}`;
+/** Block explorer base URL (no trailing slash). Web-local so the bundle stays free of node-only code. */
+const basescanBase = () => (process.env.NEXT_PUBLIC_BASESCAN_URL || "https://sepolia.basescan.org").replace(/\/$/, "");
+export const basescanAddress = (address: string) => `${basescanBase()}/address/${address}`;
+export const basescanTx = (hash: string) => `${basescanBase()}/tx/${hash}`;
+export const basescanToken = (address: string) => `${basescanBase()}/token/${address}`;

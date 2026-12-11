@@ -11,14 +11,16 @@ import { ConnectTray } from "@/components/connect-tray";
 import { Illustration } from "@/components/illustration";
 import { RollingNumber } from "@/components/rolling-number";
 import { Loading, Skeleton } from "@/components/ui/skeleton";
+import { shortAddress } from "@/lib/address";
 import { useAdvanced } from "@/lib/advanced";
 import { timeAgo, usePoll } from "@/lib/client";
 import { cx } from "@/lib/cx";
 import { useTokenPrices, type TokenPrice } from "@/lib/prices";
+import { SAMPLE_ACCOUNT } from "@/lib/habits";
 import type { CardRow, DecisionRow, SuggestionsResponse, VaultView } from "@/lib/types";
 import { usdOf } from "@/lib/money";
 import { useUsdRate } from "@/lib/usd";
-import { hbarBig, hbarText } from "@/lib/vault-calls";
+import { ethBig, ethText } from "@/lib/vault-calls";
 import { useVaultState } from "@/lib/vault-state";
 import { useWallet } from "@/lib/wallet";
 import { AreaChart, MiniBars, StackedBars, Stripes } from "./charts";
@@ -28,7 +30,6 @@ import { DepositTray, RestoreAgentTray, RevokeTray, UpgradeTray, WithdrawTray } 
 import { SuggestionsTile } from "./suggestions-tile";
 import { CardsTile } from "./your-cards";
 
-const SAMPLE_ACCOUNT = "0.0.11722872";
 const HOUR = 3_600_000;
 
 export function Dashboard() {
@@ -70,7 +71,7 @@ interface Holding {
   tokenId: string;
   symbol: string;
   amount: number;
-  /** HBAR per whole token; null when no source could price it, undefined while loading. */
+  /** ETH per whole token; null when no source could price it, undefined while loading. */
   price: number | null | undefined;
 }
 
@@ -83,15 +84,15 @@ function Body({ view, pending }: { view: VaultView; pending: number }) {
   const suggestions = usePoll<SuggestionsResponse>("/suggestions", 60_000);
 
   const holdings: Holding[] = view.tokens.map((t) => ({ ...t, price: priceOf(prices[t.tokenId]) }));
-  const pricedHbar = view.balanceHbar + holdings.reduce((s, h) => s + (h.price ? h.amount * h.price : 0), 0);
+  const pricedEth = view.balanceEth + holdings.reduce((s, h) => s + (h.price ? h.amount * h.price : 0), 0);
   const unpriced = holdings.filter((h) => h.amount > 0 && h.price === null).map((h) => h.symbol);
   // Nothing priced but tokens held: say so, never a bare $0.
-  const valueKnown = !(unpriced.length > 0 && pricedHbar === 0);
+  const valueKnown = !(unpriced.length > 0 && pricedEth === 0);
 
   return (
     <Grid>
       <Column>
-        <ValueTile index={0} view={view} holdings={holdings} totalHbar={pricedHbar} rate={rate} activity={activity.data} className="order-1" />
+        <ValueTile index={0} view={view} holdings={holdings} totalEth={pricedEth} rate={rate} activity={activity.data} className="order-1" />
         <TradesTile index={3} decisions={decisions.data?.decisions ?? null} error={decisions.error} rate={rate} className="order-6" />
       </Column>
       <Column>
@@ -101,7 +102,7 @@ function Body({ view, pending }: { view: VaultView; pending: number }) {
       </Column>
       <Column>
         <WaitsTile index={2} pending={pending} view={view} lastTickAt={activity.data?.heartbeat.lastTickAt ?? null} className="order-2" />
-        <VaultCardTile index={5} view={view} totalHbar={pricedHbar} known={valueKnown} unpriced={unpriced} rate={rate} className="order-3" />
+        <VaultCardTile index={5} view={view} totalEth={pricedEth} known={valueKnown} unpriced={unpriced} rate={rate} className="order-3" />
         <SuggestionsTile index={7} data={suggestions.data} error={suggestions.error} refresh={suggestions.refresh} onAccepted={cards.refresh} className="order-8" />
         <CardsTile index={8} cards={cards.data?.cards ?? null} error={cards.error} refresh={cards.refresh} className="order-9" />
         <KeysTile index={9} view={view} className="order-10" />
@@ -110,7 +111,7 @@ function Body({ view, pending }: { view: VaultView; pending: number }) {
   );
 }
 
-const priceOf = (p: TokenPrice | undefined): number | null | undefined => (p === undefined ? undefined : p.priceHbar);
+const priceOf = (p: TokenPrice | undefined): number | null | undefined => (p === undefined ? undefined : p.priceEth);
 
 /* ---------- Vault value ---------- */
 
@@ -118,7 +119,7 @@ function ValueTile({
   index,
   view,
   holdings,
-  totalHbar,
+  totalEth,
   rate,
   activity,
   className,
@@ -126,7 +127,7 @@ function ValueTile({
   index: number;
   view: VaultView;
   holdings: Holding[];
-  totalHbar: number;
+  totalEth: number;
   rate: number | null;
   activity: ActivityResponse | null;
   className?: string;
@@ -147,13 +148,13 @@ function ValueTile({
       <Money
         className="mt-5"
         size={56}
-        usd={loading || (unpriced.length > 0 && totalHbar === 0) ? null : usdOf(totalHbar, rate)}
-        hbar={
+        usd={loading || (unpriced.length > 0 && totalEth === 0) ? null : usdOf(totalEth, rate)}
+        eth={
           unpriced.length
-            ? totalHbar === 0
+            ? totalEth === 0
               ? `${unpriced.map((h) => h.symbol).join(", ")} price unavailable`
-              : `${hbarBig(totalHbar)} HBAR, without ${unpriced.map((h) => h.symbol).join(", ")} (price unavailable)`
-            : `Worth ${hbarBig(totalHbar)} HBAR in all, tokens included`
+              : `${ethBig(totalEth)} ETH, without ${unpriced.map((h) => h.symbol).join(", ")} (price unavailable)`
+            : `Worth ${ethBig(totalEth)} ETH in all, tokens included`
         }
       />
       <div className="mt-6">
@@ -161,13 +162,13 @@ function ValueTile({
           <AreaChart values={series.values.map((x) => x * scale)} labels={series.labels} />
         ) : (
           <div className="relative">
-            <AreaChart values={[totalHbar, totalHbar]} labels={hourLabels(Date.now() - 24 * HOUR, Date.now())} flat />
+            <AreaChart values={[totalEth, totalEth]} labels={hourLabels(Date.now() - 24 * HOUR, Date.now())} flat />
             <p className="absolute inset-x-0 top-[44px] text-center text-[13px] text-sub">No history yet</p>
           </div>
         )}
       </div>
       <ul className="mt-6 flex flex-col gap-4">
-        <HoldingRow symbol="HBAR" amount={view.balanceHbar} valueUsd={usdOf(view.balanceHbar, rate)} />
+        <HoldingRow symbol="ETH" amount={view.balanceEth} valueUsd={usdOf(view.balanceEth, rate)} />
         {holdings.map((h) => (
           <HoldingRow
             key={h.tokenId}
@@ -189,7 +190,7 @@ function HoldingRow({ symbol, tokenId, amount, valueUsd }: { symbol: string; tok
       <div className="min-w-0 flex-1">
         <p className="text-[16px] leading-5 font-medium text-ink">{symbol}</p>
         <p className="text-[13px] leading-[18px] text-sub tabular-nums">
-          {hbarBig(amount)} {symbol}
+          {ethBig(amount)} {symbol}
         </p>
       </div>
       <p className={cx("text-right text-[16px] leading-5 font-medium tabular-nums", valueUsd ? "text-ink" : "text-sub")}>
@@ -217,7 +218,7 @@ function valueSeries(view: VaultView, held: Holding[], activity: ActivityRespons
   };
   const values = Array.from({ length: N }, (_, i) => {
     const t = from + ((to - from) * i) / (N - 1);
-    return view.balanceHbar + held.reduce((s, h, k) => s + h.amount * at(series[k]!, t), 0);
+    return view.balanceEth + held.reduce((s, h, k) => s + h.amount * at(series[k]!, t), 0);
   });
   return { values, labels: hourLabels(from, to) };
 }
@@ -238,7 +239,7 @@ function TodayTile({ index, view, rate, activity, className }: { index: number; 
       <TileHead title="Today">
         <Chip>{Math.round(used * 100)}% of cap</Chip>
       </TileHead>
-      <Money className="mt-5" usd={usdOf(view.spentToday, rate)} hbar={`${hbarText(view.spentToday)} of ${hbarText(view.dailyCap)} HBAR spent`} />
+      <Money className="mt-5" usd={usdOf(view.spentToday, rate)} eth={`${ethText(view.spentToday)} of ${ethText(view.dailyCap)} ETH spent`} />
       <div className="mt-6">{bars ? <MiniBars values={bars.values} labels={bars.labels} /> : <MiniBars values={Array(12).fill(0)} labels={["12 hours ago", "Now"]} />}</div>
     </Tile>
   );
@@ -252,7 +253,7 @@ function hourlySpend(activity: ActivityResponse | null): { values: number[]; lab
   const values = Array<number>(12).fill(0);
   for (const p of activity.spend.series) {
     const i = Math.floor((Date.parse(p.at) - start) / HOUR);
-    if (i >= 0 && i < 12) values[i]! += p.hbar;
+    if (i >= 0 && i < 12) values[i]! += p.eth;
   }
   return { values, labels: [clock(start), "Now"] };
 }
@@ -264,11 +265,11 @@ function CapTile({ index, view, rate, className }: { index: number; view: VaultV
       <TileHead title="Daily cap">
         <Chip>{Math.round(used * 100)}% used</Chip>
       </TileHead>
-      <Money className="mt-5" usd={usdOf(view.dailyCap, rate)} hbar={`${hbarText(view.dailyCap)} HBAR a day · ${hbarText(view.remainingToday)} left`} />
+      <Money className="mt-5" usd={usdOf(view.dailyCap, rate)} eth={`${ethText(view.dailyCap)} ETH a day · ${ethText(view.remainingToday)} left`} />
       <div className="mt-6" role="meter" aria-label="Spent today against the daily cap" aria-valuemin={0} aria-valuemax={view.dailyCap} aria-valuenow={view.spentToday}>
         <Stripes value={used} />
       </div>
-      <p className="mt-3 text-[13px] leading-[18px] text-sub">Resets at midnight UTC · up to {hbarText(view.perTradeLimit)} HBAR a trade</p>
+      <p className="mt-3 text-[13px] leading-[18px] text-sub">Resets at midnight UTC · up to {ethText(view.perTradeLimit)} ETH a trade</p>
     </Tile>
   );
 }
@@ -325,7 +326,7 @@ function WaitsTile({ index, pending, view, lastTickAt, className }: { index: num
 function VaultCardTile({
   index,
   view,
-  totalHbar,
+  totalEth,
   known,
   unpriced,
   rate,
@@ -333,7 +334,7 @@ function VaultCardTile({
 }: {
   index: number;
   view: VaultView;
-  totalHbar: number;
+  totalEth: number;
   known: boolean;
   unpriced: string[];
   rate: number | null;
@@ -351,22 +352,22 @@ function VaultCardTile({
           <div>
             <p className="text-[15px] leading-5 font-medium">Your vault</p>
             <a href={view.url} target="_blank" rel="noreferrer" className="text-[13px] leading-[18px] tabular-nums opacity-70 hover:underline">
-              {view.vaultId}
+              {shortAddress(view.vaultId)}
             </a>
           </div>
-          <img src="/tokens/hedera.svg" alt="Hedera" width={28} height={28} className="size-7" />
+          <img src="/tokens/eth.svg" alt="ETH" width={28} height={28} className="size-7" />
         </div>
         <div className="flex items-end justify-between">
           <div>
             <p className="money text-[40px] leading-[44px]">
-              <RollingNumber value={(known && usdOf(totalHbar, rate)) || "$–"} />
+              <RollingNumber value={(known && usdOf(totalEth, rate)) || "$–"} />
             </p>
             <p className="text-[13px] leading-[18px] tabular-nums opacity-70">
               {known
-                ? totalHbar - view.balanceHbar > 0.00005
-                  ? `${hbarBig(view.balanceHbar)} HBAR + tokens worth ${hbarBig(totalHbar - view.balanceHbar)} HBAR${unpriced.length ? `, without ${unpriced.join(", ")}` : ""}`
-                  : `${hbarBig(view.balanceHbar)} HBAR${unpriced.length ? `, without ${unpriced.join(", ")}` : ""}`
-                : `${hbarBig(view.balanceHbar)} HBAR · ${unpriced.join(", ")} price unavailable`}
+                ? totalEth - view.balanceEth > 0.00005
+                  ? `${ethBig(view.balanceEth)} ETH + tokens worth ${ethBig(totalEth - view.balanceEth)} ETH${unpriced.length ? `, without ${unpriced.join(", ")}` : ""}`
+                  : `${ethBig(view.balanceEth)} ETH${unpriced.length ? `, without ${unpriced.join(", ")}` : ""}`
+                : `${ethBig(view.balanceEth)} ETH · ${unpriced.join(", ")} price unavailable`}
             </p>
           </div>
           <ShieldCheck size={24} aria-hidden="true" />
@@ -389,7 +390,7 @@ function VaultUpgrade() {
   return (
     <div className="mt-5 flex flex-col gap-3">
       <p className="text-[13px] leading-[18px] text-sub">
-        {moving ? "Your cards wait until your HBAR and tokens are in the new vault." : "This vault was made before selling existed, so it can only buy."}
+        {moving ? "Your cards wait until your ETH and tokens are in the new vault." : "This vault was made before selling existed, so it can only buy."}
       </p>
       <UpgradeTray moving={moving} />
     </div>
@@ -573,14 +574,14 @@ function SignedOut() {
         <div className="flex max-w-[560px] flex-1 flex-col">
           <h2 className="money text-[40px] leading-[46px] text-ink md:text-[56px] md:leading-[62px]">Your habit, run for you.</h2>
           <p className="mt-5 text-[17px] leading-[1.45] text-sub">
-            Alter reads your SaucerSwap trades, finds a habit, proves it on your own history, and runs it from a vault only you own. Its agent trades inside limits you sign, and
-            every decision is written to Hedera.
+            Alter reads your vault's trades, finds a habit, proves it on your own history, and runs it from a vault only you own. Its agent trades inside limits you sign, and
+            every decision is kept in a log you can check against Basescan.
           </p>
           <div className="mt-8 flex flex-col gap-3 sm:flex-row">
             <div className="sm:w-[220px]">
               <ConnectTray place="tile" />
             </div>
-            <Link href={`/habits?account=${SAMPLE_ACCOUNT}&network=testnet`} className="pill pill-secondary">
+            <Link href={`/habits?account=${SAMPLE_ACCOUNT}`} className="pill pill-secondary">
               Try a sample account
             </Link>
           </div>
@@ -591,7 +592,7 @@ function SignedOut() {
         <VaultCard className="mt-6">
           <div className="flex items-start justify-between">
             <p className="text-[15px] leading-5 font-medium">Your vault</p>
-            <img src="/tokens/hedera.svg" alt="" width={28} height={28} className="size-7" />
+            <img src="/tokens/eth.svg" alt="" width={28} height={28} className="size-7" />
           </div>
           <p className="text-[15px] leading-5 opacity-70">Only you can withdraw.</p>
         </VaultCard>
@@ -608,7 +609,7 @@ function NoVault() {
         {wallet.me ? <AccountChip id={wallet.me.accountId} size="md" /> : null}
         <h2 className="money mt-6 text-[40px] leading-[46px] text-ink md:text-[48px] md:leading-[54px]">Find a habit to start.</h2>
         <p className="mt-4 max-w-[520px] text-[17px] leading-[1.45] text-sub">
-          Alter reads your SaucerSwap history and shows the habits it finds. Your vault is made when you arm the first one, and it is yours: Alter only holds a key you can revoke.
+          Alter reads your trade history and shows the habits it finds. Your vault is made when you arm the first one, and it is yours: Alter only holds a key you can revoke.
         </p>
         <Link href="/habits" className="pill pill-primary mt-8 w-full sm:w-auto">
           Find a habit
@@ -619,7 +620,7 @@ function NoVault() {
         <VaultCard className="mt-8">
           <div className="flex items-start justify-between">
             <p className="text-[15px] leading-5 font-medium">Your vault</p>
-            <img src="/tokens/hedera.svg" alt="" width={28} height={28} className="size-7" />
+            <img src="/tokens/eth.svg" alt="" width={28} height={28} className="size-7" />
           </div>
           <div className="flex items-end justify-between">
             <p className="money text-[32px] leading-[38px]">No vault yet</p>

@@ -1,5 +1,5 @@
 import { errorCategory, renderCard, safeTokenSymbol, type ErrorCategory, type Verdict } from "@alter/core";
-import type { Address } from "@alter/chain";
+import { weiToEth, type Address } from "@alter/chain";
 import { schema, type Db } from "@alter/db";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import type { FastifyPluginAsync } from "fastify";
@@ -122,7 +122,7 @@ async function verdictBuckets(db: Db, w: Window, owner: string | null): Promise<
   const rows = await rowsOf<{ bucket: number; verdict: Verdict; n: number }>(
     db,
     sql`SELECT ${bucketOf(decisions.createdAt, w.bucketMs)} AS bucket,
-          CASE WHEN ${decisions.verdict} = 'allow' AND ${settledStatus} IS DISTINCT FROM 'SUCCESS' AND ${settledStatus} IS DISTINCT FROM 'UNKNOWN'
+          CASE WHEN ${decisions.verdict} = 'allow' AND ${settledStatus} IS DISTINCT FROM 'success' AND ${settledStatus} IS DISTINCT FROM 'UNKNOWN'
             THEN 'refuse' ELSE ${decisions.verdict} END AS verdict,
           count(*)::int AS n
         FROM ${decisions}
@@ -143,25 +143,25 @@ async function verdictBuckets(db: Db, w: Window, owner: string | null): Promise<
 
 const startOfUtcDay = (now: number) => Math.floor(now / 86_400_000) * 86_400_000;
 
-/** HBAR the agent spent from the owner's vault: allowed trades that went through. */
+/** ETH the agent spent from the owner's vault: allowed trades that went through. */
 async function spentSince(db: Db, owner: string, since: number, w: Window | null) {
-  const where = sql`${decisions.event} = 'evaluated' AND ${decisions.verdict} = 'allow' AND ${settledStatus} = 'SUCCESS'
+  const where = sql`${decisions.event} = 'evaluated' AND ${decisions.verdict} = 'allow' AND ${settledStatus} = 'success'
                     AND ${cards.ownerAccountId} = ${owner} AND ${decisions.createdAt} >= ${iso(since)}`;
   const from = sql`FROM ${decisions} JOIN ${intents} ON ${intents.id} = ${decisions.intentId} JOIN ${cards} ON ${cards.id} = ${intents.cardId}`;
   if (!w) {
-    const [r] = await rowsOf<{ hbar: number | null }>(db, sql`SELECT sum(${intents.amountIn})::float8 AS hbar ${from} WHERE ${where}`);
-    return r?.hbar ?? 0;
+    const [r] = await rowsOf<{ eth: number | null }>(db, sql`SELECT sum(${intents.amountIn})::float8 AS eth ${from} WHERE ${where}`);
+    return r?.eth ?? 0;
   }
-  return rowsOf<{ bucket: number; hbar: number }>(
+  return rowsOf<{ bucket: number; eth: number }>(
     db,
-    sql`SELECT ${bucketOf(decisions.createdAt, w.bucketMs)} AS bucket, sum(${intents.amountIn})::float8 AS hbar ${from} WHERE ${where} GROUP BY 1`,
+    sql`SELECT ${bucketOf(decisions.createdAt, w.bucketMs)} AS bucket, sum(${intents.amountIn})::float8 AS eth ${from} WHERE ${where} GROUP BY 1`,
   );
 }
 
 async function spend(db: Db, chain: ChainOps, owner: string, w: Window, warn: (err: unknown) => void) {
-  const rows = (await spentSince(db, owner, w.from, w)) as { bucket: number; hbar: number }[];
-  const byBucket = new Map(rows.map((r) => [Number(r.bucket), r.hbar]));
-  const series = w.buckets.map((b) => ({ at: iso(b), hbar: byBucket.get(b) ?? 0 }));
+  const rows = (await spentSince(db, owner, w.from, w)) as { bucket: number; eth: number }[];
+  const byBucket = new Map(rows.map((r) => [Number(r.bucket), r.eth]));
+  const series = w.buckets.map((b) => ({ at: iso(b), eth: byBucket.get(b) ?? 0 }));
   const resetsAt = iso(startOfUtcDay(w.to) + 86_400_000);
 
   const vault = await findVault(db, owner);
@@ -169,9 +169,9 @@ async function spend(db: Db, chain: ChainOps, owner: string, w: Window, warn: (e
     try {
       const wallet = await chain.readWallet(vault.address as Address);
       return {
-        today: Number(wallet.spentToday) / 1e8,
-        cap: Number(wallet.dailyCap) / 1e8,
-        perTrade: Number(wallet.perTradeLimit) / 1e8,
+        today: weiToEth(wallet.spentToday),
+        cap: weiToEth(wallet.dailyCap),
+        perTrade: weiToEth(wallet.perTradeLimit),
         source: "vault" as const,
         resetsAt,
         series,
@@ -307,7 +307,7 @@ export const activityRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => 
           tokenId: c.action.tokenOut,
           symbol,
           metrics: { ...base, lastFiredAt: ever.get(c.id)?.lastFiredAt ?? null },
-          trades: mine.filter((e) => e.txStatus === "SUCCESS").length,
+          trades: mine.filter((e) => e.txStatus === "success").length,
           refusedByRule,
         };
       }),
@@ -364,17 +364,13 @@ export const activityRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => 
     });
     const rate = (n: number) => Math.round((n / spanMin) * 100) / 100;
 
-    const agentId = process.env.AGENT_ACCOUNT_ID;
-    const topicId = process.env.HCS_TOPIC_ID;
-    const [agentBalanceHbar, hcsMessages] = await Promise.all([
-      agentId
-        ? chain
-            .accountBalance(agentId)
-            .then((t) => t / 1e8)
-            .catch(() => null)
-        : null,
-      topicId ? chain.topicMessageCount(topicId).catch(() => null) : null,
-    ]);
+    const agentAddress = process.env.AGENT_ADDRESS;
+    const agentBalanceEth = agentAddress
+      ? await chain
+          .accountBalance(agentAddress)
+          .then(weiToEth)
+          .catch(() => null)
+      : null;
 
     const value = {
       range,
@@ -387,8 +383,7 @@ export const activityRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => 
       ticksPerMin: rate(tickTotal),
       decisions: totals,
       decisionsPerMin: { allow: rate(totals.allow), ask: rate(totals.ask), refuse: rate(totals.refuse) },
-      agentBalanceHbar,
-      hcsMessages,
+      agentBalanceEth,
       lastTickAt: last,
       series,
     };

@@ -11,8 +11,7 @@ import { describe, describeText, KIND_LABEL, type SentenceContext } from "./sent
 import { Empty, Sentence, StepIcon } from "./ui";
 
 const CATEGORIES: { id: ErrorCategory; label: string }[] = [
-  { id: "mirror", label: "Mirror" },
-  { id: "hcs", label: "HCS" },
+  { id: "rpc", label: "RPC" },
   { id: "swap", label: "Swap" },
   { id: "other", label: "Other" },
 ];

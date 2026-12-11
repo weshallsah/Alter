@@ -13,10 +13,10 @@ import { depositCall, withdrawCall } from "@/lib/vault-calls";
 const STATES = ["review", "waiting", "sending", "success", "error"] as const;
 type State = (typeof STATES)[number];
 
-const VAULT = "0.0.7001";
+const VAULT = "0x0000000000000000000000000000000000001b59";
 const calls = [depositCall(VAULT, "2")];
 const two = [withdrawCall(VAULT, "1.5"), depositCall(VAULT, "2")];
-const TX = "0.0.42@1764950400.123456789";
+const TX = "0x000000000000002a000000006933018000000000075bcd150000000000000000";
 
 export function TxPreview() {
   const params = useSearchParams();
@@ -36,7 +36,7 @@ export function TxPreview() {
   useEffect(() => {
     if (params.get("toast") !== "1" || toasted.current) return;
     toasted.current = true;
-    toast({ title: "2 HBAR deposited in your vault", view: { href: "https://hashscan.io/testnet" }, duration: 0 });
+    toast({ title: "2 ETH deposited in your vault", view: { href: "https://sepolia.basescan.org" }, duration: 0 });
     toast({ title: "You declined in your wallet.", tone: "error", duration: 0 });
   }, [params, toast]);
 
@@ -46,7 +46,7 @@ export function TxPreview() {
       key: "review",
       title: "Deposit",
       illustration: "deposit",
-      content: <TxReview calls={list} payer="0.0.42" />,
+      content: <TxReview calls={list} payer="0x000000000000000000000000000000000000002a" />,
       primary: { label: many ? "Sign 2 calls" : "Sign", onClick: () => setState("waiting") },
     },
     waiting: { key: "waiting", title: "Deposit", content: <TxWaiting step={1} total={many ? 2 : 1} /> },
@@ -54,7 +54,7 @@ export function TxPreview() {
     success: {
       key: "success",
       title: "Deposited",
-      content: <TxSuccess text="The HBAR is in your vault." hbar={2} txIds={[TX]} confetti={confetti} />,
+      content: <TxSuccess text="The ETH is in your vault." eth={2} txIds={[TX]} confetti={confetti} />,
       primary: { label: "Done", onClick: tray.close },
     },
     error: {

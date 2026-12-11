@@ -24,12 +24,12 @@ async function ask(page: Page, text: string) {
 
 test("chat trade inside the limits: one tap, the agent trades, no wallet signature", async ({ page, baseURL }) => {
   const { state, errors, chat } = await open(page, baseURL, { chat: [F.CHAT_TRADE(1)], wallet: { perTradeLimit: 2 } });
-  await ask(page, "Buy 1 HBAR of SAUCE");
+  await ask(page, "Buy 1 ETH of SAUCE");
   const block = chat.getByTestId("chat-trade");
   await expect(block).toBeVisible();
   await expect(block.getByTestId("chat-trade-note")).toHaveText(/one tap, no wallet signature\. About 20 SAUCE, and at least 19\.8 SAUCE or nothing changes\./);
   const confirm = block.getByTestId("chat-trade-confirm");
-  await expect(confirm).toHaveText("Confirm: buy SAUCE with 1 HBAR");
+  await expect(confirm).toHaveAccessibleName("Confirm: buy SAUCE with 1 ETH");
   await confirm.click();
   await expect(block.getByText("Traded by Alter")).toBeVisible();
   // The order went to the api, and the wallet was never asked.
@@ -41,11 +41,11 @@ test("chat trade inside the limits: one tap, the agent trades, no wallet signatu
 
 test("chat trade over the per-trade limit: the block says why and the owner signs", async ({ page, baseURL }) => {
   const { state, errors, chat } = await open(page, baseURL, { chat: [F.CHAT_TRADE(3)], wallet: { perTradeLimit: 2 } });
-  await ask(page, "Buy 3 HBAR of SAUCE");
+  await ask(page, "Buy 3 ETH of SAUCE");
   const block = chat.getByTestId("chat-trade");
-  await expect(block.getByTestId("chat-trade-note")).toHaveText(`3 HBAR is over the agent's per-trade limit of ${state.wallet.perTradeLimit} HBAR, so you sign this one.`);
+  await expect(block.getByTestId("chat-trade-note")).toHaveText(`3 ETH is over the agent's per-trade limit of ${state.wallet.perTradeLimit} ETH, so you sign this one.`);
   await expect(block.getByTestId("chat-trade-confirm")).toHaveCount(0);
-  await expect(block.getByRole("button", { name: "Buy SAUCE with 3 HBAR" })).toBeVisible();
+  await expect(block.getByRole("button", { name: "Buy SAUCE with 3 ETH" })).toBeVisible();
   expect(state.posts.some((p) => p.path === "/trade/orders")).toBe(false);
   expect(errors, errors.join("\n")).toEqual([]);
 });
@@ -53,7 +53,7 @@ test("chat trade over the per-trade limit: the block says why and the owner sign
 test("chat trade the worker could not make: the reason shows and nothing is marked traded", async ({ page, baseURL }) => {
   const why = "Your vault refused it: the vault's daily cap is used up. Nothing was traded.";
   const { errors, chat } = await open(page, baseURL, { chat: [F.CHAT_TRADE(1)], wallet: { perTradeLimit: 2 }, orderFails: why });
-  await ask(page, "Buy 1 HBAR of SAUCE");
+  await ask(page, "Buy 1 ETH of SAUCE");
   const block = chat.getByTestId("chat-trade");
   await block.getByTestId("chat-trade-confirm").click();
   await expect(block.getByTestId("chat-trade-problem")).toHaveText(why);

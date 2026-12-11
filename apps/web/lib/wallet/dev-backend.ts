@@ -1,8 +1,5 @@
-import type { Transaction } from "@hiero-ledger/sdk";
-import type { WalletBackend } from "./backend";
-import { signerAccountId } from "./config";
-import { failedTx, fetchRevertData, isRevert } from "./revert";
-import { freezeForPayer, toBase64 } from "./transactions";
+import type { SendableTx, WalletBackend } from "./backend";
+import { failedTx } from "./revert";
 
 const CONNECTED = "alter.devSigner.connected";
 const PATH = "/api/dev-signer";
@@ -13,8 +10,13 @@ async function call<T>(method: string, params: unknown): Promise<T> {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ method, params }),
   });
-  const body = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
-  if (!res.ok || !body) throw new Error(body?.error ?? `The dev signer failed (HTTP ${res.status}).`);
+  const body = (await res.json().catch(() => null)) as (T & { error?: string; txId?: string; revert?: string | null }) | null;
+  if (!res.ok || !body) {
+    const message = body?.error ?? `The dev signer failed (HTTP ${res.status}).`;
+    // A reverted transaction has a hash and revert data; keep both for the error toast.
+    if (body?.txId) throw failedTx(new Error(message), body.txId, body.revert ?? null);
+    throw new Error(message);
+  }
   return body;
 }
 
@@ -25,7 +27,7 @@ async function account(): Promise<string> {
   return body.accountId;
 }
 
-/** Same shape as the WalletConnect backend; the key stays in the Next server's route handler. */
+/** Same shape as the real-wallet backend; the key stays in the Next server's route handler. */
 export async function createDevBackend(): Promise<WalletBackend> {
   return {
     async restore() {
@@ -39,27 +41,19 @@ export async function createDevBackend(): Promise<WalletBackend> {
     async disconnect() {
       localStorage.removeItem(CONNECTED);
     },
-    async signMessage(accountId: string, message: string) {
-      const { signatureMap } = await call<{ signatureMap: string }>("hedera_signMessage", {
-        signerAccountId: signerAccountId(accountId),
-        message,
-      });
-      return signatureMap;
+    async signMessage(accountAddress: string, message: string) {
+      const { signature } = await call<{ signature: string }>("personal_sign", { account: accountAddress, message });
+      return signature;
     },
-    async execute(accountId: string, tx: Transaction) {
-      freezeForPayer(tx, accountId);
-      try {
-        const { transactionId } = await call<{ transactionId: string }>("hedera_signAndExecuteTransaction", {
-          signerAccountId: signerAccountId(accountId),
-          transactionList: toBase64(tx.toBytes()),
-        });
-        return transactionId;
-      } catch (err) {
-        // Only a failed receipt means the transaction reached Hedera and has a page to link.
-        if (!(err instanceof Error) || !err.message.includes("failed on Hedera")) throw err;
-        const txId = tx.transactionId!.toString();
-        throw failedTx(err, txId, isRevert(err) ? await fetchRevertData(txId) : null);
-      }
+    async execute(accountAddress: string, tx: SendableTx) {
+      const { transactionId } = await call<{ transactionId: string }>("eth_sendTransaction", {
+        account: accountAddress,
+        to: tx.to,
+        data: tx.data,
+        value: tx.value.toString(),
+        gas: tx.gas.toString(),
+      });
+      return transactionId;
     },
   };
 }

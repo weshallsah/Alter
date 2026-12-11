@@ -6,7 +6,7 @@ const clear = clearHabit();
 const drafted = habitToCard(extractHabits(clear.trades, { [TOKEN_A]: clear.prices })[0]!);
 // The habit's own wait (half its 4-minute gap); a real draft is floored at CARD_MIN_WAIT_MIN.
 const draft = { ...drafted, conditions: { ...drafted.conditions, minMinutesSinceLastTrade: 2 } };
-// draft: a drop of 0.48% within 1 minute, 2 HBAR, wait 2 minutes
+// draft: a drop of 0.48% within 1 minute, 2 ETH, wait 2 minutes
 const withConditions = (c: Partial<CardConditions>) => ({ ...draft, conditions: { ...draft.conditions, ...c } });
 
 describe("replayCard", () => {
@@ -102,7 +102,7 @@ describe("replayCard", () => {
   });
 
   it("counts only buys of the card's token and ignores input order", () => {
-    const other = clearHabit("0.0.731861");
+    const other = clearHabit("0x00000000000000000000000000000000000b2ad5");
     const report = replayCard(draft, [...clear.prices].reverse(), [...other.trades, ...clear.trades].reverse());
     expect(report).toEqual(replayCard(draft, clear.prices, clear.trades));
   });
@@ -126,12 +126,12 @@ describe("replaying a sell card", () => {
       { at: iso(30), price: 1 },
     ];
     const trades = [
-      { ts: iso(11), tokenIn: "0.0.1183558", tokenOut: "HBAR", amountIn: 10, amountOut: 10.2, txId: "0.0.1@1.1" },
-      { ts: iso(12), tokenIn: "HBAR", tokenOut: "0.0.1183558", amountIn: 1, amountOut: 1, txId: "0.0.1@1.2" },
+      { ts: iso(11), tokenIn: "0x0000000000000000000000000000000000120f46", tokenOut: "ETH", amountIn: 10, amountOut: 10.2, txId: "0xtx1-1.1" },
+      { ts: iso(12), tokenIn: "ETH", tokenOut: "0x0000000000000000000000000000000000120f46", amountIn: 1, amountOut: 1, txId: "0xtx1-1.2" },
     ];
     const card = {
       conditions: { priceChangePct: 1, windowMin: 15, minMinutesSinceLastTrade: 60, maxExposurePct: 0 },
-      action: { side: "sell" as const, tokenOut: "0.0.1183558", sellPct: 50 },
+      action: { side: "sell" as const, tokenOut: "0x0000000000000000000000000000000000120f46", sellPct: 50 },
     };
     const r = replayCard(card, prices, trades);
     expect(r).toMatchObject({ fired: 1, coincided: 1, extra: 0, missed: 0, realTrades: 1 });

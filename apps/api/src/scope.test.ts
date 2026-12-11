@@ -4,8 +4,8 @@ import { clearHabitCache } from "./routes/habits.js";
 import { clearStatusCache } from "./routes/status.js";
 import { giveVault, harness, signIn, testAccount, TOKEN, type Harness, type TestAccount } from "./test/helpers.js";
 
-const alice = testAccount("0.0.8001", "ED25519");
-const bob = testAccount("0.0.8002", "ECDSA");
+const alice = testAccount("t8001");
+const bob = testAccount("t8002");
 
 interface Rows {
   vault: string;
@@ -28,8 +28,8 @@ async function seed(account: TestAccount, label: string): Promise<Rows> {
     statement: `charter of ${label}`,
     allowedTokens: [TOKEN],
     bannedTokens: [],
-    maxTradeAmount: 2,
-    dailyCapAmount: 10,
+    maxTradeAmount: 0.002,
+    dailyCapAmount: 0.01,
     maxSlippageBps: 100,
   });
   const [card] = await db
@@ -38,13 +38,13 @@ async function seed(account: TestAccount, label: string): Promise<Rows> {
       ownerAccountId: account.accountId,
       sourceText: `card of ${label}`,
       conditions: { priceChangePct: -0.5, windowMin: 5, minMinutesSinceLastTrade: 2, maxExposurePct: 50 },
-      action: { tokenOut: TOKEN, sizeAmount: 2 },
+      action: { tokenOut: TOKEN, sizeAmount: 0.002 },
       status: "armed",
     })
     .returning();
   const [intent] = await db
     .insert(schema.intents)
-    .values({ cardId: card!.id, tokenIn: "HBAR", tokenOut: TOKEN, amountIn: 3, expectedSlippageBps: 50, hash: `ih-${label}`, reason: label })
+    .values({ cardId: card!.id, tokenIn: "ETH", tokenOut: TOKEN, amountIn: 0.003, expectedSlippageBps: 50, hash: `ih-${label}`, reason: label })
     .returning();
   const [decision] = await db
     .insert(schema.decisions)
@@ -52,7 +52,7 @@ async function seed(account: TestAccount, label: string): Promise<Rows> {
     .returning();
   const [approval] = await db
     .insert(schema.approvals)
-    .values({ ownerAccountId: account.accountId, intentId: intent!.id, scheduleId: `0.0.${label === "alice" ? 111 : 222}` })
+    .values({ ownerAccountId: account.accountId, intentId: intent!.id })
     .returning();
   return { vault: vault.contractId, card: card!.id, approval: approval!.id, decision: decision!.id, cookie: await signIn(h.app, account) };
 }
@@ -128,7 +128,7 @@ describe("two accounts never see each other's rows", () => {
   });
 
   it("/status has no wallet for an account without a vault", async () => {
-    const carol = testAccount("0.0.8003");
+    const carol = testAccount("t8003");
     const h2 = await harness([carol]);
     try {
       const cookie = await signIn(h2.app, carol);
@@ -156,7 +156,6 @@ describe("/habits", () => {
     const asAlice = (await get(`/habits?account=${alice.accountId}`, "alice")).json();
     expect(asAlice.isOwner).toBe(true);
 
-    expect((await get(`/habits?account=${alice.accountId}&network=mainnet`, "alice")).json().isOwner).toBe(false);
   });
 });
 

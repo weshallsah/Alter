@@ -127,6 +127,20 @@
       "when": 1796554667224,
       "tag": "0017_chat_orders",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796990000000,
+      "tag": "0018_base",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797014669675,
+      "tag": "0019_vault_events",
+      "breakpoints": true
     }
   ]
 }

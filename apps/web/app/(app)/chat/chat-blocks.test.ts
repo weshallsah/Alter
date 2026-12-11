@@ -14,9 +14,9 @@ const PREFILL = {
   card: {
     sourceText: "buy SAUCE when it drops 8% in a day",
     conditions: { priceChangePct: -8, windowMin: 1440, minMinutesSinceLastTrade: 5040, maxExposurePct: 50 },
-    action: { tokenOut: "0.0.1183558", sizeAmount: 2 },
+    action: { tokenOut: "0x0000000000000000000000000000000000120f46", sizeAmount: 2 },
   },
-  sentence: "When SAUCE falls 8% or more within 1 day, buy SAUCE with 2 HBAR.",
+  sentence: "When SAUCE falls 8% or more within 1 day, buy SAUCE with 2 ETH.",
   tokenSymbol: "SAUCE",
   assumptions: [],
 };
@@ -27,9 +27,9 @@ describe("use-chat turns the stream into blocks", () => {
     const m = run([
       { event: "tool", data: { name: "step", payload: { tool: "show_make_card", label: "Writing the card" } } },
       block({ kind: "make_card", prefill: null, questions: [] }),
-      block({ kind: "funds", direction: "deposit", amountHbar: 1 }),
-      block({ kind: "vault_setup", reason: "deposit", amountHbar: 1, perTradeHbar: null, dailyCapHbar: null }),
-      block({ kind: "habits", account: "0.0.7", network: "testnet", own: true, tradeCount: 8, habits: [] }),
+      block({ kind: "funds", direction: "deposit", amountEth: 1 }),
+      block({ kind: "vault_setup", reason: "deposit", amountEth: 1, perTradeEth: null, dailyCapEth: null }),
+      block({ kind: "habits", account: "0x0000000000000000000000000000000000000007", own: true, tradeCount: 8, habits: [] }),
       block({ kind: "approvals" }),
       block({ kind: "charter" }),
       block({ kind: "vault" }),
@@ -57,11 +57,11 @@ describe("use-chat turns the stream into blocks", () => {
 
   it("keeps sources by ref, commands as review blocks, and an error ends the answer", () => {
     const m = run([
-      { event: "tool", data: { name: "answer_sources", payload: [{ ref: "vault:0.0.9", kind: "vault", id: "0.0.9", label: "Your vault", facts: [], txId: null }] } },
+      { event: "tool", data: { name: "answer_sources", payload: [{ ref: "vault:0x0000000000000000000000000000000000000009", kind: "vault", id: "0x0000000000000000000000000000000000000009", label: "Your vault", facts: [], txId: null }] } },
       { event: "tool", data: { name: "command", payload: { kind: "pause_agent", summary: "Pause your vault", calls: [] } } },
       { event: "error", data: { error: "boom" } },
     ]);
-    expect(Object.keys(m.sources)).toEqual(["vault:0.0.9"]);
+    expect(Object.keys(m.sources)).toEqual(["vault:0x0000000000000000000000000000000000000009"]);
     expect(m.blocks[0]).toMatchObject({ type: "command", command: { summary: "Pause your vault" } });
     expect(m.status).toBe("error");
   });
@@ -74,10 +74,10 @@ describe("blocks in the model's history", () => {
     );
     expect(blockNote(blockFromPayload({ kind: "make_card", prefill: null, questions: [] }, "x"))).toBe("(Showed the card form with default numbers. Not armed yet.)");
     expect(blockNote({ type: "funds", id: "x", direction: "deposit", amount: 1, done: { txIds: ["t"], amount: "1" } })).toBe(
-      "(Showed a deposit block for 1 HBAR. The owner signed a deposit of 1 HBAR.)",
+      "(Showed a deposit block for 1 ETH. The owner signed a deposit of 1 ETH.)",
     );
     expect(blockNote({ type: "vault_setup", id: "x", reason: "deposit", amount: 1, perTrade: null, daily: null })).toBe(
-      "(Showed the vault setup, then a deposit of 1 HBAR. Not set up yet.)",
+      "(Showed the vault setup, then a deposit of 1 ETH. Not set up yet.)",
     );
     expect(blockNote({ type: "suggestions", id: "x", items: ["A", "B"], picked: "A" })).toBe('(Offered: A · B. The owner picked "A".)');
     const wire = toWire([reply({ status: "done", text: "Here.", blocks: [{ type: "vault", id: "v" }] })]);
@@ -94,10 +94,10 @@ describe("blocks in the model's history", () => {
 describe("block helpers", () => {
   it("reads a typed amount, empty as nothing, and stops a withdraw at the balance", () => {
     expect(readAmount("", null)).toBeNull();
-    expect(readAmount("1.5", null)).toEqual({ hbar: "1.5", value: 1.5 });
-    expect(readAmount("abc", null)).toEqual({ error: "Use a plain number, like 2 or 0.5." });
-    expect(readAmount("20", 15)).toEqual({ error: "The vault holds 15 HBAR." });
-    expect(readAmount("15", 15)).toEqual({ hbar: "15", value: 15 });
+    expect(readAmount("1.5", null)).toEqual({ eth: "1.5", value: 1.5 });
+    expect(readAmount("abc", null)).toEqual({ error: "Use a plain number, like 0.01 or 0.5." });
+    expect(readAmount("20", 15)).toEqual({ error: "The vault holds 15 ETH." });
+    expect(readAmount("15", 15)).toEqual({ eth: "15", value: 15 });
   });
 
   it("says the replay in counts only", () => {
@@ -115,10 +115,10 @@ describe("block helpers", () => {
   });
 
   it("fills the limits the owner did not give, never a cap under the per-trade limit", () => {
-    expect(setupLimits(null, null)).toEqual({ perTrade: "2", daily: "6" });
+    expect(setupLimits(null, null)).toEqual({ perTrade: "0.001", daily: "0.003" });
     expect(setupLimits(1, 4)).toEqual({ perTrade: "1", daily: "4" });
     expect(setupLimits(5, 2)).toEqual({ perTrade: "5", daily: "5" });
     expect(setupLimits(1.5, null)).toEqual({ perTrade: "1.5", daily: "4.5" });
-    expect(setupLimits(null, 1)).toEqual({ perTrade: "1", daily: "1" });
+    expect(setupLimits(null, 1)).toEqual({ perTrade: "0.001", daily: "1" });
   });
 });
