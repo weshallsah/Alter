@@ -5,23 +5,14 @@
   "type": "module",
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "test": "tsx --test deploy-plan.test.ts base-smoke-owner.test.ts",
     "check-env": "tsx check-env.ts",
-    "create-account": "tsx create-account.ts",
-    "market-mover": "tsx market-mover.ts",
-    "market-sim": "tsx market-sim.ts",
-    "create-topic": "tsx create-topic.ts",
-    "deploy-wallet": "tsx deploy-wallet.ts",
-    "wallet-smoke": "tsx wallet-smoke.ts",
-    "fund": "tsx fund.ts",
-    "demo-seed": "tsx demo-seed.ts",
-    "schedule-check": "tsx schedule-check.ts",
-    "seed-history": "tsx seed-history.ts",
-    "gate": "tsx gate.ts",
-    "gate-run": "tsx gate-run.ts",
-    "habit-study": "tsx habit-study.ts"
+    "base-deploy": "tsx base-deploy.ts",
+    "base-smoke": "tsx base-smoke.ts",
+    "base-verify": "tsx base-verify.ts",
+    "market-mover": "tsx market-mover.ts"
   },
   "dependencies": {
-    "@hashgraph/sdk": "^2.81.0",
     "@alter/chain": "workspace:*",
     "viem": "^2.21.0",
     "@alter/core": "workspace:*",

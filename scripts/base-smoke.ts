@@ -48,7 +48,7 @@ row("factory.getPair(WETH,WETH)", pair === zeroAddress, `${pair} (no such pair, 
 const gasPrice = await client.getGasPrice();
 row("gas price", gasPrice > 0n, `${formatGwei(gasPrice)} gwei`);
 
-for (const role of ["OWNER", "AGENT", "MARKET_MOVER", "DEPLOYER"]) {
+for (const role of ["AGENT", "MARKET_MOVER", "DEPLOYER"]) {
   const address = process.env[`${role}_ADDRESS`] as `0x${string}` | undefined;
   if (!address) {
     row(`${role} balance`, false, `${role}_ADDRESS missing in .env.base`);

@@ -24,8 +24,7 @@ export default defineConfig({
       // configVariable is resolved only when this network is used, so
       // `hardhat compile` works without any keys set.
       url: configVariable("BASE_RPC_URL"),
-      // Demo-only shortcut: the owner key deploys the smart wallet.
-      accounts: [configVariable("OWNER_KEY")],
+      // No accounts: there is no static owner key. Owners deploy their own vault from their browser wallet.
     },
   },
 });

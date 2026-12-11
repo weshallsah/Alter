@@ -1,18 +1,18 @@
 // Verifies the deployed AlterVault source on Basescan (Base Sepolia) so the code is readable there.
-//   BASESCAN_API_KEY=... tsx base-verify.ts            reads the vault address from .base-deploy-state.json
+//   BASESCAN_API_KEY=... tsx base-verify.ts <vaultAddress>   the vault is deployed by its owner (browser or smoke test), so pass its address
 // Uses the Etherscan v2 API (chainid 84532) with the Solidity standard-json input of the build that produced the bytecode.
 // A free key is made at https://basescan.org/myapikey. Sends no transaction.
 import { readdirSync, readFileSync } from "node:fs";
-import { encodeAbiParameters, parseEther, type Address } from "viem";
+import { createPublicClient, encodeAbiParameters, http, parseAbi, parseEther, type Address } from "viem";
+import { baseSepolia } from "viem/chains";
 
 const key = process.env.BASESCAN_API_KEY;
 if (!key) {
   console.error("BASESCAN_API_KEY is not set (create one at https://basescan.org/myapikey)");
   process.exit(1);
 }
-const state = JSON.parse(readFileSync(new URL("./.base-deploy-state.json", import.meta.url), "utf8")) as Record<string, string>;
-const vault = (process.argv[2] || state.vault) as Address | undefined;
-if (!vault) throw new Error("no vault address: deploy first or pass it as an argument");
+const vault = process.argv[2] as Address | undefined;
+if (!vault || !/^0x[0-9a-fA-F]{40}$/.test(vault)) throw new Error("usage: base-verify.ts <vaultAddress>");
 
 const need = (n: string) => process.env[n] || (console.error(`${n} is not set`), process.exit(1));
 for (const file of ["../.env", "../.env.base"]) {
@@ -41,9 +41,14 @@ for (const f of readdirSync(dir).filter((x) => x.endsWith(".json") && !x.endsWit
 }
 if (!input) throw new Error("no build-info with AlterVault.sol; run: sh contracts/docker.sh compile");
 
+// The owner is whoever deployed the vault from their wallet: read it from the contract, there is no static owner address.
+const client = createPublicClient({ chain: baseSepolia, transport: http(process.env.BASE_RPC_URL || "https://sepolia.base.org") });
+if ((await client.getChainId()) !== 84532) throw new Error("not Base Sepolia (84532). Refusing.");
+const owner = await client.readContract({ address: vault, abi: parseAbi(["function owner() view returns (address)"]), functionName: "owner" });
+
 const args = encodeAbiParameters(
   [{ type: "address" }, { type: "address" }, { type: "address" }, { type: "address" }, { type: "uint256" }, { type: "uint256" }],
-  [need("OWNER_ADDRESS") as Address, need("AGENT_ADDRESS") as Address, need("V2_ROUTER") as Address, need("WETH") as Address, parseEther("0.0002"), parseEther("0.002")],
+  [owner, need("AGENT_ADDRESS") as Address, need("V2_ROUTER") as Address, need("WETH") as Address, parseEther("0.0002"), parseEther("0.002")],
 ).slice(2);
 
 const api = "https://api.etherscan.io/v2/api?chainid=84532";

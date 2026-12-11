@@ -1,38 +1,34 @@
-// Base Sepolia demo deploy: three labelled test stocks, three WETH pools, the vault, allowlist, deposit.
+// Base Sepolia demo deploy, phase a (deployer key): three labelled test stocks and a WETH pool each on the Uniswap V2 router.
+// The vault is NOT deployed here: each owner deploys their own from their wallet (the smoke test uses base-smoke-owner.ts).
 //
 //   tsx base-deploy.ts            prints the plan (every transaction, ETH moved, gas estimate) and a plan hash. Sends nothing.
 //   tsx base-deploy.ts --execute  sends the transactions, but only with ALTER_PLAN_HASH=<hash the plan printed>.
 //
-// Keys are read from .env.base (never printed). Router, WETH, RPC and the mainnet ETH/USD feed come from the environment.
-import { createHash } from "node:crypto";
+// Only the DEPLOYER key is read, and only to --execute. Keys are never printed.
+// Symbols, decimals and multipliers come from the Tokenized Stocks API (read-only GET); if it is unreachable the script says so and
+// uses a clearly labelled fallback, and --execute refuses fallback data unless ALTER_ALLOW_FALLBACK=1.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import {
-  createPublicClient,
-  createWalletClient,
-  encodeDeployData,
-  formatEther,
-  http,
-  parseAbi,
-  parseEther,
-  type Address,
-  type Hex,
-  type PublicClient,
-} from "viem";
+import { createPublicClient, createWalletClient, encodeDeployData, formatEther, http, parseAbi, parseEther, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { base, baseSepolia } from "viem/chains";
-import { VAULT_BYTECODE, walletAbi } from "@alter/chain";
+import { listTokenizedStocks } from "@alter/chain";
 import { TEST_STOCK_ABI, TEST_STOCK_BYTECODE } from "./test-stock-bytecode.js";
+import { loadEnvFiles } from "./load-env.js";
+import {
+  buildDeployedConfig,
+  buildDeployPlan,
+  fallbackBlocksExecute,
+  loadStocks,
+  preflight,
+  sizeStock,
+  type DeployPlan,
+  type DeployPlanInput,
+  type PlanClient,
+  type StockInfo,
+  type StockSources,
+} from "./deploy-plan.js";
 
-for (const file of ["../.env", "../.env.base"]) {
-  try {
-    for (const line of readFileSync(new URL(file, import.meta.url), "utf8").split(/\r?\n/)) {
-      const m = /^([A-Z0-9_]+)=(.*)$/.exec(line);
-      if (m) process.env[m[1]!] ??= m[2]!;
-    }
-  } catch {
-    // file missing
-  }
-}
+loadEnvFiles();
 
 const env = (n: string, fallback?: string): string => {
   const v = process.env[n] || fallback;
@@ -44,188 +40,144 @@ const env = (n: string, fallback?: string): string => {
 };
 const execute = process.argv.includes("--execute");
 
-// ---- configuration ----
-const STOCKS = ["AAPL", "NVDA", "TSLA"] as const;
 const POOL_ETH = parseEther(process.env.POOL_ETH || "0.01");
-const PER_TRADE_LIMIT = parseEther("0.0002");
-const DAILY_CAP = parseEther("0.002");
-const VAULT_DEPOSIT = parseEther(process.env.VAULT_DEPOSIT_ETH || "0.005");
+const AGENT_FUND = parseEther(process.env.AGENT_FUND_ETH || "0.01");
+const MOVER_FUND = parseEther(process.env.MOVER_FUND_ETH || "0.02");
 const TOKEN_SUPPLY_FACTOR = 3n; // minted per token, in multiples of what the pool takes; the rest stays with the deployer
-const STATE_FILE = new URL("./.base-deploy-state.json", import.meta.url);
+const STATE_FILE = new URL("./.base-deploy-state.json", import.meta.url); // git-ignored
+const DEPLOYED_JSON = new URL("../docs/base/deployed.json", import.meta.url); // public addresses only, safe to commit
 
 const rpc = env("BASE_RPC_URL", "https://sepolia.base.org");
 const router = env("V2_ROUTER") as Address;
 const weth = env("WETH") as Address;
 const stocksApi = process.env.TOKENIZED_STOCKS_API_URL || "https://api.coinbase.com/v1/tokenized-stocks";
 const mainnetRpc = process.env.BASE_MAINNET_RPC_URL || "https://mainnet.base.org";
-const ethUsdFeed = env("CHAINLINK_ETH_USD_FEED") as Address;
+const ethUsdFeed = process.env.CHAINLINK_ETH_USD_FEED as Address | undefined;
 
 const sepolia = createPublicClient({ chain: baseSepolia, transport: http(rpc) });
 const mainnet = createPublicClient({ chain: base, transport: http(mainnetRpc) });
+const planClient = sepolia as unknown as PlanClient;
 
 const routerAbi = parseAbi([
   "function WETH() view returns (address)",
   "function factory() view returns (address)",
   "function addLiquidityETH(address token, uint256 amountTokenDesired, uint256 amountTokenMin, uint256 amountETHMin, address to, uint256 deadline) payable returns (uint256, uint256, uint256)",
 ]);
-const erc20Abi = parseAbi(["function approve(address,uint256) returns (bool)", "function balanceOf(address) view returns (uint256)"]);
-const feedAbi = parseAbi([
-  "function description() view returns (string)",
-  "function decimals() view returns (uint8)",
-  "function latestRoundData() view returns (uint80,int256,uint256,uint256,uint80)",
-]);
+const factoryAbi = parseAbi(["function getPair(address,address) view returns (address)"]);
+const erc20Abi = parseAbi(["function approve(address,uint256) returns (bool)"]);
+const feedAbi = parseAbi(["function decimals() view returns (uint8)", "function latestRoundData() view returns (uint80,int256,uint256,uint256,uint80)"]);
 
-interface Step {
-  n: number;
-  what: string;
-  from: "deployer" | "owner";
-  to: string;
-  valueWei: bigint;
-  gas: bigint;
-  gasBasis: "estimated" | "typical";
-}
-
-// ---- stock data: symbols, decimals and multipliers from the API; reference prices from the mainnet Chainlink feeds ----
-interface StockInfo {
-  symbol: string;
-  testSymbol: string;
-  testName: string;
-  decimals: number;
-  multiplier: number;
-  referenceUsd: number;
-  feed: Address;
-  priceEthPerToken: number;
-}
-
-async function readFeed(feed: Address) {
+async function readFeed(feed: Address): Promise<number> {
   const [dec, round] = await Promise.all([
     mainnet.readContract({ address: feed, abi: feedAbi, functionName: "decimals" }),
     mainnet.readContract({ address: feed, abi: feedAbi, functionName: "latestRoundData" }),
   ]);
-  return { value: Number(round[1]) / 10 ** dec, updatedAt: Number(round[3]) };
+  return Number(round[1]) / 10 ** dec;
 }
 
-async function loadStocks(): Promise<StockInfo[]> {
-  const list: { contract_address: string; symbol: string; decimals: number; multiplier?: number }[] = [];
+/** NAV feed address per mainnet token contract, from the API's nav-feeds endpoint (paged). */
+async function loadNavFeeds(): Promise<Map<string, Address>> {
+  const feeds = new Map<string, Address>();
   let token: string | undefined;
   for (let page = 0; page < 20; page++) {
-    const url = new URL(stocksApi);
+    const url = new URL(`${stocksApi.replace(/\/$/, "")}/nav-feeds`);
     url.searchParams.set("page_size", "500");
     if (token) url.searchParams.set("page_token", token);
     const res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
-    if (!res.ok) throw new Error(`stocks API HTTP ${res.status}`);
-    const body = (await res.json()) as { tokens?: typeof list; next_page_token?: string };
-    list.push(...(body.tokens ?? []));
-    token = body.next_page_token;
+    if (!res.ok) throw new Error(`nav-feeds HTTP ${res.status}`);
+    const body = (await res.json()) as { nav_feeds?: { contract_address: string; nav_feed_address: string }[]; next_page_token?: string };
+    for (const f of body.nav_feeds ?? []) feeds.set(f.contract_address.toLowerCase(), f.nav_feed_address as Address);
+    token = body.next_page_token || undefined;
     if (!token) break;
   }
-  const navRes = await fetch(new URL("nav-feeds?page_size=500", stocksApi.endsWith("/") ? stocksApi : `${stocksApi}/`), { signal: AbortSignal.timeout(20_000) });
-  const feeds = new Map(((await navRes.json()) as { nav_feeds: { contract_address: string; nav_feed_address: string }[] }).nav_feeds.map((f) => [f.contract_address.toLowerCase(), f.nav_feed_address as Address]));
-  const eth = await readFeed(ethUsdFeed);
-  const out: StockInfo[] = [];
-  for (const symbol of STOCKS) {
-    const t = list.find((x) => x.symbol.replace(/c$/, "") === symbol);
-    if (!t) throw new Error(`${symbol} is not in the tokenized stocks API`);
-    const feed = feeds.get(t.contract_address.toLowerCase());
-    if (!feed) throw new Error(`no NAV feed for ${symbol}`);
-    const ref = await readFeed(feed);
-    out.push({
-      symbol,
-      testSymbol: `t${symbol}`,
-      testName: `Test ${symbol} (testnet, not a real stock)`,
-      decimals: t.decimals,
-      multiplier: t.multiplier ?? 1,
-      referenceUsd: ref.value,
-      feed,
-      priceEthPerToken: ref.value / eth.value,
-    });
-  }
-  return out;
+  return feeds;
 }
 
-const tokensFor = (s: StockInfo) => {
-  // tokens in the pool for POOL_ETH at the reference price, in the token's smallest unit
-  const whole = Number(formatEther(POOL_ETH)) / s.priceEthPerToken;
-  return BigInt(Math.round(whole * 10 ** s.decimals));
+let navFeeds: Promise<Map<string, Address>> | undefined;
+const sources: StockSources = {
+  listStocks: async () => (await listTokenizedStocks({ url: stocksApi })).map((s) => ({ symbol: s.symbol, decimals: s.decimals, multiplier: s.multiplier, contractAddress: s.contract_address })),
+  navUsd: async (s) => {
+    navFeeds ??= loadNavFeeds();
+    const feed = (await navFeeds).get((s.contractAddress ?? "").toLowerCase());
+    if (!feed) throw new Error(`no NAV feed for ${s.symbol}`);
+    return readFeed(feed);
+  },
+  ethUsd: async () => {
+    if (!ethUsdFeed) throw new Error("CHAINLINK_ETH_USD_FEED is not set");
+    return readFeed(ethUsdFeed);
+  },
 };
 
-// ---- plan ----
-async function buildPlan() {
-  const owner = env("OWNER_ADDRESS") as Address;
-  const agent = env("AGENT_ADDRESS") as Address;
-  const deployer = env("DEPLOYER_ADDRESS") as Address;
-  const stocks = await loadStocks();
-  const gasPrice = await sepolia.getGasPrice();
-
-  const vaultArgs = [owner, agent, router, weth, PER_TRADE_LIMIT, DAILY_CAP] as const;
-  const vaultGas = await sepolia
-    .estimateGas({ account: deployer, data: encodeDeployData({ abi: walletAbi, bytecode: VAULT_BYTECODE as Hex, args: vaultArgs }) })
-    .then((g) => ({ gas: g, basis: "estimated" as const }))
-    .catch(() => ({ gas: 1_000_000n, basis: "typical" as const }));
-
-  const steps: Step[] = [];
-  const add = (s: Omit<Step, "n">) => steps.push({ n: steps.length + 1, ...s });
-  for (const s of stocks) {
-    const supply = tokensFor(s) * TOKEN_SUPPLY_FACTOR;
-    const g = await sepolia
-      .estimateGas({ account: deployer, data: encodeDeployData({ abi: TEST_STOCK_ABI, bytecode: TEST_STOCK_BYTECODE as Hex, args: [s.testName, s.testSymbol, s.decimals, supply, deployer] }) })
-      .catch(() => 650_000n);
-    add({ what: `deploy ${s.testSymbol} "${s.testName}", ${s.decimals} decimals, supply ${supply}`, from: "deployer", to: "(new contract)", valueWei: 0n, gas: g, gasBasis: "estimated" });
-  }
-  for (const s of stocks) add({ what: `approve the router for ${s.testSymbol}`, from: "deployer", to: s.testSymbol, valueWei: 0n, gas: 50_000n, gasBasis: "typical" });
-  for (const s of stocks)
-    add({
-      what: `addLiquidityETH ${s.testSymbol}/WETH: ${tokensFor(s)} units + ${formatEther(POOL_ETH)} ETH (1 ${s.testSymbol} = ${s.priceEthPerToken.toFixed(6)} ETH, ref $${s.referenceUsd})`,
-      from: "deployer",
-      to: "router",
-      valueWei: POOL_ETH,
-      gas: 300_000n,
-      gasBasis: "typical",
-    });
-  add({ what: `deploy AlterVault(owner, agent, router, weth, perTradeLimit ${formatEther(PER_TRADE_LIMIT)} ETH, dailyCap ${formatEther(DAILY_CAP)} ETH)`, from: "deployer", to: "(new contract)", valueWei: 0n, gas: vaultGas.gas, gasBasis: vaultGas.basis });
-  for (const s of stocks) add({ what: `vault.setTokenAllowed(${s.testSymbol}, true)`, from: "owner", to: "vault", valueWei: 0n, gas: 60_000n, gasBasis: "typical" });
-  add({ what: `vault.deposit() ${formatEther(VAULT_DEPOSIT)} ETH`, from: "owner", to: "vault", valueWei: VAULT_DEPOSIT, gas: 50_000n, gasBasis: "typical" });
-
-  const hash = createHash("sha256")
-    .update(JSON.stringify({ steps: steps.map((s) => [s.what, s.from, s.valueWei.toString()]), router, weth, owner, agent, deployer }))
-    .digest("hex")
-    .slice(0, 16);
-  return { steps, stocks, gasPrice, hash, owner, agent, deployer, vaultArgs };
+// ---- saved state (git-ignored): the plan that was shown, and what has been sent ----
+interface SavedPlan {
+  hash: string;
+  stocks: StockInfo[];
+  poolEthWei: string;
+  agentFundWei: string;
+  moverFundWei: string;
 }
+interface State {
+  plan?: SavedPlan;
+  tokens: Record<string, string>;
+  pairs: Record<string, string>;
+  done: Record<string, boolean>;
+}
+const loadState = (): State => (existsSync(STATE_FILE) ? (JSON.parse(readFileSync(STATE_FILE, "utf8")) as State) : { tokens: {}, pairs: {}, done: {} });
+const saveState = (s: State) => writeFileSync(STATE_FILE, JSON.stringify(s, null, 2));
 
-async function preflight(client: PublicClient) {
-  const id = await client.getChainId();
-  if (id !== 84532) throw new Error(`chain id is ${id}, not 84532 (Base Sepolia). Refusing.`);
-  const routerWeth = await client.readContract({ address: router, abi: routerAbi, functionName: "WETH" });
-  if (routerWeth.toLowerCase() !== weth.toLowerCase()) throw new Error(`router.WETH() is ${routerWeth} but the weth argument is ${weth}. Refusing.`);
+const planInput = (stocks: StockInfo[], p: { poolEthWei: bigint; agentFundWei: bigint; moverFundWei: bigint }): DeployPlanInput => ({
+  deployer: env("DEPLOYER_ADDRESS") as Address,
+  agent: env("AGENT_ADDRESS") as Address,
+  marketMover: process.env.MARKET_MOVER_ADDRESS as Address | undefined,
+  router,
+  weth,
+  stocks,
+  poolEth: p.poolEthWei,
+  agentFundWei: p.agentFundWei,
+  moverFundWei: p.moverFundWei,
+  tokenDeployData: (s, deployer) =>
+    encodeDeployData({ abi: TEST_STOCK_ABI, bytecode: TEST_STOCK_BYTECODE as Hex, args: [s.testName, s.testSymbol, s.decimals, BigInt(s.supplyUnits), deployer] }),
+});
+
+function printPlan(plan: DeployPlan) {
+  console.log(`chain 84532 ok, router.WETH() == WETH ok (${weth}), gas price ${plan.gasPrice} wei\n`);
+  for (const s of plan.steps) console.log(`${String(s.n).padStart(2)}. [${s.from}] ${s.what}\n      moves ${formatEther(s.valueWei)} ETH, gas ${s.gas} (${s.gasBasis}) ~ ${formatEther(s.gas * plan.gasPrice)} ETH`);
+  console.log(`\nETH moved: ${formatEther(plan.valueTotalWei)}   gas total ${plan.gasTotal} ~ ${formatEther(plan.gasTotal * plan.gasPrice)} ETH at current price`);
+  console.log(`plan hash: ${plan.hash}`);
 }
 
 async function main() {
-  await preflight(sepolia);
-  const plan = await buildPlan();
-  const total = plan.steps.reduce((a, s) => a + s.valueWei, 0n);
-  const gasTotal = plan.steps.reduce((a, s) => a + s.gas, 0n);
-  console.log(`chain 84532 ok, router.WETH() == weth ok (${weth}), gas price ${plan.gasPrice} wei\n`);
-  for (const s of plan.steps)
-    console.log(`${String(s.n).padStart(2)}. [${s.from}] ${s.what}\n      moves ${formatEther(s.valueWei)} ETH, gas ${s.gas} (${s.gasBasis}) ~ ${formatEther(s.gas * plan.gasPrice)} ETH`);
-  console.log(`\nETH moved: ${formatEther(total)}   gas total ${gasTotal} ~ ${formatEther(gasTotal * plan.gasPrice)} ETH at current price`);
-  console.log(`plan hash: ${plan.hash}`);
+  await preflight(planClient, { router, weth, routerAbi });
+  const state = loadState();
+  const amounts = { poolEthWei: POOL_ETH, agentFundWei: AGENT_FUND, moverFundWei: MOVER_FUND };
+
   if (!execute) {
+    const stocks = (await loadStocks(sources)).map((s) => sizeStock(s, POOL_ETH, TOKEN_SUPPLY_FACTOR));
+    const plan = await buildDeployPlan(planClient, planInput(stocks, amounts));
+    printPlan(plan);
+    state.plan = { hash: plan.hash, stocks, poolEthWei: POOL_ETH.toString(), agentFundWei: AGENT_FUND.toString(), moverFundWei: MOVER_FUND.toString() };
+    saveState(state);
     console.log("\nPlan only. Nothing was sent. To run: ALTER_PLAN_HASH=<hash> tsx base-deploy.ts --execute");
     return;
   }
+
+  // Execute exactly the plan that was shown: rebuilt from the saved sizing, never from a fresh price read.
+  const saved = state.plan;
+  if (!saved) throw new Error("no saved plan. Run without --execute first. Nothing sent.");
+  const plan = await buildDeployPlan(planClient, planInput(saved.stocks, { poolEthWei: BigInt(saved.poolEthWei), agentFundWei: BigInt(saved.agentFundWei), moverFundWei: BigInt(saved.moverFundWei) }));
+  printPlan(plan);
+  if (plan.hash !== saved.hash) throw new Error("saved plan no longer matches its hash (addresses changed?). Re-run the plan. Nothing sent.");
   if (process.env.ALTER_PLAN_HASH !== plan.hash) throw new Error("ALTER_PLAN_HASH does not match this plan. Nothing sent.");
-  await run(plan);
+  const blocked = fallbackBlocksExecute(saved.stocks, process.env);
+  if (blocked) throw new Error(blocked);
+  await run(saved, state);
 }
 
-async function run(plan: Awaited<ReturnType<typeof buildPlan>>) {
+async function run(saved: SavedPlan, state: State) {
   const deployer = privateKeyToAccount(env("DEPLOYER_KEY") as Hex);
-  const owner = privateKeyToAccount(env("OWNER_KEY") as Hex);
-  if (deployer.address.toLowerCase() !== plan.deployer.toLowerCase() || owner.address.toLowerCase() !== plan.owner.toLowerCase()) throw new Error("key does not match its address in .env.base");
+  if (deployer.address.toLowerCase() !== env("DEPLOYER_ADDRESS").toLowerCase()) throw new Error("DEPLOYER_KEY does not match DEPLOYER_ADDRESS in .env.base");
   const dw = createWalletClient({ account: deployer, chain: baseSepolia, transport: http(rpc) });
-  const ow = createWalletClient({ account: owner, chain: baseSepolia, transport: http(rpc) });
-  const state: Record<string, string> = existsSync(STATE_FILE) ? JSON.parse(readFileSync(STATE_FILE, "utf8")) : {};
-  const save = () => writeFileSync(STATE_FILE, JSON.stringify(state, null, 2));
+  const save = () => saveState(state);
   const wait = async (hash: Hex, label: string) => {
     const r = await sepolia.waitForTransactionReceipt({ hash, timeout: 120_000 });
     if (r.status !== "success") throw new Error(`${label} reverted: ${hash}`);
@@ -233,51 +185,44 @@ async function run(plan: Awaited<ReturnType<typeof buildPlan>>) {
     return r;
   };
   const deadline = () => BigInt(Math.floor(Date.now() / 1000) + 600);
+  const poolEth = BigInt(saved.poolEthWei);
 
-  const tokens: Record<string, Address> = {};
-  for (const s of plan.stocks) {
-    const key = `token:${s.testSymbol}`;
-    if (!state[key]) {
-      const hash = await dw.deployContract({ abi: TEST_STOCK_ABI, bytecode: TEST_STOCK_BYTECODE as Hex, args: [s.testName, s.testSymbol, s.decimals, tokensFor(s) * TOKEN_SUPPLY_FACTOR, deployer.address] });
-      state[key] = (await wait(hash, `deploy ${s.testSymbol}`)).contractAddress!;
-      save();
-    }
-    tokens[s.testSymbol] = state[key] as Address;
+  for (const s of saved.stocks) {
+    if (state.tokens[s.testSymbol]) continue;
+    const hash = await dw.deployContract({ abi: TEST_STOCK_ABI, bytecode: TEST_STOCK_BYTECODE as Hex, args: [s.testName, s.testSymbol, s.decimals, BigInt(s.supplyUnits), deployer.address] });
+    state.tokens[s.testSymbol] = (await wait(hash, `deploy ${s.testSymbol}`)).contractAddress!;
+    save();
   }
-  for (const s of plan.stocks) {
-    const key = `pool:${s.testSymbol}`;
-    if (state[key]) continue;
-    await wait(await dw.writeContract({ address: tokens[s.testSymbol]!, abi: erc20Abi, functionName: "approve", args: [router, tokensFor(s)] }), `approve ${s.testSymbol}`);
-    const amt = tokensFor(s);
+  for (const s of saved.stocks) {
+    if (state.done[`pool:${s.testSymbol}`]) continue;
+    const token = state.tokens[s.testSymbol] as Address;
+    const amt = BigInt(s.poolUnits);
+    await wait(await dw.writeContract({ address: token, abi: erc20Abi, functionName: "approve", args: [router, amt] }), `approve ${s.testSymbol}`);
     await wait(
-      await dw.writeContract({ address: router, abi: routerAbi, functionName: "addLiquidityETH", args: [tokens[s.testSymbol]!, amt, (amt * 99n) / 100n, (POOL_ETH * 99n) / 100n, deployer.address, deadline()], value: POOL_ETH }),
+      await dw.writeContract({ address: router, abi: routerAbi, functionName: "addLiquidityETH", args: [token, amt, (amt * 99n) / 100n, (poolEth * 99n) / 100n, deployer.address, deadline()], value: poolEth }),
       `pool ${s.testSymbol}/WETH`,
     );
-    state[key] = "done";
+    state.done[`pool:${s.testSymbol}`] = true;
     save();
   }
-  if (!state.vault) {
-    const hash = await dw.deployContract({ abi: walletAbi, bytecode: VAULT_BYTECODE as Hex, args: plan.vaultArgs });
-    const r = await wait(hash, "deploy AlterVault");
-    state.vault = r.contractAddress!;
-    state.vaultBlock = String(r.blockNumber);
+  const transfers: [string, string | undefined, string][] = [
+    ["fund:agent", process.env.AGENT_ADDRESS, saved.agentFundWei],
+    ["fund:mover", process.env.MARKET_MOVER_ADDRESS, saved.moverFundWei],
+  ];
+  for (const [key, to, wei] of transfers) {
+    if (state.done[key] || BigInt(wei) === 0n || !to) continue;
+    await wait(await dw.sendTransaction({ to: to as Address, value: BigInt(wei) }), key);
+    state.done[key] = true;
     save();
   }
-  const vault = state.vault as Address;
-  for (const s of plan.stocks) {
-    const key = `allow:${s.testSymbol}`;
-    if (state[key]) continue;
-    await wait(await ow.writeContract({ address: vault, abi: walletAbi, functionName: "setTokenAllowed", args: [tokens[s.testSymbol]!, true] }), `allow ${s.testSymbol}`);
-    state[key] = "done";
-    save();
-  }
-  if (!state.deposit) {
-    await wait(await ow.writeContract({ address: vault, abi: walletAbi, functionName: "deposit", value: VAULT_DEPOSIT }), "deposit");
-    state.deposit = "done";
-    save();
-  }
-  console.log(`\nvault ${vault} (deploy block ${state.vaultBlock})\n${plan.stocks.map((s) => `${s.testSymbol} ${tokens[s.testSymbol]}`).join("\n")}`);
-  console.log(`TEST_STOCKS=${JSON.stringify(plan.stocks.map((s) => ({ tokenId: tokens[s.testSymbol]!.toLowerCase(), symbol: s.testSymbol, name: s.testName })))}`);
+
+  const factory = (await sepolia.readContract({ address: router, abi: routerAbi, functionName: "factory" })) as Address;
+  for (const s of saved.stocks) state.pairs[s.testSymbol] = await sepolia.readContract({ address: factory, abi: factoryAbi, functionName: "getPair", args: [weth, state.tokens[s.testSymbol] as Address] });
+  save();
+  const config = buildDeployedConfig({ router, weth, stocks: saved.stocks, tokens: state.tokens as Record<string, Address>, pairs: state.pairs as Record<string, Address> });
+  writeFileSync(DEPLOYED_JSON, JSON.stringify(config, null, 2) + "\n");
+  console.log(`\nwrote docs/base/deployed.json (public addresses only)\n${saved.stocks.map((s) => `${s.testSymbol} ${state.tokens[s.testSymbol]}`).join("\n")}`);
+  console.log(`TEST_STOCKS=${JSON.stringify(saved.stocks.map((s) => ({ tokenId: state.tokens[s.testSymbol]!.toLowerCase(), symbol: s.testSymbol, name: s.testName })))}`);
 }
 
 main().catch((e) => {
