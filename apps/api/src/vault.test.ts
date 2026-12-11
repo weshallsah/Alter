@@ -3,9 +3,8 @@ import { schema } from "@alter/db";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildApp } from "./app.js";
-import { HttpError } from "./deps.js";
 import { clearHabitCache } from "./routes/habits.js";
-import { giveVault, harness, ownerCallData, SECRET, signIn, testAccount, TOKEN, tokenAddr, txHash, type Harness } from "./test/helpers.js";
+import { FAKE_AGENT, FAKE_ROUTER, FAKE_WETH, giveVault, harness, ownerCallData, SECRET, signIn, testAccount, TOKEN, tokenAddr, txHash, type Harness } from "./test/helpers.js";
 
 const user = testAccount("t9101");
 const OTHER_TOKEN = tokenAddr(0x2222);
@@ -15,189 +14,177 @@ let h: Harness;
 let cookie: string;
 beforeEach(async () => {
   clearHabitCache();
+  vi.stubEnv("AGENT_ADDRESS", FAKE_AGENT);
+  vi.stubEnv("V2_ROUTER", FAKE_ROUTER);
+  vi.stubEnv("WETH", FAKE_WETH);
   h = await harness([user]);
   cookie = await signIn(h.app, user);
 });
-afterEach(() => h.close());
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  await h.close();
+});
 
 const post = (url: string, payload: unknown) => h.app.inject({ method: "POST", url, headers: { cookie }, payload: payload as object });
-const makeVault = () => post("/vault", { perTradeLimit: 0.002, dailyCap: 0.01 });
+/** The owner's wallet deploys a vault on the fake node (limits 0.002 ETH per trade, 0.01 ETH per day). */
+const deploy = (owner: string = user.accountId, agent?: string) =>
+  h.chain.deployVault({ owner: owner as `0x${string}`, perTradeLimit: 2_000_000_000_000_000n, dailyCap: 10_000_000_000_000_000n }, agent ? { agent: agent as `0x${string}` } : {});
+const register = (d: { address: string; txHash: string }) => post("/vault/register", { vaultAddress: d.address, txHash: d.txHash });
+const makeVault = () => register(deploy());
 async function shownHash(): Promise<string> {
   return (await h.app.inject({ method: "GET", url: `/habits?account=${user.accountId}`, headers: { cookie } })).json().habits[0].evidenceHash;
 }
 
-describe("POST /vault", () => {
-  it("deploys with the agent for the user's EVM address, stores the vault and a first charter", async () => {
-    const res = await makeVault();
+describe("vault registration", () => {
+  it("serves the public deploy config: agent, router, weth, default limits in wei, chain id, and no key", async () => {
+    vi.stubEnv("AGENT_KEY", "agent-secret-key");
+    const res = await h.app.inject({ method: "GET", url: "/vault/deploy-config" });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({
+      chainId: 84532,
+      agent: FAKE_AGENT,
+      router: FAKE_ROUTER,
+      weth: FAKE_WETH,
+      perTradeLimit: "200000000000000",
+      dailyCap: "2000000000000000",
+    });
+    expect(res.body).not.toContain("agent-secret-key");
+  });
+
+  it("answers 503 for the deploy config when an address is not configured", async () => {
+    vi.stubEnv("V2_ROUTER", "");
+    const res = await h.app.inject({ method: "GET", url: "/vault/deploy-config" });
+    expect(res.statusCode).toBe(503);
+    expect(res.json().error).toMatch(/V2_ROUTER/);
+  });
+
+  it("no longer has a route that deploys for the user", async () => {
+    expect((await post("/vault", { perTradeLimit: 0.002, dailyCap: 0.01 })).statusCode).toBe(404);
+  });
+});
+
+describe("POST /vault/register", () => {
+  it("verifies the owner's deploy on chain, stores the vault, its block and a first charter from the vault's limits", async () => {
+    const d = deploy();
+    const res = await register(d);
     expect(res.statusCode).toBe(201);
-    const body = VaultResponseSchema.parse(res.json());
-    expect(body.calls).toEqual([]);
-    expect(body.vault.ownerAccountId).toBe(user.accountId);
-    expect(body.vault.ownerEvm).toBe(user.accountId);
-    expect(body.vault.url).toBe(`https://sepolia.basescan.org/address/${body.vault.address}`);
-    expect(body.deployTx).toBe(body.vault.deployTx);
-    expect(h.chain.deploys).toEqual([{ owner: user.accountId, perTradeLimit: 2_000_000_000_000_000n, dailyCap: 10_000_000_000_000_000n }]);
-
+    const body = res.json();
+    VaultResponseSchema.parse(body);
+    expect(body.vault).toMatchObject({ address: d.address, ownerAccountId: user.accountId, ownerEvm: user.accountId, deployTx: d.txHash });
+    const [row] = await h.db.db.select().from(schema.vaults).where(eq(schema.vaults.ownerAccountId, user.accountId));
+    expect(row!.deployBlock).toBe(1n);
     const charter = (await h.app.inject({ method: "GET", url: "/charter", headers: { cookie } })).json().charter;
-    expect(charter).toMatchObject({ version: 1, ownerAccountId: user.accountId, maxTradeAmount: 0.002, dailyCapAmount: 0.01, allowedTokens: [] });
-    const me = (await h.app.inject({ method: "GET", url: "/me", headers: { cookie } })).json();
-    expect(me.vault).toEqual({ ...body.vault, canSell: true });
+    expect(charter).toMatchObject({ version: 1, maxTradeAmount: 0.002, dailyCapAmount: 0.01 });
+    expect((await h.app.inject({ method: "GET", url: "/me", headers: { cookie } })).json().vault.address).toBe(d.address);
   });
 
-  it("is idempotent: a second call returns the same vault and deploys nothing", async () => {
-    const first = (await makeVault()).json();
-    const again = await makeVault();
+  it("is idempotent: the same vault again returns it with 200 and saves nothing new", async () => {
+    const d = deploy();
+    expect((await register(d)).statusCode).toBe(201);
+    const again = await register(d);
     expect(again.statusCode).toBe(200);
-    expect(again.json().vault).toEqual(first.vault);
-    expect(h.chain.deploys).toHaveLength(1);
+    expect(again.json().vault.address).toBe(d.address);
+    expect(await h.db.db.select().from(schema.vaults)).toHaveLength(1);
+    // Even once the node can no longer show the transaction, the stored vault answers.
+    expect((await register({ ...d, address: d.address.toUpperCase().replace("0X", "0x") as typeof d.address })).statusCode).toBe(200);
   });
 
-  it("never deploys twice for a double click", async () => {
-    const deploy = h.chain.ops.deployVault!;
-    h.chain.ops.deployVault = async (input) => {
-      await new Promise((r) => setTimeout(r, 50));
-      return deploy(input);
+  it("refuses a second, different vault for the same owner", async () => {
+    await register(deploy());
+    const res = await register(deploy());
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toMatch(/already have a vault/);
+  });
+
+  it("refuses a vault owned by someone else, and a replayed transaction of another owner", async () => {
+    const other = testAccount("t9102");
+    const d = deploy(other.accountId);
+    const res = await register(d);
+    expect(res.statusCode).toBe(422);
+    expect(res.json().error).toMatch(/different wallet/);
+    expect(await h.db.db.select().from(schema.vaults)).toEqual([]);
+  });
+
+  it("refuses a vault whose agent is not Alter's agent", async () => {
+    const res = await register(deploy(user.accountId, tokenAddr(0xbad)));
+    expect(res.statusCode).toBe(422);
+    expect(res.json().error).toMatch(/agent/);
+    expect(await h.db.db.select().from(schema.vaults)).toEqual([]);
+  });
+
+  it("refuses a deploy transaction that reverted", async () => {
+    h.chain.failNextDeploy("reverted");
+    const res = await register(deploy());
+    expect(res.statusCode).toBe(422);
+    expect(res.json().error).toMatch(/reverted/);
+    expect(await h.db.db.select().from(schema.vaults)).toEqual([]);
+  });
+
+  it("refuses a transaction that created a different contract than the address given", async () => {
+    const d = deploy();
+    const other = deploy(tokenAddr(0x77));
+    const res = await register({ ...d, address: other.address });
+    expect(res.statusCode).toBe(422);
+    expect(res.json().error).toMatch(/different contract/);
+  });
+
+  it("answers 409 for a transaction the node does not know yet", async () => {
+    const res = await register({ ...deploy(), txHash: txHash(0xdead) as `0x${string}` });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toMatch(/not mined/);
+  });
+
+  it("refuses when the node is on another chain, and saves nothing", async () => {
+    h.chain.setChainId(1);
+    const res = await register(deploy());
+    expect(res.statusCode).toBe(422);
+    expect(res.json().error).toMatch(/Base Sepolia/);
+    expect(await h.db.db.select().from(schema.vaults)).toEqual([]);
+  });
+
+  it("refuses to start, and to answer, when BASE_CHAIN_ID is not 84532", async () => {
+    vi.stubEnv("BASE_CHAIN_ID", "8453");
+    expect(() => buildApp({ checkDb: h.db.ping, db: h.db.db, sessionSecret: SECRET, secureCookies: false, chain: h.chain.ops, proxySecret: "" })).toThrow(/84532/);
+    expect((await h.app.inject({ method: "GET", url: "/vault/deploy-config" })).statusCode).toBe(503);
+    expect((await register(deploy())).statusCode).toBe(503);
+  });
+
+  it("validates the body", async () => {
+    expect((await post("/vault/register", { vaultAddress: "0x1", txHash: "0x2" })).statusCode).toBe(400);
+    expect((await post("/vault/register", {})).statusCode).toBe(400);
+  });
+
+  it("answers 502 and saves nothing when the node cannot be read", async () => {
+    h.chain.ops.verifyVault = async () => {
+      throw new Error("rpc down");
     };
-    const [a, b] = await Promise.all([makeVault(), makeVault()]);
-    expect([a.statusCode, b.statusCode].sort()).toEqual([201, 409]);
-    expect(h.chain.deploys).toHaveLength(1);
-  });
-
-  it("validates limits", async () => {
-    expect((await post("/vault", { perTradeLimit: 0.005, dailyCap: 0.001 })).statusCode).toBe(400);
-    expect((await post("/vault", { perTradeLimit: -1, dailyCap: 1 })).statusCode).toBe(400);
-    expect(h.chain.deploys).toHaveLength(0);
-  });
-
-  it("saves nothing when the deploy fails", async () => {
-    h.chain.ops.deployVault = async () => {
-      throw new Error("relay said no");
-    };
-    const res = await makeVault();
+    const error = vi.spyOn(h.app.log, "error").mockImplementation(() => {});
+    const res = await register(deploy());
+    error.mockRestore();
     expect(res.statusCode).toBe(502);
     expect(await h.db.db.select().from(schema.vaults)).toEqual([]);
   });
 
-  it("never deploys twice when two api processes get the same click", async () => {
-    const second = buildApp({ checkDb: h.db.ping, db: h.db.db, sessionSecret: SECRET, secureCookies: false, chain: h.chain.ops });
-    const deploy = h.chain.ops.deployVault!;
-    h.chain.ops.deployVault = async (input) => {
-      await new Promise((r) => setTimeout(r, 50));
-      return deploy(input);
-    };
-    const body = { perTradeLimit: 0.002, dailyCap: 0.01 };
-    const [a, b] = await Promise.all([makeVault(), second.inject({ method: "POST", url: "/vault", headers: { cookie }, payload: body })]);
-    expect([a.statusCode, b.statusCode].sort()).toEqual([201, 409]);
-    expect(h.chain.deploys).toHaveLength(1);
-    await second.close();
+  it("is safe when two clicks race: one vault, both answered", async () => {
+    const d = deploy();
+    const [a, b] = await Promise.all([register(d), register(d)]);
+    expect([a.statusCode, b.statusCode].sort()).toEqual([200, 201].sort());
+    expect(await h.db.db.select().from(schema.vaults)).toHaveLength(1);
   });
 
-  it("refuses with 429 once the daily deploy budget is spent, counting every attempt, saved or not", async () => {
-    const other = testAccount("t9102");
-    const h2 = await harness([user, other], { maxDeploysPerDay: 2 });
-    try {
-      await h2.db.db.insert(schema.deployAttempts).values([
-        { accountId: other.accountId, status: "saved" },
-        { accountId: other.accountId, status: "failed" },
-      ]);
-      const res = await h2.app.inject({ method: "POST", url: "/vault", headers: { cookie: await signIn(h2.app, user) }, payload: { perTradeLimit: 0.002, dailyCap: 0.01 } });
-      expect(res.statusCode).toBe(429);
-      expect(res.json().error).toMatch(/already made 2 vaults in the last 24 hours/);
-      expect(h2.chain.deploys).toHaveLength(0);
-      await h2.db.db.update(schema.deployAttempts).set({ startedAt: new Date(Date.now() - 25 * 3_600_000) });
-      const later = await h2.app.inject({ method: "POST", url: "/vault", headers: { cookie: await signIn(h2.app, user) }, payload: { perTradeLimit: 0.002, dailyCap: 0.01 } });
-      expect(later.statusCode).toBe(201);
-    } finally {
-      await h2.close();
-    }
-  });
-
-  it("records each attempt: saved with its contract, or failed when the deploy failed", async () => {
-    h.chain.failNextDeploy("reverted");
-    expect((await makeVault()).statusCode).toBe(502);
-    const ok = (await makeVault()).json();
-    const attempts = await h.db.db.select().from(schema.deployAttempts).orderBy(schema.deployAttempts.startedAt);
-    expect(attempts.map((a) => [a.accountId, a.status, a.contractId])).toEqual([
-      [user.accountId, "failed", null],
-      [user.accountId, "saved", ok.vault.contractId],
-    ]);
-  });
-
-  it("deploys outside any transaction: the budget lock is free and the pool is not held while the chain call runs", async () => {
-    const deploy = h.chain.ops.deployVault!;
-    let lockFree: boolean | undefined;
-    h.chain.ops.deployVault = async (input) => {
-      const { rows } = await h.db.pool.query<{ ok: boolean }>("SELECT pg_try_advisory_xact_lock($1, 0) AS ok", [0x616c7477]);
-      lockFree = rows[0]!.ok;
-      expect(h.db.pool.totalCount - h.db.pool.idleCount).toBe(0);
-      return deploy(input);
-    };
-    expect((await makeVault()).statusCode).toBe(201);
-    expect(lockFree).toBe(true);
-  });
-
-  it("stores the deploy block, so later reads scan only from there", async () => {
-    const res = await makeVault();
-    expect(res.statusCode).toBe(201);
-    const [row] = await h.db.db.select().from(schema.vaults);
-    expect(row!.deployBlock).toBe(1n);
-  });
-
-  it("keeps a deployed but unsaved vault, and saves it on the next click without paying again", async () => {
-    await h.db.db.insert(schema.vaults).values({ ownerAccountId: tokenAddr(0x1), ownerEvm: user.accountId, contractId: "x", address: "0x2", deployTx: "0x3" });
-    expect((await makeVault()).statusCode).toBe(500);
-    const [attempt] = await h.db.db.select().from(schema.deployAttempts);
-    expect(attempt).toMatchObject({ status: "deployed", contractId: `0x${"ab".repeat(32)}` });
-    expect(attempt!.address).toBe([...h.chain.vaults.values()][0]!.address);
-    await h.db.db.delete(schema.vaults);
-    const again = await makeVault();
-    expect(again.statusCode).toBe(201);
-    expect(again.json().vault.address).toBe(attempt!.address);
-    expect(again.json().vault.deployTx).toBe(`0x${"ab".repeat(32)}`);
-    expect(h.chain.deploys).toHaveLength(1);
-  });
-
-  it("does not spend the budget when the server cannot deploy at all", async () => {
-    h.chain.ops.deployVault = async () => {
-      throw new HttpError(503, "Vault deploys need DEPLOYER_KEY on the server.");
-    };
-    expect((await makeVault()).statusCode).toBe(503);
-    expect(await h.db.db.select().from(schema.deployAttempts)).toEqual([]);
-  });
-
-  it("lets a new deploy start once a pending attempt is stale", async () => {
-    await h.db.db.insert(schema.deployAttempts).values({ accountId: user.accountId, startedAt: new Date(Date.now() - 60_000) });
-    expect((await makeVault()).statusCode).toBe(409);
-    await h.db.db.update(schema.deployAttempts).set({ startedAt: new Date(Date.now() - 11 * 60_000) });
-    expect((await makeVault()).statusCode).toBe(201);
-  });
-
-  it("reads MAX_DEPLOYS_PER_DAY from the environment", async () => {
-    process.env.MAX_DEPLOYS_PER_DAY = "0";
-    try {
-      expect((await makeVault()).statusCode).toBe(429);
-    } finally {
-      delete process.env.MAX_DEPLOYS_PER_DAY;
-    }
-    expect((await makeVault()).statusCode).toBe(201);
-  });
-
-  it("logs the deployed vault before saving it, so a failed save can be recovered", async () => {
+  it("logs a verified vault before saving it, and reports its address when the save fails", async () => {
     const lines: string[] = [];
     const info = vi.spyOn(h.app.log, "info").mockImplementation((...args: unknown[]) => void lines.push(JSON.stringify(args, (_k, v) => (typeof v === "bigint" ? v.toString() : v))));
     const error = vi.spyOn(h.app.log, "error").mockImplementation(() => {});
-    // Another row already holds this owner's address, so the insert fails after the deploy.
-    await h.db.db.insert(schema.vaults).values({ ownerAccountId: tokenAddr(0x1), ownerEvm: user.accountId, contractId: "x", address: "0x2", deployTx: "0x3" });
-    const res = await makeVault();
+    // Another row already holds this owner's EVM address, so the insert fails.
+    const d = deploy();
+    await h.db.db.insert(schema.vaults).values({ ownerAccountId: tokenAddr(0x1), ownerEvm: user.accountId, contractId: d.address, address: d.address, deployTx: "0x3" });
+    const res = await register(d);
     info.mockRestore();
     error.mockRestore();
     expect(res.statusCode).toBe(500);
-    const deployed = h.chain.deploys.length;
-    expect(deployed).toBe(1);
-    const contractId = [...h.chain.vaults.values()][0]!.address;
-    expect(res.json().error).toContain(contractId);
-    expect(lines.some((l) => l.includes(contractId) && l.includes("vault deployed"))).toBe(true);
-    expect(await h.db.db.select().from(schema.vaults).where(eq(schema.vaults.ownerAccountId, user.accountId))).toEqual([]);
+    expect(res.json().error).toContain(d.address);
+    expect(lines.some((l) => l.includes(d.address) && l.includes("vault registered"))).toBe(true);
   });
 });
 

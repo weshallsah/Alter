@@ -167,7 +167,7 @@ describe("every user route needs a session", () => {
     ["GET", "/charter"],
     ["GET", "/decisions"],
     ["GET", "/approvals"],
-    ["POST", "/vault"],
+    ["POST", "/vault/register"],
     ["POST", "/habits/arm"],
     ["POST", "/habits/reject"],
     ["GET", "/suggestions"],

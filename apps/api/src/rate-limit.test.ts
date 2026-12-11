@@ -23,7 +23,7 @@ describe("rate limits", () => {
   it.each([
     ["/chat", { messages: [{ role: "user", content: "hi" }] }],
     ["/cards/compile", { text: "buy the dip" }],
-    ["/vault", { perTradeLimit: 2, dailyCap: 10 }],
+    ["/vault/register", { vaultAddress: "0x0000000000000000000000000000000000000001", txHash: `0x${"1".repeat(64)}` }],
   ])("%s answers 429 past its limit, per account", async (url, body) => {
     expect((await post(url, cookieA, body)).statusCode).not.toBe(429);
     expect((await post(url, cookieA, body)).statusCode).not.toBe(429);

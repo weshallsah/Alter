@@ -35,8 +35,6 @@ export interface AppDeps {
   chat?: ChatModel;
   /** Shared secret the web proxy sends in x-alter-proxy. Defaults to PROXY_SECRET; empty turns the check off (local development). */
   proxySecret?: string;
-  /** Vaults the api may deploy in any 24 hours, across all accounts. Defaults to MAX_DEPLOYS_PER_DAY, then 20. */
-  maxDeploysPerDay?: number;
   /** Overrides of the per-route rate limits (see DEFAULT_LIMITS). */
   rateLimits?: Partial<Record<LimitName, Limit>>;
   logger?: boolean;

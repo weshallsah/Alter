@@ -1,22 +1,67 @@
 import { describe, expect, it } from "vitest";
-import { deployerOf, missingDeployEnv } from "./vault.js";
+import { walletAbi } from "./abi.js";
+import type { ChainClient } from "./env.js";
+import { buildVaultDeployTx, VAULT_BYTECODE, verifyVaultDeployment, VaultVerifyError } from "./vault.js";
 
-const base = { AGENT_ADDRESS: "0x1", V2_ROUTER: "0x2", WETH: "0x3", BASE_RPC_URL: "http://x" };
+const a = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as `0x${string}`;
+const OWNER = a(0x10), AGENT = a(0xaa), ROUTER = a(1), WETH = a(2), VAULT = a(0x900);
+const HASH = `0x${"ab".repeat(32)}` as `0x${string}`;
+const expectation = { vaultAddress: VAULT, txHash: HASH, owner: OWNER, agent: AGENT, router: ROUTER, weth: WETH };
 
-describe("vault deployer", () => {
-  it("deploys with DEPLOYER_KEY when it is set", () => {
-    expect(deployerOf({ ...base, AGENT_KEY: "agent", DEPLOYER_KEY: "deployer" })).toEqual({ key: "deployer", source: "deployer" });
-    expect(missingDeployEnv({ ...base, DEPLOYER_KEY: "deployer" })).toEqual([]);
+interface Over { chainId?: number; receipt?: unknown; input?: string; code?: string; reads?: Record<string, string> }
+function fakeClient(o: Over = {}): ChainClient {
+  const reads: Record<string, string> = { owner: OWNER, agent: AGENT, router: ROUTER, weth: WETH, ...o.reads };
+  return {
+    getChainId: async () => o.chainId ?? 84532,
+    getTransactionReceipt: async () => {
+      if (o.receipt === null) throw Object.assign(new Error("Transaction receipt could not be found"), { name: "TransactionReceiptNotFoundError" });
+      return o.receipt ?? { status: "success", contractAddress: VAULT, blockNumber: 7n };
+    },
+    getTransaction: async () => ({ input: o.input ?? `${VAULT_BYTECODE}00` }),
+    getCode: async () => o.code ?? "0x6080",
+    readContract: async ({ functionName }: { functionName: string }) => reads[functionName],
+  } as unknown as ChainClient;
+}
+const code = (p: Promise<unknown>) => p.then(() => "ok", (e: unknown) => (e instanceof VaultVerifyError ? e.code : `other:${String(e)}`));
+
+describe("buildVaultDeployTx", () => {
+  it("is the vault bytecode followed by the encoded constructor arguments", () => {
+    const { data } = buildVaultDeployTx({ owner: OWNER, agent: AGENT, router: ROUTER, weth: WETH, perTradeLimit: 5n, dailyCap: 9n });
+    expect(data.startsWith(VAULT_BYTECODE)).toBe(true);
+    const args = data.slice(VAULT_BYTECODE.length);
+    expect(args).toBe([OWNER, AGENT, ROUTER, WETH].map((x) => x.slice(2).padStart(64, "0")).join("") + (5n).toString(16).padStart(64, "0") + (9n).toString(16).padStart(64, "0"));
+    expect(walletAbi.find((i) => i.type === "constructor")?.inputs).toHaveLength(6);
   });
+});
 
-  it("falls back to AGENT_KEY without a deployer key", () => {
-    expect(deployerOf({ ...base, AGENT_KEY: "agent" })).toEqual({ key: "agent", source: "agent" });
-    expect(missingDeployEnv({ ...base })).toEqual(["AGENT_KEY"]);
-    expect(missingDeployEnv({ ...base, AGENT_KEY: "agent" })).toEqual([]);
-    expect(() => deployerOf({ ...base })).toThrow(/AGENT_KEY/);
+describe("verifyVaultDeployment", () => {
+  it("accepts a vault made for the owner with Alter's agent, router and weth", async () => {
+    const out = await verifyVaultDeployment({ ...expectation, owner: OWNER.toUpperCase().replace("0X", "0x") as `0x${string}` }, fakeClient());
+    expect(out).toEqual({ address: VAULT, txHash: HASH, blockNumber: 7n });
   });
-
-  it("names every missing variable", () => {
-    expect(missingDeployEnv({})).toEqual(["AGENT_ADDRESS", "V2_ROUTER", "WETH", "BASE_RPC_URL", "AGENT_KEY"]);
+  it("refuses another chain, before reading anything else", async () => {
+    expect(await code(verifyVaultDeployment(expectation, fakeClient({ chainId: 1 })))).toBe("wrong_chain");
+  });
+  it("refuses a missing, reverted or non-creating transaction", async () => {
+    expect(await code(verifyVaultDeployment(expectation, fakeClient({ receipt: null })))).toBe("tx_not_found");
+    expect(await code(verifyVaultDeployment(expectation, fakeClient({ receipt: { status: "reverted", contractAddress: VAULT } })))).toBe("tx_reverted");
+    expect(await code(verifyVaultDeployment(expectation, fakeClient({ receipt: { status: "success", contractAddress: null } })))).toBe("not_a_deploy");
+  });
+  it("refuses a contract address that differs from the receipt's", async () => {
+    expect(await code(verifyVaultDeployment(expectation, fakeClient({ receipt: { status: "success", contractAddress: a(0x901) } })))).toBe("wrong_address");
+  });
+  it("refuses other code, or no code", async () => {
+    expect(await code(verifyVaultDeployment(expectation, fakeClient({ input: "0x6080" })))).toBe("wrong_bytecode");
+    expect(await code(verifyVaultDeployment(expectation, fakeClient({ code: "0x" })))).toBe("no_code");
+  });
+  it("refuses the wrong owner, agent, router or weth", async () => {
+    expect(await code(verifyVaultDeployment(expectation, fakeClient({ reads: { owner: a(0x11) } })))).toBe("wrong_owner");
+    expect(await code(verifyVaultDeployment(expectation, fakeClient({ reads: { agent: a(0xbb) } })))).toBe("wrong_agent");
+    expect(await code(verifyVaultDeployment(expectation, fakeClient({ reads: { router: a(3) } })))).toBe("wrong_router");
+    expect(await code(verifyVaultDeployment(expectation, fakeClient({ reads: { weth: a(4) } })))).toBe("wrong_weth");
+  });
+  it("lets a node error through", async () => {
+    const c = { ...fakeClient(), getChainId: async () => { throw new Error("rpc down"); } } as unknown as ChainClient;
+    expect(await code(verifyVaultDeployment(expectation, c))).toMatch(/^other:/);
   });
 });

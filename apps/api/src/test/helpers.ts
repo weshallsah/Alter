@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { makeWalletClient, signMessageAsWallet, type Address, type WalletState } from "@alter/chain";
+import { makeWalletClient, signMessageAsWallet, VAULT_BYTECODE, verifyVaultDeployment, type Address, type ChainClient, type WalletState } from "@alter/chain";
 import type { ListedToken, PricePoint, Trade } from "@alter/core";
 import { createTestDatabase, schema, type TestDatabase } from "@alter/db";
 import type { FastifyInstance } from "fastify";
@@ -19,6 +19,7 @@ export const tokenAddr = (n: number): string => `0x${n.toString(16).padStart(40,
 export const txHash = (n: number): string => `0x${n.toString(16).padStart(64, "0")}`;
 export const TOKEN = tokenAddr(0xa11ce);
 export const ETH = 10n ** 18n;
+const txHashOf = (n: number): `0x${string}` => txHash(n) as `0x${string}`;
 
 /** A wallet with a local private key; its lowercase address is the account ID. */
 export interface TestAccount {
@@ -48,6 +49,16 @@ interface FakeVault {
 }
 
 export const FAKE_AGENT = "0x00000000000000000000000000000000000000aa" as Address;
+export const FAKE_ROUTER = "0x0000000000000000000000000000000000000001" as Address;
+export const FAKE_WETH = "0x0000000000000000000000000000000000000002" as Address;
+
+/** A vault the owner's wallet deployed, as the fake node reports it. */
+export interface FakeDeploy {
+  contractId: string;
+  address: Address;
+  txHash: `0x${string}`;
+  blockNumber: bigint;
+}
 
 const SELECTOR = { ownerSwap: "55635d16", ownerSell: "7ecd03fa" } as const;
 const word = (v: string | bigint) => (typeof v === "bigint" ? v.toString(16) : v.replace(/^0x/, "")).padStart(64, "0");
@@ -62,8 +73,11 @@ export function fakeChain() {
   /** Transactions the fake node knows, by hash. */
   const transactions = new Map<string, TxDetails>();
   let next = 0x9000;
-  /** How the next deploy fails: "reverted" (the deploy transaction failed). */
+  /** How the next deploy ends: "reverted" (the deploy transaction failed). */
   let failNext: "reverted" | null = null;
+  /** Receipts of the deploys the fake owners sent, by hash. */
+  const receipts = new Map<string, { status: "success" | "reverted"; contractAddress: Address; blockNumber: bigint }>();
+  let chainId = 84532;
   /** Symbols by token address; any token not named here is "tAAPL". */
   const symbols = new Map<string, string>();
   /** Token addresses with no ETH pool. */
@@ -75,15 +89,35 @@ export function fakeChain() {
     if (!v) throw new Error(`no fake vault at ${address}`);
     return v;
   };
+  /** The owner's wallet deploys a vault (the browser does this on Base Sepolia); the fake node records it. */
+  function deployVault(input: { owner: Address; perTradeLimit: bigint; dailyCap: bigint }, opts: { agent?: Address } = {}): FakeDeploy {
+    deploys.push(input);
+    const failure = failNext;
+    failNext = null;
+    const address = tokenAddr(next++) as Address;
+    const txHash = txHashOf(next++);
+    vaults.set(address, { contractId: address, address, owner: input.owner, perTradeLimit: input.perTradeLimit, dailyCap: input.dailyCap, allowed: new Set(), agent: opts.agent ?? FAKE_AGENT, balance: 3n * ETH / 2n, tokens: new Map() });
+    receipts.set(txHash, { status: failure === "reverted" ? "reverted" : "success", contractAddress: address, blockNumber: 1n });
+    return { contractId: address, address, txHash, blockNumber: 1n };
+  }
+  /** The slice of a viem client verifyVaultDeployment reads, backed by the fake node. */
+  const client = {
+    getChainId: async () => chainId,
+    getTransactionReceipt: async ({ hash }: { hash: string }) => {
+      const r = receipts.get(hash);
+      if (!r) throw Object.assign(new Error("Transaction receipt could not be found"), { name: "TransactionReceiptNotFoundError" });
+      return r;
+    },
+    getTransaction: async () => ({ input: `${VAULT_BYTECODE}00` }),
+    getCode: async ({ address }: { address: string }) => (vaults.has(address.toLowerCase()) ? "0x6080" : "0x"),
+    readContract: async ({ address, functionName }: { address: string; functionName: string }) => {
+      const v = vault(address);
+      return ({ owner: v.owner, agent: v.agent, router: FAKE_ROUTER, weth: FAKE_WETH } as Record<string, Address>)[functionName];
+    },
+  } as unknown as ChainClient;
   const ops: Partial<ChainOps> = {
-    async deployVault(input) {
-      deploys.push(input);
-      const failure = failNext;
-      failNext = null;
-      if (failure === "reverted") throw new Error(`deploy transaction 0x${"ef".repeat(32)} failed`);
-      const address = tokenAddr(next++) as Address;
-      vaults.set(address, { contractId: address, address, owner: input.owner, perTradeLimit: input.perTradeLimit, dailyCap: input.dailyCap, allowed: new Set(), agent: FAKE_AGENT, balance: 3n * ETH / 2n, tokens: new Map() });
-      return { contractId: address, address, txHash: `0x${"ab".repeat(32)}`, blockNumber: 1n };
+    async verifyVault(expect) {
+      return verifyVaultDeployment(expect, client);
     },
     async readWallet(address): Promise<WalletState> {
       const v = vault(address);
@@ -133,6 +167,11 @@ export function fakeChain() {
     noPool,
     symbols,
     listed,
+    deployVault,
+    /** Which chain id the fake node answers with. */
+    setChainId(id: number) {
+      chainId = id;
+    },
     failNextDeploy(kind: "reverted") {
       failNext = kind;
     },
@@ -246,7 +285,7 @@ export async function signIn(app: FastifyInstance, account: TestAccount, signer:
 
 /** Insert a vault row directly, plus the matching fake on-chain vault (limits 0.002 ETH per trade, 0.01 ETH per day). */
 export async function giveVault(h: Harness, account: TestAccount) {
-  const deployed = await h.chain.ops.deployVault!({ owner: account.accountId, perTradeLimit: 2_000_000_000_000_000n, dailyCap: 10_000_000_000_000_000n });
+  const deployed = h.chain.deployVault({ owner: account.accountId, perTradeLimit: 2_000_000_000_000_000n, dailyCap: 10_000_000_000_000_000n });
   h.chain.deploys.pop();
   const [row] = await h.db.db
     .insert(schema.vaults)

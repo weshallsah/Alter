@@ -1,7 +1,8 @@
+import { assertBaseSepolia } from "@alter/chain";
 import type { Db } from "@alter/db";
 import Fastify, { type FastifyInstance } from "fastify";
 import { z } from "zod";
-import { deployEnvWarnings } from "./chain.js";
+import { vaultEnvWarnings } from "./chain.js";
 import { HttpError, type AppDeps } from "./deps.js";
 import { activityRoutes } from "./routes/activity.js";
 import { agentEventRoutes } from "./routes/agent-events.js";
@@ -25,8 +26,9 @@ import { registerSession } from "./session.js";
 export type { AppDeps, Db };
 
 export function buildApp(deps: AppDeps): FastifyInstance {
+  assertBaseSepolia(); // the api only ever talks to Base Sepolia (84532); any other BASE_CHAIN_ID stops it at boot
   const app = Fastify({ logger: deps.logger ?? false });
-  for (const warning of deployEnvWarnings()) console.warn(warning);
+  for (const warning of vaultEnvWarnings()) console.warn(warning);
 
   // Route handlers validate with `schema.parse(...)`; a ZodError becomes a 400.
   app.setErrorHandler((err, _req, reply) => {

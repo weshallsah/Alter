@@ -1,11 +1,11 @@
 import {
-  deployVaultWithAgent,
+  assertBaseSepolia,
+  BASE_SEPOLIA_CHAIN_ID,
   getPool,
   getToken,
   getTransactionResult,
   getVaultAllowlist,
   isTokenAllowed,
-  missingDeployEnv,
   publicClient,
   quoteEthToToken,
   quoteTokenToEth,
@@ -14,14 +14,16 @@ import {
   type TokenInfo,
   type TxResult,
   type VaultEventStore,
-  type VaultDeployInput,
-  type VaultDeployed,
+  type VaultExpectation,
+  type VerifiedVault,
   type WalletState,
+  verifyVaultDeployment,
 } from "@alter/chain";
 import { normalizeTokenId, type ListedToken } from "@alter/core";
 import { createDbVaultEventStore, schema, type Db } from "@alter/db";
 import { eq } from "drizzle-orm";
 import { HttpError, type AppDeps } from "./deps.js";
+import { toWei } from "./vaults.js";
 
 /** A transaction as the node shows it: who sent it, to what, with which call data, and how it ended (null while no receipt). */
 export interface TxDetails {
@@ -34,7 +36,8 @@ export interface TxDetails {
 
 /** Everything the api reads from or sends to Base Sepolia. Tests replace entries with fakes. */
 export interface ChainOps {
-  deployVault(input: VaultDeployInput): Promise<VaultDeployed>;
+  /** Checks on chain that a transaction deployed an Alter vault for an owner (see verifyVaultDeployment). Reads only. */
+  verifyVault(expect: VaultExpectation): Promise<VerifiedVault>;
   readWallet(address: Address): Promise<WalletState>;
   isTokenAllowed(vault: Address, token: Address): Promise<boolean>;
   getToken(tokenId: string): Promise<TokenInfo>;
@@ -75,30 +78,57 @@ export function listedTokensFromEnv(env: NodeJS.ProcessEnv = process.env): Liste
   }
 }
 
-const isProduction = (env: NodeJS.ProcessEnv) => env.NODE_ENV === "production";
-
-/** The env a vault deploy reads. In production it never holds AGENT_KEY, so the api cannot fall back to the agent's key. */
-export function deployEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  if (!isProduction(env)) return env;
-  const { AGENT_KEY: _agentKey, ...rest } = env;
-  return rest;
+/** Public values the owner's browser needs to build the vault deploy transaction. Never a key. */
+export interface VaultDeployConfig {
+  chainId: number;
+  agent: Address;
+  router: Address;
+  weth: Address;
+  /** Default limits, in wei as decimal strings. VAULT_DEFAULT_PER_TRADE_ETH / VAULT_DEFAULT_DAILY_CAP_ETH override. */
+  perTradeLimit: string;
+  dailyCap: string;
 }
 
-/** Env names a vault deploy from the api still needs. Production needs DEPLOYER_KEY; development may use AGENT_KEY. */
-export function missingApiDeployEnv(env: NodeJS.ProcessEnv = process.env): string[] {
-  const missing = missingDeployEnv(deployEnv(env));
-  if (!isProduction(env)) return missing;
-  const deployer = ["DEPLOYER_KEY"].filter((name) => !env[name]);
-  return [...missing.filter((name) => name !== "AGENT_KEY" && !deployer.includes(name)), ...deployer];
+export const DEFAULT_PER_TRADE_ETH = 0.0002;
+export const DEFAULT_DAILY_CAP_ETH = 0.002;
+
+const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+const ethFrom = (raw: string | undefined, fallback: number) => {
+  const n = raw ? Number(raw) : NaN;
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+};
+
+/** The vault deploy config from the env (AGENT_ADDRESS, V2_ROUTER, WETH). 503 when one is missing or is not an address, or BASE_CHAIN_ID is not 84532. */
+export function vaultDeployConfig(env: NodeJS.ProcessEnv = process.env): VaultDeployConfig {
+  try {
+    assertBaseSepolia(env);
+  } catch (err) {
+    throw new HttpError(503, (err as Error).message);
+  }
+  const bad = ["AGENT_ADDRESS", "V2_ROUTER", "WETH"].filter((n) => !env[n] || !ADDRESS.test(env[n]!));
+  if (bad.length) throw new HttpError(503, `Vaults need ${bad.join(", ")} (an address each) set on the server.`);
+  const perTrade = ethFrom(env.VAULT_DEFAULT_PER_TRADE_ETH, DEFAULT_PER_TRADE_ETH);
+  const daily = Math.max(perTrade, ethFrom(env.VAULT_DEFAULT_DAILY_CAP_ETH, DEFAULT_DAILY_CAP_ETH));
+  return {
+    chainId: BASE_SEPOLIA_CHAIN_ID,
+    agent: env.AGENT_ADDRESS!.toLowerCase() as Address,
+    router: env.V2_ROUTER!.toLowerCase() as Address,
+    weth: env.WETH!.toLowerCase() as Address,
+    perTradeLimit: toWei(perTrade).toString(),
+    dailyCap: toWei(daily).toString(),
+  };
 }
 
-/** Boot-time notes for the operator about the deploy keys. Never prints a value. */
-export function deployEnvWarnings(env: NodeJS.ProcessEnv = process.env): string[] {
-  if (!isProduction(env)) return [];
+/** Boot-time notes for the operator. Names env vars, never values. The api never deploys vaults and never needs OWNER_KEY or DEPLOYER_KEY. */
+export function vaultEnvWarnings(env: NodeJS.ProcessEnv = process.env): string[] {
   const warnings: string[] = [];
-  const missing = missingApiDeployEnv(env);
-  if (missing.length) warnings.push(`Vault deploys are off until ${missing.join(", ")} are set on the api.`);
-  if (env.AGENT_KEY) warnings.push("AGENT_KEY is set on the api. The api never uses it in production; remove it from this service.");
+  try {
+    vaultDeployConfig(env);
+  } catch (err) {
+    warnings.push(`Vault registration is off: ${(err as Error).message}`);
+  }
+  const keys = ["OWNER_KEY", "DEPLOYER_KEY", "AGENT_KEY"].filter((n) => env[n]);
+  if (keys.length) warnings.push(`${keys.join(", ")} is set on the api. The api never signs or sends transactions; remove it from this service.`);
   return warnings;
 }
 
@@ -128,11 +158,7 @@ export const liveChainFor = (db?: Db, store?: VaultEventStore): ChainOps => {
 };
 
 export const liveChain: ChainOps = {
-  async deployVault(input) {
-    const missing = missingApiDeployEnv();
-    if (missing.length) throw new HttpError(503, `Vault deploys need ${missing.join(", ")} on the server.`);
-    return deployVaultWithAgent(input, deployEnv());
-  },
+  verifyVault: (expect) => verifyVaultDeployment(expect),
   readWallet: (address) => readWallet(address),
   isTokenAllowed: (vault, token) => isTokenAllowed(vault, token),
   getToken: (tokenId) => getToken(tokenId),
