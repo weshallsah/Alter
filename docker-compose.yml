@@ -3,7 +3,7 @@
 # It works from a clean clone with no .env: every value below has a local default.
 # If a .env exists, api and worker receive the variables listed for them below.
 # No service ever gets a user's key: owners sign in their own wallet.
-# The agent key goes to the worker (trades) and the api (deploys each user's vault).
+# The agent key goes to the worker only (trades). Owners deploy their own vault from their wallet.
 
 x-app: &app
   image: alter-app:dev
@@ -15,18 +15,17 @@ x-app: &app
 x-database-url: &database-url
   DATABASE_URL: postgres://${POSTGRES_USER:-alter}:${POSTGRES_PASSWORD:-alter}@postgres:5432/${POSTGRES_DB:-alter}
 
-# Public Hedera settings shared by api and worker. Values come from .env when it
-# exists (Compose reads it for ${...}); every one is empty or a testnet default otherwise.
-x-hedera: &hedera
+# Public Base Sepolia settings shared by api and worker (chain id 84532). Router and WETH are the
+# Uniswap V2 addresses on Base Sepolia; override in .env. AGENT_ADDRESS is the public address of AGENT_KEY.
+x-base: &base
   # The image defaults to production, which refuses to start without every production variable.
   NODE_ENV: ${ALTER_NODE_ENV:-development}
-  HEDERA_NETWORK: testnet
-  HEDERA_MIRROR_NODE_URL: ${HEDERA_MIRROR_NODE_URL:-https://testnet.mirrornode.hedera.com}
-  SAUCERSWAP_ROUTER: ${SAUCERSWAP_ROUTER:-}
-  WHBAR_TOKEN_ID: ${WHBAR_TOKEN_ID:-}
-  SAUCE_TOKEN_ID: ${SAUCE_TOKEN_ID:-}
-  HCS_TOPIC_ID: ${HCS_TOPIC_ID:-}
-  AGENT_ACCOUNT_ID: ${AGENT_ACCOUNT_ID:-}
+  BASE_CHAIN_ID: "84532"
+  BASE_RPC_URL: ${BASE_RPC_URL:-https://sepolia.base.org}
+  V2_ROUTER: ${V2_ROUTER:-0x1689E7B1F10000AE47eBfE339a4f69dECd19F602}
+  WETH: ${WETH:-0x4200000000000000000000000000000000000006}
+  BASESCAN_URL: ${BASESCAN_URL:-https://sepolia.basescan.org}
+  AGENT_ADDRESS: ${AGENT_ADDRESS:-}
 
 services:
   postgres:
@@ -65,12 +64,10 @@ services:
     <<: *app
     command: ["node", "apps/api/dist/server.js"]
     environment:
-      <<: [*database-url, *hedera]
+      <<: [*database-url, *base]
       API_HOST: 0.0.0.0
       API_PORT: 3001
-      # The api deploys each user's vault with the agent key, through the JSON-RPC relay.
-      AGENT_KEY: ${AGENT_KEY:-}
-      HEDERA_RPC_URL: ${HEDERA_RPC_URL:-https://testnet.hashio.io/api}
+      # The api holds no keys: it verifies the vault the owner's wallet deploys.
       # HMAC key for the session cookie. Without it the api picks a random one per start (development only).
       SESSION_SECRET: ${SESSION_SECRET:-}
       APP_ORIGIN: ${APP_ORIGIN:-http://localhost:3000}
@@ -92,7 +89,7 @@ services:
     <<: *app
     command: ["node", "apps/worker/dist/index.js"]
     environment:
-      <<: [*database-url, *hedera]
+      <<: [*database-url, *base]
       # The worker trades with the agent's key. It never gets a user's key.
       AGENT_KEY: ${AGENT_KEY:-}
       WORKER_INTERVAL_MS: ${WORKER_INTERVAL_MS:-5000}
@@ -107,7 +104,9 @@ services:
       context: .
       dockerfile: deploy/web.Dockerfile
       args:
-        NEXT_PUBLIC_WC_PROJECT_ID: ${NEXT_PUBLIC_WC_PROJECT_ID:-}
+        NEXT_PUBLIC_V2_ROUTER: ${V2_ROUTER:-0x1689E7B1F10000AE47eBfE339a4f69dECd19F602}
+        NEXT_PUBLIC_WETH: ${WETH:-0x4200000000000000000000000000000000000006}
+        NEXT_PUBLIC_BASESCAN_URL: ${BASESCAN_URL:-https://sepolia.basescan.org}
     init: true
     restart: unless-stopped
     environment:
