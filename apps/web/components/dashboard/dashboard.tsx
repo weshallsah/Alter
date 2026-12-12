@@ -173,14 +173,14 @@ function ValueTile({
         )}
       </div>
       <ul className="mt-6 flex flex-col gap-4">
-        <HoldingRow symbol="ETH" amount={view.balanceEth} valueUsd={usdOf(view.balanceEth, rate)} />
+        <HoldingRow symbol="ETH" amount={view.balanceEth} valueUsd={usdOf(view.balanceEth, rate) ?? `${ethBig(view.balanceEth)} ETH`} />
         {holdings.map((h) => (
           <HoldingRow
             key={h.tokenId}
             symbol={h.symbol}
             tokenId={h.tokenId}
             amount={h.amount}
-            valueUsd={h.price === undefined ? undefined : h.price === null ? null : usdOf(h.amount * h.price, rate)}
+            valueUsd={h.price === undefined ? undefined : h.price === null ? null : (usdOf(h.amount * h.price, rate) ?? `${ethBig(h.amount * h.price)} ETH`)}
           />
         ))}
       </ul>
@@ -203,7 +203,7 @@ function HoldingRow({ symbol, tokenId, amount, valueUsd }: { symbol: string; tok
         <ReferencePrice symbol={symbol} />
       </div>
       <p className={cx("text-right text-[16px] leading-5 font-medium tabular-nums", valueUsd ? "text-ink" : "text-sub")}>
-        {valueUsd === undefined ? <Skeleton width={56} height={12} radius={4} /> : (valueUsd ?? "Price unavailable")}
+        {valueUsd === undefined ? <Skeleton width={56} height={12} radius={4} /> : (valueUsd ?? "No pool price")}
       </p>
     </li>
   );
