@@ -58,6 +58,7 @@ describe("TokenPicker", () => {
     rerender(<TokenPicker value={B} onChange={onChange} pool={pool} buyEth={null} selected={[B]} onSelectedChange={onSelectedChange} />);
     fireEvent.click(screen.getByTestId("token-tAAPL"));
     expect(onSelectedChange).toHaveBeenLastCalledWith([B, A]);
+    rerender(<TokenPicker value={B} onChange={onChange} pool={pool} buyEth={null} selected={[B, A]} onSelectedChange={onSelectedChange} />);
     expect(screen.getByTestId("token-tNVDA").getAttribute("aria-checked")).toBe("true");
     fireEvent.click(screen.getByTestId("token-tNVDA"));
     expect(onSelectedChange).toHaveBeenLastCalledWith([A]);
