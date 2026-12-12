@@ -42,6 +42,15 @@ export async function api<T>(path: string, method: "GET" | "POST" | "PATCH" = "G
     if ((err as Error | null)?.name === "TimeoutError") throw new Error("The dashboard server took too long to answer. Try again.");
     throw new Error("The dashboard server is not reachable.");
   }
+  // A slow read (a vault's first history scan) keeps running on the server; ask again, it joins that scan and then answers from its cache.
+  for (let tries = 0; method === "GET" && res.status === 504 && tries < 3; tries++) {
+    await new Promise((r) => setTimeout(r, 1500));
+    try {
+      res = await fetch(`/api${path}`, { method, cache: "no-store", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    } catch {
+      break;
+    }
+  }
   const data = (await res.json().catch(() => null)) as unknown;
   if (!res.ok) throw new Error(errorMessage(res.status, data));
   // Approvals hand off to their own success tray and drop the row themselves (dropPending); a refetch here would unmount it first.
