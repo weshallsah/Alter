@@ -62,6 +62,9 @@ export async function getLogsChunked<T>(
 
 const deployBlocks = new Map<string, bigint>();
 
+/** The public RPC drops old state and blocks ("pruned history unavailable"): such a block is older than anything it still serves. */
+export const isPrunedError = (err: unknown): boolean => /pruned|history unavailable|state.{0,20}(not available|unavailable)|missing trie node|block.{0,20}not found/i.test(String((err as Error)?.message ?? err));
+
 /**
  * The block a contract was created in, by binary search over eth_getCode (the node must serve old state, which
  * Base Sepolia's public endpoint does). Cached. Throws when the address has no code now.
@@ -71,8 +74,14 @@ export async function findDeployBlock(address: string, client: ChainClient = pub
   const hit = deployBlocks.get(key);
   if (hit !== undefined) return hit;
   const has = async (blockNumber: bigint) => {
-    const code = await client.getCode({ address: key as Address, blockNumber });
-    return !!code && code !== "0x";
+    try {
+      const code = await client.getCode({ address: key as Address, blockNumber });
+      return !!code && code !== "0x";
+    } catch (err) {
+      // A block the node has pruned is older than the contract (a vault is made recently), so the contract is not there yet.
+      if (isPrunedError(err)) return false;
+      throw err;
+    }
   };
   let hi = await client.getBlockNumber();
   if (!(await has(hi))) throw new Error(`${address} has no contract code`);
@@ -119,7 +128,15 @@ export async function blockTimestamps(client: ChainClient, blocks: Iterable<bigi
 /** The last block mined at or before `unixSeconds` (block 0 when the chain is younger), by binary search. */
 export async function blockAtOrBefore(client: ChainClient, unixSeconds: number): Promise<bigint> {
   let hi = await client.getBlockNumber();
-  const ts = async (blockNumber: bigint) => Number((await client.getBlock({ blockNumber })).timestamp);
+  const ts = async (blockNumber: bigint) => {
+    try {
+      return Number((await client.getBlock({ blockNumber })).timestamp);
+    } catch (err) {
+      // A pruned block is older than every block the node still serves, so it is before `unixSeconds` for any time the node can answer for.
+      if (isPrunedError(err)) return Number.NEGATIVE_INFINITY;
+      throw err;
+    }
+  };
   if ((await ts(hi)) <= unixSeconds) return hi;
   let lo = 0n;
   while (lo < hi) {

@@ -85,6 +85,17 @@ describe("blocks and time", () => {
     expect(await blockAtOrBefore(client, GENESIS - 100)).toBe(0n);
     expect(await blockAtOrBefore(client, GENESIS + 10_000_000)).toBe(1000n);
   });
+  it("copes with a node that has pruned old blocks", async () => {
+    const real = fakeClient({ latest: 1000n });
+    const pruned = {
+      ...real,
+      getBlock: async (a: { blockNumber: bigint }) => {
+        if (a.blockNumber < 300n) throw new Error("pruned history unavailable: requested 5, earliest available 300");
+        return (real as unknown as { getBlock(a: unknown): Promise<unknown> }).getBlock(a);
+      },
+    } as typeof real;
+    expect(await blockAtOrBefore(pruned, GENESIS + 2 * 400 + 1)).toBe(400n);
+  });
 });
 
 describe("configuration is read at call time", () => {

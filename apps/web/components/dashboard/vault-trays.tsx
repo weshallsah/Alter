@@ -127,7 +127,7 @@ export function WithdrawTray({ view }: { view: VaultView }) {
             const p = parseEth(text);
             if ("error" in p) return setError(p.error), p.error;
             if (p.value > view.balanceEth) {
-              const words = `The vault holds ${ethText(view.balanceEth)} ETH.`;
+              const words = "That is more than the vault holds.";
               return setError(words), words;
             }
             amount.current = p.eth;
@@ -203,7 +203,7 @@ export function RestoreAgentTray({ agentSet }: { agentSet: boolean }) {
         plan={async (): Promise<Call[]> => {
           const status = await api<Status>("/status");
           if (!status.agent) throw new Error("This server has no agent account set up.");
-          const plan = await api<AgentPlan>("/wallet/agent", "POST", { agent: status.agent.accountId, confirm: true });
+          const plan = await api<AgentPlan>("/wallet/agent", "POST", { agent: status.agent.address ?? status.agent.accountId, confirm: true });
           target.current = plan.agent?.address ?? null;
           return plan.calls;
         }}

@@ -33,7 +33,7 @@ export async function GET(req: Request) {
     cache.set(key, { at: Date.now(), body });
     return Response.json(body);
   } catch (err) {
-    const why = err instanceof Error ? err.message.split("\n")[0] : String(err);
-    return Response.json({ error: `Could not read the pool prices of ${token} on Base Sepolia: ${why}` }, { status: 502 });
+    console.error("habits/prices", token, err instanceof Error ? err.message.split("\n")[0] : String(err));
+    return Response.json({ error: "Could not read the stock's prices on Base Sepolia just now. Try again in a moment." }, { status: 502 });
   }
 }

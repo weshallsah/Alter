@@ -36,7 +36,7 @@ export async function GET(req: Request) {
     return Response.json(body);
   } catch (err) {
     if (err instanceof NoPoolError) return Response.json({ error: `Uniswap has no ETH pool for ${info.symbol}.`, symbol: info.symbol, noPool: true }, { status: 404 });
-    const why = err instanceof Error ? err.message.split("\n")[0] : String(err);
-    return Response.json({ error: `Could not read the ${token} pool: ${why}` }, { status: 502 });
+    console.error("tokens/price", token, err instanceof Error ? err.message.split("\n")[0] : String(err));
+    return Response.json({ error: `Could not read the ${info.symbol} pool just now. Try again in a moment.` }, { status: 502 });
   }
 }

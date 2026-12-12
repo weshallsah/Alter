@@ -69,7 +69,8 @@ export interface Status {
     agentActive: boolean;
     tokens: WalletToken[];
   } | null;
-  agent: Account | null;
+  /** The api sends the agent's `address` (accountId is only there for older servers). */
+  agent: (Account & { address?: string }) | null;
   topic: { topicId: string; url: string } | null;
   worker: { lastTickAt: string; secondsAgo: number; configured?: boolean } | null;
   charter: Charter | null;

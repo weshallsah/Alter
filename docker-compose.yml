@@ -120,6 +120,11 @@ services:
     environment:
       # The web server calls the api over the compose network. It gets no keys.
       API_URL: http://api:3001
+      # The stock price route (/tokens/price) reads the pools on Base Sepolia from the server: public addresses only.
+      BASE_CHAIN_ID: "84532"
+      BASE_RPC_URL: ${BASE_RPC_URL:-https://sepolia.base.org}
+      V2_ROUTER: ${V2_ROUTER:-0x1689E7B1F10000AE47eBfE339a4f69dECd19F602}
+      WETH: ${WETH:-0x4200000000000000000000000000000000000006}
     ports:
       - "127.0.0.1:${WEB_PORT:-3000}:3000"
     depends_on:

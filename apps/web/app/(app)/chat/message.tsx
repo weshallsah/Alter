@@ -55,6 +55,8 @@ export const MessageView = memo(function MessageView({
   const streaming = message.status === "streaming";
   const waiting = streaming && !message.text && !message.blocks.length;
   const from = !streaming && message.text ? sourceLine(message.text, message.sources) : null;
+  // The model can end a turn with nothing but quick replies: say so instead of leaving a bare row of pills.
+  const noAnswer = message.status === "done" && !message.text.trim() && message.blocks.every((b) => b.type === "suggestions");
   return (
     <div className="flex gap-3" aria-busy={streaming}>
       <div className="flex-none" style={{ width: AVATAR }}>
@@ -63,6 +65,7 @@ export const MessageView = memo(function MessageView({
       <div className="flex min-w-0 flex-1 flex-col gap-4 pt-0.5">
         {waiting || (streaming && message.step) ? <Step label={message.step ?? "Thinking"} /> : null}
         {message.text ? <RichText text={message.text} streaming={streaming} sources={message.sources} /> : null}
+        {noAnswer ? <p className="text-[15px] leading-[22px] tracking-[-0.01em] text-ink">I could not find an answer to that in your trades and decisions. Try asking another way, or pick one of these.</p> : null}
         <InlineIds>
           {message.blocks.map((b) => (
             <motion.div key={b.id} {...(fresh ? enter : { initial: false })} style={{ transformOrigin: "50% 0%" }} className="-ml-10">

@@ -2,7 +2,7 @@
 
 import { ArrowRight, ShieldCheck } from "@phosphor-icons/react";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useLive, useNow } from "@/components/activity/use-live";
 import type { ActivityResponse } from "@/components/activity/types";
 import { AccountChip } from "@/components/account-chip";
@@ -37,9 +37,11 @@ const HOUR = 3_600_000;
 
 export function Dashboard() {
   const v = useVaultState();
+  // Deploying the vault makes it appear while the setup tray is still on its deposit step: keep this page (and so the tray) until the tray closes.
+  const [setupOpen, setSetupOpen] = useState(false);
   if (!v.checked) return <DashboardSkeleton />;
   if (!v.signedIn) return <SignedOut />;
-  if (!v.hasVault) return <NoVault />;
+  if (!v.hasVault || setupOpen) return <NoVault onSetupOpenChange={setSetupOpen} />;
   if (!v.view) {
     if (v.viewError) {
       return (
@@ -141,12 +143,12 @@ function ValueTile({
   const series = valueSeries(view, held, activity);
   const scale = rate ?? 1;
   // Spec C4: no profit or loss anywhere, so the chip counts what the vault holds instead.
-  const tokens = 1 + held.length;
+  const tokens = held.length;
 
   return (
     <Tile index={index} label="Vault value" className={className}>
       <TileHead title="Vault value">
-        <Chip>{tokens === 1 ? "1 stock" : `${tokens} stocks`}</Chip>
+        <Chip>{tokens === 0 ? "ETH only" : tokens === 1 ? "1 stock" : `${tokens} stocks`}</Chip>
       </TileHead>
       <Money
         className="mt-5"
@@ -595,15 +597,15 @@ function SignedOut() {
 }
 
 /** Deploy your own vault straight away: your wallet signs the deployment, Alter never holds your keys. */
-function DeployVault({ className }: { className?: string }) {
+function DeployVault({ className, onOpenChange }: { className?: string; onOpenChange?: (open: boolean) => void }) {
   return (
     <div className={className}>
-      <VaultSetupTray amount="" perTrade={null} daily={null} lead="Your vault holds your ETH and your stocks. Only you can withdraw; Alter's agent trades inside the limits you sign." label="Deploy your vault" onDone={() => {}} />
+      <VaultSetupTray amount="" perTrade={null} daily={null} lead="Your vault holds your ETH and your stocks. Only you can withdraw; Alter's agent trades inside the limits you sign." label="Deploy your vault" onDone={() => {}} onOpenChange={onOpenChange} />
     </div>
   );
 }
 
-function NoVault() {
+function NoVault({ onSetupOpenChange }: { onSetupOpenChange?: (open: boolean) => void }) {
   const wallet = useWallet();
   return (
     <Grid>
@@ -614,7 +616,7 @@ function NoVault() {
           Alter reads your trade history and shows the habits it finds. Your vault is made when you arm the first one, and it is yours: Alter only holds a key you can revoke.
         </p>
         <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-          <DeployVault />
+          <DeployVault onOpenChange={onSetupOpenChange} />
           <Link href="/habits" className="pill w-full sm:w-auto">
             Find a habit
           </Link>
@@ -632,7 +634,7 @@ function NoVault() {
             <Illustration name="no-vault" size={96} className="-mr-2 -mb-2" />
           </div>
         </VaultCard>
-        <DeployVault className="mt-5" />
+        <DeployVault className="mt-5" onOpenChange={onSetupOpenChange} />
         <Link href="/habits" className="pill mt-3 w-full">
           Find a habit
         </Link>

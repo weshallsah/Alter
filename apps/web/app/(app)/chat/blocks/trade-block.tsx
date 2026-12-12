@@ -211,6 +211,7 @@ export function TradeBlock({ block, update }: { block: Trade; update: Update<Tra
         tray={tray}
         reviewTitle={buy ? "Review buy" : "Review sale"}
         illustration={buy ? "deposit" : "withdraw"}
+        notes={quote ? (buy ? { token: block.tokenSymbol, minOut: `${quote.minOut} ${quote.outUnit}` } : { token: block.tokenSymbol, sold: `${shown} ${block.tokenSymbol}`, minOut: `${quote.minOut} ${quote.outUnit}` }) : undefined}
         reviewNote={
           quote
             ? `About ${quote.expectedOut} ${quote.outUnit} at today's Uniswap price. If the price moves more than ${quote.slippageBps / 100}% before it lands, you get at least ${quote.minOut} ${quote.outUnit}, or the trade reverts and nothing changes.`

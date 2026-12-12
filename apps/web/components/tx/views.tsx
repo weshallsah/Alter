@@ -233,7 +233,7 @@ export function TxSuccess({
       {title ? <p className="tx-state__title">{title}</p> : null}
       {text ? <p className="tx-state__text">{text}</p> : null}
       {txIds.length ? (
-        <div className="mt-4 flex flex-col items-center gap-2">
+        <div className="mt-4 flex w-full min-w-0 flex-col items-center gap-2">
           {txIds.map((tx, i) => (
             <BasescanLink key={tx} txId={tx} label={txIds.length > 1 ? `View call ${i + 1} on Basescan` : undefined} />
           ))}

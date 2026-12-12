@@ -6,7 +6,7 @@ import { api } from "@/lib/client";
 import type { Charter } from "@/lib/types";
 import { ethText } from "@/lib/vault-calls";
 import { useVaultState } from "@/lib/vault-state";
-import { AmountEditor, CharterEdit, charterWords, SlippageEditor, TokenEditor } from "../../charter/charter-place";
+import { AmountEditor, CharterEdit, charterWords, SlippageEditor, TokenEditor, useStockNames } from "../../charter/charter-place";
 import { BlockHead, Fact } from "./bits";
 import { SetupFallback } from "./setup-fallback";
 
@@ -16,6 +16,7 @@ export function CharterBlock({ id }: { id: string }) {
   const [charter, setCharter] = useState<Charter | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [settingUp, setSettingUp] = useState(false);
+  const { symbols, demo } = useStockNames(vault.view);
   const load = useCallback(async () => {
     try {
       setCharter((await api<{ charter: Charter | null }>("/charter")).charter);
@@ -41,7 +42,6 @@ export function CharterBlock({ id }: { id: string }) {
   if (charter === null) return <SetupFallback id={id} reason="charter" onOpenChange={setSettingUp} />;
 
   const view = vault.view;
-  const symbols = new Map((view?.allowlist ?? []).map((t) => [t.tokenId, t.symbol]));
   const names = (ids: string[]) => (ids.length ? ids.map((t) => symbols.get(t) ?? t).join(", ") : "None");
   const edit = (label: string, editor: Parameters<typeof CharterEdit>[0]["editor"]) => <CharterEdit label={label} charter={charter} reload={load} editor={editor} />;
 
@@ -58,12 +58,12 @@ export function CharterBlock({ id }: { id: string }) {
         <Fact
           label="Allowed stocks"
           value={names(charter.allowedTokens)}
-          action={edit("Allowed stocks", (d) => <TokenEditor draft={d} field="allowedTokens" other="bannedTokens" symbols={symbols} />)}
+          action={edit("Allowed stocks", (d) => <TokenEditor draft={d} field="allowedTokens" other="bannedTokens" symbols={symbols} suggest={demo} />)}
         />
         <Fact
           label="Banned stocks"
           value={names(charter.bannedTokens)}
-          action={edit("Banned stocks", (d) => <TokenEditor draft={d} field="bannedTokens" other="allowedTokens" symbols={symbols} />)}
+          action={edit("Banned stocks", (d) => <TokenEditor draft={d} field="bannedTokens" other="allowedTokens" symbols={symbols} suggest={demo} />)}
         />
         <Fact label="Max slippage" value={`${charter.maxSlippageBps / 100}%`} action={edit("Max slippage", (d) => <SlippageEditor draft={d} />)} />
       </div>

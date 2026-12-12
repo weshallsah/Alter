@@ -14,6 +14,7 @@ import { CardsTile } from "@/components/dashboard/your-cards";
 import { PlaceState } from "@/components/place";
 import { useToast } from "@/components/toast";
 import { Loading, Skeleton } from "@/components/ui/skeleton";
+import { shortAddress } from "@/lib/address";
 import { cx } from "@/lib/cx";
 import { api } from "@/lib/client";
 import { exitFast, spring } from "@/lib/motion";
@@ -173,7 +174,7 @@ export function HabitsPlace() {
       </div>
     ) : null;
   const readingMine = Boolean(target && target.account === mine);
-  const whose = (t: Target) => (t.account === mine ? "your" : `${t.account}'s`);
+  const whose = (t: Target) => (t.account === mine ? "your" : `${shortAddress(t.account)}'s`);
 
   const below = (
     <>
@@ -207,7 +208,7 @@ export function HabitsPlace() {
                   ? `Couldn't read ${whose(reading.target)} trades`
                   : readingMine
                     ? "Reading your vault's trades"
-                    : `Reading ${reading.target.account}'s trades`}
+                    : `Reading ${shortAddress(reading.target.account)}'s trades`}
               </h2>
               <div className="mt-5">
                 <ReadingStages stages={reading.stages} mine={readingMine} />
@@ -260,7 +261,7 @@ export function HabitsPlace() {
                 }
                 title={
                   data.tradeCount === 0
-                    ? `No vault trades found for ${data.account === mine ? "you" : data.account} yet.`
+                    ? `No vault trades found for ${data.account === mine ? "you" : shortAddress(data.account)} yet.`
                     : `No habit in ${data.account === mine ? "your" : "these"} ${data.tradeCount} trade${data.tradeCount === 1 ? "" : "s"} yet.`
                 }
                 hint={emptyReason(data.tradeCount, data.account === mine, data.account === SAMPLE_ACCOUNT)}

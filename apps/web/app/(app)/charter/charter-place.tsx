@@ -16,6 +16,7 @@ import { TrayTrigger, useTray } from "@/components/tray";
 import { VaultGate } from "@/components/vault-gate";
 import { shortAddress } from "@/lib/address";
 import { api } from "@/lib/client";
+import { loadDemoTokens, type DemoToken } from "@/lib/demo-tokens";
 import { useAdvanced } from "@/lib/advanced";
 import { usdOf } from "@/lib/money";
 import { useUsdRate } from "@/lib/usd";
@@ -73,10 +74,26 @@ function CharterLoader({ view }: { view: VaultView }) {
   return <CharterBody view={view} charter={charter} reload={load} />;
 }
 
+/** Names for the stocks on the lists: the vault's allowed ones, plus Alter's test stocks, so a stock that is only banned still reads as tAAPL and not as an address. */
+export function useStockNames(view: VaultView | null | undefined): { symbols: Map<string, string>; demo: DemoToken[] } {
+  const [demo, setDemo] = useState<DemoToken[]>([]);
+  useEffect(() => {
+    let live = true;
+    loadDemoTokens().then((t) => live && setDemo(t));
+    return () => {
+      live = false;
+    };
+  }, []);
+  const symbols = new Map<string, string>();
+  for (const t of demo) symbols.set(t.address.toLowerCase(), t.symbol);
+  for (const t of view?.allowlist ?? []) symbols.set(t.tokenId, t.symbol);
+  return { symbols, demo };
+}
+
 function CharterBody({ view, charter, reload }: { view: VaultView; charter: Charter; reload: () => Promise<void> }) {
   const advanced = useAdvanced();
   const rate = useUsdRate();
-  const symbols = new Map(view.allowlist.map((t) => [t.tokenId, t.symbol]));
+  const { symbols, demo } = useStockNames(view);
   const drift = view.perTradeLimit !== charter.maxTradeAmount || view.dailyCap !== charter.dailyCapAmount;
   const tile = { charter, reload };
 
@@ -91,10 +108,10 @@ function CharterBody({ view, charter, reload }: { view: VaultView; charter: Char
         <p className="mt-4 text-[13px] leading-[18px] text-sub">Resets at midnight UTC.</p>
       </EditTile>
       <PauseTile view={view} index={2} />
-      <EditTile {...tile} index={3} label="Allowed stocks" editor={(draft) => <TokenEditor draft={draft} field="allowedTokens" other="bannedTokens" symbols={symbols} />}>
+      <EditTile {...tile} index={3} label="Allowed stocks" editor={(draft) => <TokenEditor draft={draft} field="allowedTokens" other="bannedTokens" symbols={symbols} suggest={demo} />}>
         <TokenLogos ids={charter.allowedTokens} symbols={symbols} none="No stock yet, so Alter buys nothing." />
       </EditTile>
-      <EditTile {...tile} index={4} label="Banned stocks" editor={(draft) => <TokenEditor draft={draft} field="bannedTokens" other="allowedTokens" symbols={symbols} />}>
+      <EditTile {...tile} index={4} label="Banned stocks" editor={(draft) => <TokenEditor draft={draft} field="bannedTokens" other="allowedTokens" symbols={symbols} suggest={demo} />}>
         <TokenLogos ids={charter.bannedTokens} symbols={symbols} none="None. Only the allowed list counts." />
       </EditTile>
       <EditTile {...tile} index={5} label="Max slippage" editor={(draft) => <SlippageEditor draft={draft} />}>
@@ -354,11 +371,14 @@ export function TokenEditor({
   field,
   other,
   symbols,
+  suggest = [],
 }: {
   draft: Draft;
   field: "allowedTokens" | "bannedTokens";
   other: "allowedTokens" | "bannedTokens";
   symbols: Map<string, string>;
+  /** Alter's test stocks: one tap adds one, so nobody has to paste an address. */
+  suggest?: DemoToken[];
 }) {
   const list = draft.value[field];
   const [hint, setHint] = useState<string | null>(null);
@@ -406,6 +426,19 @@ export function TokenEditor({
           ) : null}
         </AnimatePresence>
       </ul>
+      {suggest.filter((t) => !list.includes(t.address) && !draft.value[other].includes(t.address)).length ? (
+        <ul aria-label="Add a test stock" className="mt-4 flex flex-wrap gap-2">
+          {suggest
+            .filter((t) => !list.includes(t.address) && !draft.value[other].includes(t.address))
+            .map((t) => (
+              <li key={t.address}>
+                <button type="button" className="btn h-9 bg-chip px-3.5 text-[14px] text-ink hover:bg-chip-hi" onClick={() => draft.set({ [field]: [...list, t.address] })}>
+                  + {t.symbol}
+                </button>
+              </li>
+            ))}
+        </ul>
+      ) : null}
       <div className="mt-4 flex gap-2">
         <input
           value={draft.text}
