@@ -21,13 +21,21 @@ const sources = (over: Partial<FeedSources> = {}): FeedSources => ({
   ...over,
 });
 const sec = (iso: string) => BigInt(Date.parse(iso) / 1000);
-function client(o: { chain?: number; decimals?: number; description?: string; answer?: bigint; updatedAt?: bigint; fail?: boolean } = {}): ReferenceClient & { calls: string[] } {
+function client(o: { chain?: number; decimals?: number; description?: string; answer?: bigint; updatedAt?: bigint; fail?: boolean; paused?: boolean | "fail" | "shape" } = {}): ReferenceClient & { calls: string[]; regCalls: { address: unknown; args: unknown }[] } {
   const calls: string[] = [];
+  const regCalls: { address: unknown; args: unknown }[] = [];
   return {
     calls,
+    regCalls,
     getChainId: async () => o.chain ?? 8453,
-    readContract: async ({ functionName }) => {
+    readContract: async ({ functionName, address, args }) => {
       calls.push(functionName);
+      if (functionName === "getOracleParams") {
+        regCalls.push({ address, args });
+        if (o.paused === "fail") throw new Error("registry boom");
+        if (o.paused === "shape") return 5n;
+        return [1_000_500_389_301_980_219n, o.paused ?? false] as const;
+      }
       if (o.fail) throw new Error("rpc boom");
       if (functionName === "decimals") return o.decimals ?? 8;
       if (functionName === "description") return o.description ?? "Coinbase AAPL";
@@ -114,6 +122,32 @@ describe("getReferencePrices", () => {
     expect(r!.state).toBe("unavailable");
     expect(c.calls).toEqual([]);
   });
+  it("registry pause flag true: stale even with a fresh price in market hours, with the corporate-action text", async () => {
+    const c = client({ paused: true });
+    const [r] = await run(c, "2026-12-11T19:40:00Z");
+    expect(r).toMatchObject({ state: "stale", paused: true, price: 341.38073783 });
+    expect(r!.text).toContain("reference paused during a corporate action (registry flag)");
+    expect(c.regCalls).toEqual([{ address: "0x3f3E8cf41cdd3b1D118c16471aB0113DfDDd5CaD", args: ["0xa"] }]);
+  });
+  it("registry pause flag false: the 4-day rule and market hours decide, no pause note", async () => {
+    const [open] = await run(client({ paused: false }), "2026-12-11T19:40:00Z");
+    expect(open).toMatchObject({ state: "open", paused: false });
+    expect(open!.text).not.toContain("pause");
+    expect((await run(client({ paused: false, updatedAt: sec("2026-12-07T19:00:00Z") }), "2026-12-11T19:40:00Z"))[0]).toMatchObject({ state: "stale", paused: false });
+  });
+  it("pause read fails or has an unexpected shape: paused null, falls back to the 4-day rule and says so", async () => {
+    for (const paused of ["fail", "shape"] as const) {
+      const [r] = await run(client({ paused }), "2026-12-12T03:00:00Z");
+      expect(r).toMatchObject({ state: "closed", paused: null, price: 341.38073783 });
+      expect(r!.text).toBe("market closed, last close Fri 11 Dec 2026, 14:35 ET; pause flag unavailable");
+      const [old] = await run(client({ paused, updatedAt: sec("2026-12-07T19:00:00Z") }), "2026-12-11T19:40:00Z");
+      expect(old).toMatchObject({ state: "stale", paused: null });
+      expect(old!.text).toContain("pause flag unavailable");
+    }
+  });
+  it("unavailable rows carry paused null", async () => {
+    expect((await run(client({ fail: true }), "2026-12-11T19:40:00Z"))[0]).toMatchObject({ state: "unavailable", paused: null });
+  });
   it("classify is pure", () => {
     expect(classify("X", 1, Date.parse("2026-12-11T19:35:47Z") / 1000, new Date("2026-12-11T19:40:00Z")).state).toBe("open");
   });
@@ -144,7 +178,7 @@ describe("read-only", () => {
   });
   it("the client surface is two read methods and it only calls them", () => {
     expect(src).toMatch(/interface ReferenceClient \{\s*getChainId\(\)[^}]*readContract\([^}]*\}/);
-    expect([...src.matchAll(/client\.(\w+)\(/g)].map((m) => m[1]).sort()).toEqual(["getChainId", "readContract"]);
+    expect([...src.matchAll(/client\.(\w+)\(/g)].map((m) => m[1]).filter((m, i, a) => a.indexOf(m) === i).sort()).toEqual(["getChainId", "readContract"]);
     expect(src).toContain("chain: base");
   });
   it("exports nothing that signs or sends", () => {

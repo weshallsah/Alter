@@ -22,6 +22,8 @@ export interface ReferencePrice {
   /** The feed's last update, ISO 8601 (UTC). null when unavailable. */
   updatedAt: string | null;
   state: ReferenceState;
+  /** The registry's oracle pause flag for this token (true during a corporate action). null when it could not be read. */
+  paused: boolean | null;
   /** Short human text for the UI. */
   text: string;
 }
@@ -38,6 +40,14 @@ const feedAbi = parseAbi([
   "function description() view returns (string)",
   "function latestRoundData() view returns (uint80 roundId, int256 answer, uint256 startedAt, uint256 updatedAt, uint80 answeredInRound)",
 ]);
+
+// Coinbase's Onchain Registry (a single contract, separate from the tokens) that the NAV feeds read their multiplier and pause flag from.
+// Address: docs.base.org "List Tokenized Stocks" (Contract Addresses). ABI: the Sourcify-verified source of that address (see docs/base/reference-prices.md);
+// the docs describe "both values for a token in one call" but do not quote the signature. selector 0xd4197e82 = keccak("getOracleParams(address)").
+export const ONCHAIN_REGISTRY_ADDRESS: Address = "0x3f3E8cf41cdd3b1D118c16471aB0113DfDDd5CaD";
+const registryAbi = parseAbi(["function getOracleParams(address token) view returns (uint256 multiplier, bool paused)"]);
+export const PAUSED_TEXT = "reference paused during a corporate action (registry flag)";
+export const PAUSE_UNREADABLE_TEXT = "pause flag unavailable";
 
 // ---- US market hours (America/New_York, Mon-Fri 09:30-16:00, NYSE full-day holidays; early closes at 13:00 are NOT modelled) ----
 const nth = (year: number, month: number, weekday: number, n: number) => {
@@ -105,19 +115,22 @@ export function humanNy(at: Date): string {
 }
 
 // ---- one price ----
-const unavailable = (symbol: string, why: string): ReferencePrice => ({ symbol, price: null, updatedAt: null, state: "unavailable", text: `reference price unavailable (${why})` });
+const unavailable = (symbol: string, why: string): ReferencePrice => ({ symbol, price: null, updatedAt: null, state: "unavailable", paused: null, text: `reference price unavailable (${why})` });
 
 /**
- * Pure: the display state of a feed reading. unavailable is decided before this; stale wins over closed (older than 4 days);
- * then closed outside US market hours; else open. The registry/feed pause flag is NOT read (no verified on-chain read exists, see docs/base/reference-prices.md).
+ * Pure: the display state of a feed reading. unavailable is decided before this. Order: registry pause flag true -> stale (corporate action);
+ * older than 4 days -> stale; outside US market hours -> closed; else open. paused === null means the flag could not be read: the 4-day rule
+ * still decides and the text says the pause read was unavailable.
  */
-export function classify(symbol: string, price: number, updatedAtSec: number, now: Date): ReferencePrice {
+export function classify(symbol: string, price: number, updatedAtSec: number, now: Date, paused: boolean | null = null): ReferencePrice {
   const updated = new Date(updatedAtSec * 1000);
   const iso = updated.toISOString().replace(".000Z", "Z");
   const human = humanNy(updated);
-  if (now.getTime() - updated.getTime() > STALE_AFTER_MS) return { symbol, price, updatedAt: iso, state: "stale", text: `stale, last update ${human}` };
-  if (!isUsMarketOpen(now)) return { symbol, price, updatedAt: iso, state: "closed", text: `market closed, last close ${human}` };
-  return { symbol, price, updatedAt: iso, state: "open", text: `market open, updated ${human}` };
+  const note = paused === null ? `; ${PAUSE_UNREADABLE_TEXT}` : "";
+  if (paused === true) return { symbol, price, updatedAt: iso, state: "stale", paused, text: `${PAUSED_TEXT}, last update ${human}` };
+  if (now.getTime() - updated.getTime() > STALE_AFTER_MS) return { symbol, price, updatedAt: iso, state: "stale", paused, text: `stale, last update ${human}${note}` };
+  if (!isUsMarketOpen(now)) return { symbol, price, updatedAt: iso, state: "closed", paused, text: `market closed, last close ${human}${note}` };
+  return { symbol, price, updatedAt: iso, state: "open", paused, text: `market open, updated ${human}${note}` };
 }
 
 /** Maps each real symbol to its NAV feed: API list gives the token contract, the API's /nav-feeds gives the feed for that contract. */
@@ -141,6 +154,18 @@ async function fetchNavFeeds(url: string, get: typeof fetch): Promise<Map<string
     if (!token) break;
   }
   return feeds;
+}
+
+/** Reads the registry's pause flag for a token (eth_call getOracleParams). null on any failure or an unexpected shape; never throws. */
+async function readPaused(client: ReferenceClient, token: Address, log: (m: string) => void, symbol: string): Promise<boolean | null> {
+  try {
+    const out = await client.readContract({ address: ONCHAIN_REGISTRY_ADDRESS, abi: registryAbi, functionName: "getOracleParams", args: [token] });
+    if (Array.isArray(out) && out.length === 2 && typeof out[1] === "boolean") return out[1];
+    log(`${symbol}: registry getOracleParams(${token}) returned an unexpected shape.`);
+  } catch (e) {
+    log(`${symbol}: registry pause read failed: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  return null;
 }
 
 export interface ReferenceOptions {
@@ -204,7 +229,7 @@ export async function getReferencePrices(opts: ReferenceOptions = {}): Promise<R
       }
       try {
         const read = (functionName: string) => client.readContract({ address: feed, abi: feedAbi, functionName });
-        const [decimals, description, round] = await Promise.all([read("decimals"), read("description"), read("latestRoundData")]);
+        const [decimals, description, round, paused] = await Promise.all([read("decimals"), read("description"), read("latestRoundData"), readPaused(client, stock.contract_address, log, symbol)]);
         // Do not trust the API's mapping alone: the feed must call itself the same stock.
         if (typeof description !== "string" || !new RegExp(`\\b${symbol}\\b`, "i").test(description)) {
           log(`${symbol}: feed ${feed} describes itself as ${JSON.stringify(description)}, not this stock.`);
@@ -216,8 +241,8 @@ export async function getReferencePrices(opts: ReferenceOptions = {}): Promise<R
           log(`${symbol}: feed ${feed} gave decimals ${String(decimals)}, answer ${String(answer)}, updatedAt ${String(updatedAt)}.`);
           return unavailable(symbol, "bad feed data");
         }
-        // The feed value is the NAV per token, as the API's nav_price shows (identical to the feed answer). The multiplier is NOT applied: nothing says the feed is per underlying share.
-        return classify(symbol, Number(answer) / 10 ** dec, Number(updatedAt), now());
+        // The feed value is the NAV per token (total-return: underlying price x multiplier is already inside it, Base docs "Price Feeds"). The multiplier is NOT applied again.
+        return classify(symbol, Number(answer) / 10 ** dec, Number(updatedAt), now(), paused);
       } catch (e) {
         log(`${symbol}: feed ${feed} read failed: ${e instanceof Error ? e.message : String(e)}`);
         return unavailable(symbol, "feed read failed");
