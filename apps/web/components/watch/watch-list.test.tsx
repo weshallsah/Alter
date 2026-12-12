@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { WATCH_CHAT_EVENT, type WatchChatRequest } from "./watch-dock";
 import { WatchList, type AlertView } from "./watch-list";
 
 // Acceptance tests, docs/watch/contract.md §12 (watch-list), green at stage 9.
@@ -69,6 +70,26 @@ describe("WatchList", () => {
     fireEvent.change(field, { target: { value: "sell 50%" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await waitFor(() => expect(api).toHaveBeenCalledWith(ANSWER, "POST", { kind: "text", text: "sell 50%" }));
+  });
+
+  it("{ next: 'chat' } hands the text to the dock: openWatchChat(alertId, text), the row says so and stays pending", async () => {
+    const asked: WatchChatRequest[] = [];
+    const listen = (e: Event) => asked.push((e as CustomEvent<WatchChatRequest>).detail);
+    window.addEventListener(WATCH_CHAT_EVENT, listen);
+    try {
+      api.mockResolvedValue({ next: "chat" });
+      const onDone = vi.fn();
+      render(<WatchList alerts={[alert()]} onDone={onDone} />);
+      fireEvent.click(screen.getByRole("button", { name: "Something else" }));
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: "maybe sell some later" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      expect(await screen.findByText("Alter answers this in the chat.")).toBeTruthy();
+      expect(asked).toEqual([{ alertId: alert().id, text: "maybe sell some later" }]);
+      expect(onDone).not.toHaveBeenCalled();
+      expect(api).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener(WATCH_CHAT_EVENT, listen);
+    }
   });
 
   it("Cancel closes the field without posting", () => {
@@ -142,6 +163,18 @@ describe("WatchList", () => {
     api.mockResolvedValueOnce({ next: "chat" });
     fireEvent.click(instead);
     await waitFor(() => expect(api).toHaveBeenLastCalledWith(ANSWER, "POST", { kind: "text", text: "sell 0.12 tTSLA" }));
+  });
+
+  it("a refused buy offers a smaller buy, never a sell: 'Buy with {fits.amount} ETH instead' posts 'buy {amount} eth'", async () => {
+    const rise = alert({ direction: "rise", move: { side: "buy", eth: 0.001 } });
+    api.mockResolvedValueOnce({ refusal: { side: "buy", reason: "The agent has traded 0 of its 0.0002 ETH for today, so Alter can't make this trade for you.", fits: { amount: "0.0002", ethMoved: 0.0002 } } });
+    render(<WatchList alerts={[rise]} onDone={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Do it" }));
+    const instead = await screen.findByRole("button", { name: "Buy with 0.0002 ETH instead" });
+    expect(screen.queryByRole("button", { name: /^Sell/ })).toBeNull();
+    api.mockResolvedValueOnce({ next: "chat" });
+    fireEvent.click(instead);
+    await waitFor(() => expect(api).toHaveBeenLastCalledWith(ANSWER, "POST", { kind: "text", text: "buy 0.0002 eth" }));
   });
 
   it("an ignored alert says until when Watch stays quiet: decidedAt + 1 h, New York time", async () => {

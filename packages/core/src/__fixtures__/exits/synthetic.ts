@@ -63,6 +63,9 @@ export const S_SMALL_POOL = { ethReserve: 13, tokenReserve: 100 };
 export const S_SMALL: ExitVaultEvent[] = [swapped(1, 0, 130_000_000_000_000n, 100_000n)];
 export const S_DUST: ExitVaultEvent[] = [swapped(1, 0, 78_000_000_000_000n, 60_000n)];
 export const S_TINY: ExitVaultEvent[] = [swapped(1, 0, 39_000_000_000_000n, 30_000n)];
+/** S-DUST's holding in a pool under 0.1 token deep (spot 0.13): selling all of it would slip over 1% (§2.10 step 4.4). */
+export const S_DUST_THIN_POOL = { ethReserve: 0.0091, tokenReserve: 0.07 };
+export const S_DUST_THIN_CHARTER = { bannedTokens: [] as string[], maxTradeAmount: 1, maxSlippageBps: 100 };
 
 // ---------- moves ----------
 

@@ -30,3 +30,18 @@ export function watchMessage(_alert: AlertView): Omit<ChatMessage, "id"> {
 export function useWatchAlerts(_opts: { enabled: boolean; status?: "pending" | "recent" }): { alerts: AlertView[] | null } {
   return ni("useWatchAlerts");
 }
+
+/** The window event that hands a free-text answer from a WatchList row to the chat dock (contract §8). */
+export const WATCH_CHAT_EVENT = "alter:watch-chat";
+export interface WatchChatRequest {
+  alertId: string;
+  text: string;
+}
+/** Asks the dock to open and send `text` in Watch mode for `alertId`: dispatches WATCH_CHAT_EVENT on window. */
+export function openWatchChat(_alertId: string, _text: string): void {
+  return ni("openWatchChat");
+}
+/** The dock's side: calls `fn` for every openWatchChat; returns the unsubscribe. */
+export function onWatchChat(_fn: (req: WatchChatRequest) => void): () => void {
+  return ni("onWatchChat");
+}

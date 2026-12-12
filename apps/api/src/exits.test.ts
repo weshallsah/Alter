@@ -183,6 +183,71 @@ describe("GET /exits", () => {
     await getExits("alice");
     expect(x.world.syncCalls).toHaveLength(2);
   });
+
+  it("withdrawals not scanned yet: cost_pending for every held token, never missing_units; arm and re-arm → 409 with that text", async () => {
+    const PENDING = "Alter is still reading this vault's past withdrawals, so it can't tell yet what you paid for tAAPL. Try again in a minute.";
+    // A balance under FIFO held would be missing_units, but the backfill has not run: the gap may be a stored-later withdrawal.
+    hold(vaults.alice!, TOKEN, { balance: 500n });
+    hold(vaults.alice!, TSLA, { symbol: "tTSLA" });
+    x.world.unscanned.add(vaults.alice!);
+    const r = await getExits("alice");
+    expect(r.plans).toEqual([]);
+    expect(r.none).toHaveLength(2);
+    expect(r.none.map((n) => n.reason)).toEqual(["cost_pending", "cost_pending"]);
+    expect(r.none.find((n) => n.tokenId === TOKEN)!.text).toBe(PENDING);
+    expect(r.none.find((n) => n.tokenId === TSLA)!.text).toBe(PENDING.replace("tAAPL", "tTSLA"));
+
+    const res = await arm("alice", TOKEN, { legs: ["stop_loss"] });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toBe(PENDING);
+
+    // Re-arming a paused exit card waits for the backfill too, and changes nothing.
+    const sl = await addExitCard(x, alice.accountId, TSLA, "stop_loss", { status: "paused" });
+    const again = await send("alice", "PATCH", `/cards/${sl.id}/status`, { status: "armed" });
+    expect(again.statusCode).toBe(409);
+    expect(again.json().error).toBe(PENDING.replace("tAAPL", "tTSLA"));
+    expect((await cardRow(x, sl.id))!.status).toBe("paused");
+
+    // Once scanned, the real reason shows.
+    x.world.unscanned.delete(vaults.alice!);
+    expect((await getExits("alice")).none.find((n) => n.tokenId === TOKEN)).toMatchObject({ reason: "missing_units" });
+  });
+});
+
+describe("GET /exits latency (§4.1 budget, fake sources that wait)", () => {
+  const SLOW = [0xc01, 0xc02, 0xc03, 0xc04].map((n) => tokenAddr(n));
+  const timed = async () => {
+    const t0 = performance.now();
+    const r = await getExits("alice");
+    return { r, ms: performance.now() - t0 };
+  };
+
+  it("cold < 6 s with 4 slow tokens (parallel); warm < 1.5 s", async () => {
+    SLOW.forEach((t, i) => hold(vaults.alice!, t, { symbol: `tS${i}` }));
+    // One after the other this is 4 × (0.3 + 1.5) = 7.2 s.
+    x.world.delays = { pool: 300, syncMoves: 1500 };
+    const cold = await timed();
+    expect(cold.r.plans).toHaveLength(4);
+    expect(cold.ms).toBeLessThan(6000);
+    // X/Y cached for 10 min: only the pools are read again.
+    const warm = await timed();
+    expect(warm.r.plans).toHaveLength(4);
+    expect(warm.ms).toBeLessThan(1500);
+    expect(x.world.syncCalls).toHaveLength(4);
+  }, 30_000);
+
+  it("a syncMoves over 5 s gives basis default, within the cold budget", async () => {
+    hold(vaults.alice!, TOKEN);
+    x.world.delays = { pool: 0, syncMoves: 7000 };
+    const slow = await timed();
+    expect(slow.r.plans[0]).toMatchObject({ basis: "default", move: null });
+    expect(slow.ms).toBeGreaterThanOrEqual(4900);
+    expect(slow.ms).toBeLessThan(6000);
+    // Not cached: the next read asks again.
+    x.world.delays = { pool: 0, syncMoves: 0 };
+    await getExits("alice");
+    expect(x.world.syncCalls).toHaveLength(2);
+  }, 30_000);
 });
 
 describe("POST /exits/:token/arm", () => {
@@ -202,7 +267,7 @@ describe("POST /exits/:token/arm", () => {
     expect(parts[0].card.tokenSymbol).toBe("tAAPL");
     // After the signature, both confirm: same share, different legs, so neither is a copy of the other.
     x.chain.allow(vaults.alice!, TOKEN);
-    for (const p of parts) expect((await send("alice", "POST", `/cards/${p.card.id}/confirm`, {})).statusCode).toBe(200);
+    for (const p of parts) expect((await send("alice", "POST", `/cards/${p.card.id}/confirm`, { txIds: [] })).statusCode).toBe(200);
     const statuses = await x.db.db.select({ status: schema.cards.status }).from(schema.cards).where(eq(schema.cards.ownerAccountId, alice.accountId));
     expect(statuses.map((s) => s.status)).toEqual(["armed", "armed"]);
   });
@@ -219,7 +284,7 @@ describe("POST /exits/:token/arm", () => {
     ]);
     expect(parts.flatMap((p: { calls: unknown[] }) => p.calls)).toEqual([]);
     const row = await cardRow(x, parts[0].card.id);
-    expect(row).toMatchObject({ exit: { leg: "take_profit" }, exit_latched: false, exit_line_eth: null, status_note: null });
+    expect(row).toMatchObject({ exit: { leg: "take_profit" }, exit_latched: false, exit_line_eth: null, exit_clear_eth: null, exit_latch_block: null, status_note: null });
   });
 
   it("one leg, then the other", async () => {
@@ -317,6 +382,27 @@ describe("POST /exits/:token/arm", () => {
     expect((await arm("alice", TOKEN, { legs: ["stop_loss"], confirmSellNow: true })).statusCode).toBe(201);
   });
 
+  it("confirm of a pending_allow leg that is now past its line needs confirmSellNow", async () => {
+    hold(vaults.alice!, TOKEN);
+    const res = await arm("alice", TOKEN, { legs: ["stop_loss"] });
+    expect(res.statusCode).toBe(201);
+    const id = res.json().parts[0].card.id as string;
+    expect(res.json().parts[0].card.status).toBe("pending_allow");
+    // While the owner signs, the price falls 7% under what was paid: arming now would sell at once.
+    x.world.pools.set(TOKEN, { ethReserve: 93, tokenReserve: 100_000, symbol: "tAAPL", decimals: 0 });
+    x.chain.allow(vaults.alice!, TOKEN);
+    const quiet = await send("alice", "POST", `/cards/${id}/confirm`, { txIds: [] });
+    expect(quiet.statusCode).toBe(409);
+    expect(quiet.json()).toEqual({
+      error: "tAAPL is already 7.5% below what you paid: arming the stop loss sells 25% at once. Tap Sell now and arm to go ahead.",
+      pastLine: "stop_loss",
+    });
+    expect((await cardRow(x, id))!.status).toBe("pending_allow");
+    const ok = await send("alice", "POST", `/cards/${id}/confirm`, { txIds: [], confirmSellNow: true });
+    expect(ok.statusCode).toBe(200);
+    expect((await cardRow(x, id))!.status).toBe("armed");
+  });
+
   it("MAX_ARMED_CARDS: 9 armed and 2 legs → 409", async () => {
     hold(vaults.alice!, TOKEN);
     x.chain.allow(vaults.alice!, TOKEN);
@@ -355,6 +441,24 @@ describe("POST /exits/:token/dismiss", () => {
     expect(res.statusCode).toBe(404);
     expect(res.json().error).toBe("You hold no tAAPL in your vault, so there is no exit plan to arm.");
   });
+
+  it("dismiss: a none reason → 409 with its text; both legs on → 409 Nothing to dismiss", async () => {
+    // Held, but the balance is under what the trades add up to: missing_units, not "you hold no tAAPL".
+    hold(vaults.alice!, TOKEN, { balance: 500n });
+    const none = await send("alice", "POST", `/exits/${TOKEN}/dismiss`);
+    expect(none.statusCode).toBe(409);
+    expect(none.json().error).toBe(
+      "Not selling tAAPL: the vault holds 500 but its trades add up to 1000. Some tAAPL left the vault in a way Alter can't see, so it can't tell what you paid.",
+    );
+    // A fair holding with both legs already on.
+    x.world.balances.get(vaults.alice!)!.set(TOKEN, 1000n);
+    await addExitCard(x, alice.accountId, TOKEN, "take_profit");
+    await addExitCard(x, alice.accountId, TOKEN, "stop_loss");
+    const both = await send("alice", "POST", `/exits/${TOKEN}/dismiss`);
+    expect(both.statusCode).toBe(409);
+    expect(both.json().error).toBe("Nothing to dismiss: both lines are on.");
+    expect((await x.db.db.execute(sql`select 1 from exit_dismissals`)).rows).toEqual([]);
+  });
 });
 
 describe("POST /cards/:id/edit on exit cards", () => {
@@ -371,6 +475,8 @@ describe("POST /cards/:id/edit on exit cards", () => {
       exit: { leg: "stop_loss" },
       exit_latched: false,
       exit_line_eth: null,
+      exit_clear_eth: null,
+      exit_latch_block: null,
       status_note: null,
     });
     expect((after!.conditions as Record<string, unknown>).priceChangePct).toBeUndefined();
@@ -449,6 +555,21 @@ describe("POST /cards refuses cost cards", () => {
     expect(res.json().error).toBe("A card that sells against what you paid comes only from an exit plan. Arm it under When to sell.");
     expect(await x.db.db.select().from(schema.cards)).toEqual([]);
   });
+
+  it("costChangePct on POST /cards with once: true → the same 400", async () => {
+    // Watch's one-shot path posts the same body with once: true (docs/watch/contract.md); a cost card never gets once.
+    hold(vaults.alice!, TOKEN);
+    const res = await send("alice", "POST", "/cards", {
+      sourceText: "Made by you: sell at 4% above what I paid",
+      conditions: { costChangePct: 4, minMinutesSinceLastTrade: 5, maxExposurePct: 0 },
+      action: { side: "sell", tokenOut: TOKEN, sellPct: 25 },
+      confirmed: true,
+      once: true,
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe("A card that sells against what you paid comes only from an exit plan. Arm it under When to sell.");
+    expect(await x.db.db.select().from(schema.cards)).toEqual([]);
+  });
 });
 
 describe("re-arming an exit card (PATCH /cards/:id/status)", () => {
@@ -470,7 +591,15 @@ describe("re-arming an exit card (PATCH /cards/:id/status)", () => {
     const old = await addExitCard(x, alice.accountId, TOKEN, "take_profit", { status: "paused", statusNote: "Paused: you hold no tAAPL now.", latched: true });
     const res = await setStatus(old.id, { status: "armed" });
     expect(res.statusCode).toBe(200);
-    expect(await cardRow(x, old.id)).toMatchObject({ status: "armed", status_note: null, exit_latched: false, exit_line_eth: null, exit: { leg: "take_profit" } });
+    expect(await cardRow(x, old.id)).toMatchObject({
+      status: "armed",
+      status_note: null,
+      exit_latched: false,
+      exit_line_eth: null,
+      exit_clear_eth: null,
+      exit_latch_block: null,
+      exit: { leg: "take_profit" },
+    });
   });
 
   it("re-arm past the line needs confirmSellNow", async () => {
@@ -490,11 +619,26 @@ describe("re-arming an exit card (PATCH /cards/:id/status)", () => {
   it("pausing an exit card needs no check and keeps its columns", async () => {
     const tp = await addExitCard(x, alice.accountId, TOKEN, "take_profit", { latched: true });
     expect((await setStatus(tp.id, { status: "paused" })).statusCode).toBe(200);
-    expect(await cardRow(x, tp.id)).toMatchObject({ status: "paused", exit_latched: true, status_note: null });
+    expect(await cardRow(x, tp.id)).toMatchObject({ status: "paused", exit_latched: true, exit_line_eth: 0.001, exit_clear_eth: 0.000995, status_note: null });
+  });
+
+  it("pausing a fail-closed exit card clears its note, so its leg is not offered again", async () => {
+    hold(vaults.alice!, TOKEN);
+    // Armed, with the worker's fail-closed note (§3.5): it still counts as present.
+    const tp = await addExitCard(x, alice.accountId, TOKEN, "take_profit", {
+      statusNote: "Not selling tAAPL: only 1000 of your 2001 tAAPL came from Alter's trades, so what you paid is unknown.",
+    });
+    expect((await setStatus(tp.id, { status: "paused" })).statusCode).toBe(200);
+    expect(await cardRow(x, tp.id)).toMatchObject({ status: "paused", status_note: null });
+    // Owner-paused: the take profit is present, so only the stop loss is offered.
+    expect((await getExits("alice")).plans[0]!.legs.map((l) => l.leg)).toEqual(["stop_loss"]);
+    // And turning it back on works: no second take profit was offered or armed.
+    expect((await setStatus(tp.id, { status: "armed" })).statusCode).toBe(200);
   });
 });
 
 describe("habits and exit cards", () => {
+  // Regression guard only (§4.4): isNotNull(cards.habit) already keeps exit cards out, so this is green without stage-6 code.
   it("/habits/reject and replaceHabit leave an armed stop loss armed", async () => {
     const sl = await addExitCard(x, alice.accountId, TOKEN, "stop_loss");
     // dipHistory(8) gives alice a buy habit on TOKEN.

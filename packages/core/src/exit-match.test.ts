@@ -61,6 +61,13 @@ describe("costCheck", () => {
     expect(sl.detail).toBe("This card already sold at its line. It sells again only after the price goes back over 0.00094 ETH and crosses it again.");
   });
 
+  it("the latched words use clearEth when given", () => {
+    // §3.4 worked case: the stored clear line 0.0010348 sits under the 0.00104 line.
+    const tp = cost(4, { latched: true, clearEth: 0.0010348, quoteEthPerToken: 0.0010355 });
+    expect(tp).toMatchObject({ name: "cost_change", pass: false });
+    expect(tp.detail).toBe("This card already sold at its line. It sells again only after the price goes back under 0.00103 ETH and crosses it again.");
+  });
+
   it("null or 0 quote → COST_NO_QUOTE", () => {
     expect(COST_NO_QUOTE).toBe(NO_QUOTE);
     for (const q of [null, 0, undefined, Number.NaN]) expect(cost(4, { quoteEthPerToken: q }), String(q)).toEqual({ name: "cost_change", pass: false, detail: NO_QUOTE });

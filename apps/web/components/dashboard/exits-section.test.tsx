@@ -118,6 +118,73 @@ describe("an exit card in Your cards", () => {
     await waitFor(() => expect(refresh).toHaveBeenCalled());
   });
 
+  it("an edit 409 with pastLine shows its error and Sell now and save posts the same body with confirmSellNow", async () => {
+    const msg = "tAAPL is already 7.5% below what you paid: with this line the stop loss sells 25% at once. Tap Sell now and save to go ahead.";
+    const edits: Record<string, unknown>[] = [];
+    api.mockImplementation(async (path: string, _method?: string, body?: unknown) => {
+      if (path === "/cards/c9/edit") {
+        edits.push(body as Record<string, unknown>);
+        if (edits.length === 1) throw Object.assign(new Error(msg), { status: 409, body: { error: msg, pastLine: "stop_loss" } });
+        return { card: {} };
+      }
+      return {};
+    });
+    const refresh = vi.fn();
+    const sl = {
+      id: "c9",
+      status: "armed",
+      sentence: "stop loss card",
+      tokenSymbol: "tAAPL",
+      conditions: { costChangePct: -9, minMinutesSinceLastTrade: 5, maxExposurePct: 0 },
+      action: { side: "sell", tokenOut: EXIT_TOKEN, sellPct: 25 },
+      exit: { leg: "stop_loss" },
+      statusNote: null,
+    } as unknown as CardRow;
+    render(<CardsTile cards={[sl]} refresh={refresh} />);
+    fireEvent.click(screen.getByRole("button", { name: `Edit card: ${sl.sentence}` }));
+    fireEvent.change(await screen.findByLabelText(/Sell when it is/), { target: { value: "6" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(msg)).toBeTruthy();
+    expect(refresh).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("button", { name: "Sell now and save" }));
+    await waitFor(() => expect(edits).toHaveLength(2));
+    const { confirmSellNow, ...rest } = edits[1]!;
+    expect(confirmSellNow).toBe(true);
+    expect(rest).toEqual(edits[0]);
+    expect(edits[0]).not.toHaveProperty("confirmSellNow");
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+  });
+
+  it("turning a paused exit card on: a 409 with pastLine shows Sell now and arm, which sends confirmSellNow", async () => {
+    const msg = "tAAPL is already 7.5% below what you paid: arming the stop loss sells 25% at once. Tap Sell now and arm to go ahead.";
+    const sent: unknown[] = [];
+    api.mockImplementation(async (path: string, _method?: string, body?: unknown) => {
+      if (path === "/cards/c10/status") {
+        sent.push(body);
+        if (sent.length === 1) throw Object.assign(new Error(msg), { status: 409, body: { error: msg, pastLine: "stop_loss" } });
+        return { card: {} };
+      }
+      return {};
+    });
+    const sl = {
+      id: "c10",
+      status: "paused",
+      sentence: "paused stop loss card",
+      tokenSymbol: "tAAPL",
+      conditions: { costChangePct: -6, minMinutesSinceLastTrade: 5, maxExposurePct: 0 },
+      action: { side: "sell", tokenOut: EXIT_TOKEN, sellPct: 25 },
+      exit: { leg: "stop_loss" },
+      statusNote: null,
+    } as unknown as CardRow;
+    render(<CardsTile cards={[sl]} refresh={() => {}} />);
+    fireEvent.click(screen.getByRole("switch", { name: `${sl.sentence} is paused` }));
+    expect(await screen.findByText(msg)).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Sell now and arm" }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[0]).toEqual({ status: "armed" });
+    expect(sent[1]).toEqual({ status: "armed", confirmSellNow: true });
+  });
+
   it("a take-profit card's unit says above", async () => {
     const tp = {
       id: "c8",

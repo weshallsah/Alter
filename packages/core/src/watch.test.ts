@@ -371,6 +371,14 @@ describe("decideAlert", () => {
       const { alert } = decide(base({ items: job1Items(OPEN_NOW), recentAlerts: [{ at: at(OPEN_NOW, -30 * MIN), status: "failed", storyIds: [] }] }));
       expect(alert).not.toBeNull();
     });
+    it("a failed alert frees its stories too: the same job 1 news, failed 10 min ago → the alert is made again", () => {
+      const items = job1Items(OPEN_NOW);
+      const storyIds = items.map((i) => i.storyId);
+      const { alert, trace } = decide(base({ items, recentAlerts: [{ at: at(OPEN_NOW, -10 * MIN), status: "failed", storyIds }] }));
+      expect(trace.suppressedBy).toBeNull();
+      expect(alert).toMatchObject({ direction: "fall", trigger: "news" });
+      expect([...alert!.storyIds].sort()).toEqual([...new Set(storyIds)].sort());
+    });
     it("stories already in an earlier alert do not count again", () => {
       const items = job1Items(OPEN_NOW);
       const { alert, trace } = decide(

@@ -2,6 +2,7 @@
 import type { z } from "zod";
 
 export { PRICES } from "./prices.js";
+export { anthropicProvider, type AnthropicLike } from "./anthropic.js";
 
 const ni = (name: string): never => {
   throw new Error(`not implemented: ${name}`);

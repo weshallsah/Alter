@@ -7,8 +7,10 @@ and its acceptance tests alone. Where an earlier draft said something else, this
 1. **One trigger per card.** `CardConditionsSchema` stays an unrefined object with `priceChangePct?`, `windowMin?` and
    the new `costChangePct?`. The exactly-one-trigger rule lives only in `CardSchema` and `CardInputSchema` (§2.1).
 2. **Lines compare the sell quote**, never pool spot: `quoteTokenToEth(units) ÷ units` against `avgCostEth × (1 + costChangePct/100)`.
-3. **Bounds, one set everywhere** (schema, `exitEditIssues`, arm, edit): take profit from the floor (§2.2) to **200%**;
-   stop loss **2% to 50%**; share a **whole number 1–100**.
+3. **Bounds, one set everywhere** (`exitBoundIssues`, so `exitEditIssues`, arm, edit): take profit from the floor (§2.2)
+   to **200%**; stop loss **2% to 50%**; share a **whole number 1–100**. The schema is looser on purpose: `costChangePct`
+   only checks −50..200 and not 0, so a stored `−1` or `+0.5` parses; the floor, the 2% minimum and the whole-number share
+   are checked only in `exitBoundIssues`, which every route that writes a cost card runs.
 4. **X and Y**: X = clamp(round1(m), floorX, 50), Y = clamp(round1(1.5·m), 2, 50), with m the measured typical move.
    Defaults: X = max(4, floorX), Y = 6.
 5. **Share**: the median of this vault's sells of the token, **rounded to a whole percent**; 25 with no sells.
@@ -22,12 +24,26 @@ and its acceptance tests alone. Where an earlier draft said something else, this
     unique index on armed exit legs and `vault_scans.withdrawn_scanned` (§3.1).
 11. **Cost cards come only from an exit plan.** `POST /cards` (and Watch's `once` path through the same body) refuses
     `costChangePct` (§4.4). So "exit card" (`exit IS NOT NULL`) and "cost card" (`isCostCard`) are always the same cards.
-12. **Re-arming and editing an exit card are checked like arming** (§4.4): one armed leg of each kind per token, the three
+12. **Re-arming, confirming and editing an exit card are checked like arming** (§4.4): one armed leg of each kind per token, the
     exit columns reset, and a line already past the quote needs `confirmSellNow`.
 13. **`syncMoves` keeps tx hashes.** Its default is a new api reader, `readSyncMoves` (`apps/api/src/exit-moves.ts`), with its
     own cache. `packages/chain`'s `syncLogsCached` and `SyncLog` stay as they are (they hold no hash).
 14. **Sample job 1 is corrected.** The real vault has 6 tAAPL sells, not 1. The share proof for the median uses the
     synthetic fixture `S-SHARE` (§8), because every real sell is about 25% of the holding.
+15. **A card's own sale never clears its latch** (§3.4). Selling lowers the pool price by about twice the sale's impact,
+    so the next quote is under a take profit's line after any sale. A take profit therefore clears on **spot** against a
+    stored **clear line** `exit_clear_eth` = `min(lineEth, spot after this sale) × (1 − 0.5%)`, worked out when it latches.
+    A stop loss clears on the quote against its line (its own sale moves the price away from that line).
+16. **A crash after the send never sells twice** (§3.4). An intent left without a decision (an orphan) keeps the latch
+    until the worker **confirms** nothing was sent: 15 minutes old, the agent has no pending transaction (nonces), the
+    vault's events are scanned past that nonce read, and they hold no sale of the token after the latch. Otherwise only a
+    price move across the clear line clears it.
+17. **No plan before the withdrawal backfill** (§3.2, §4.1). A vault whose `withdrawn_scanned` is false gets no plan and
+    no `missing_units`: every held token is `cost_pending` with its own text. The worker backfills every such vault, with
+    or without exit cards.
+18. **The worker's floor uses this tick's price** (§3.6). When the card's share is worth under 0.00005 ETH at spot (a
+    gap past a floor-raised stop line), the worker raises the share to the smallest whole percent that reaches it. It
+    pauses only when the whole holding is worth under 0.00005 ETH.
 
 ## 1. Files, order, and the owner's files
 
@@ -36,7 +52,7 @@ and its acceptance tests alone. Where an earlier draft said something else, this
 | 4 | `packages/core/src` | new `exits.ts`; `schemas.ts`, `match.ts`, `render.ts`, `replay.ts`, `suggest.ts`, `habits.ts` (uses `fifoTake`), `agent-events.ts`, `index.ts` (`export * from "./exits.js";`) |
 | 5 | `packages/db` | `src/schema.ts`, `drizzle/00NN_exit_plan.sql`, `src/vault-store.ts` (kind `withdrawn`) |
 | 5 | `packages/chain/src` | `abi.ts`, `event-store.ts` (additive only, §3.2) |
-| 5 | `apps/worker/src` | `agent.ts` (incl. `ChainOps.readWithdrawn`, §3.2), new `exit-scan.ts`, `intent.ts` |
+| 5 | `apps/worker/src` | `agent.ts` (incl. `ChainOps.readWithdrawn` §3.2 and `ChainOps.agentNonces` §3.4), new `exit-scan.ts`, `intent.ts` |
 | 6 | `apps/api/src` | new `routes/exits.ts`, new `exit-moves.ts`; `app.ts`, `routes/cards.ts`, `routes/habits.ts`, `routes/chat.ts`, `routes/suggestions.ts` (pause filter) |
 | 7 | `apps/web` | new `components/exits/exit-plan-card.tsx`, `components/exits/exit-edit-tray.tsx`, `app/(app)/chat/blocks/exit-plan-block.tsx`; `lib/types.ts`, `components/arm/model.ts`, `components/arm/arm-tray.tsx`, `components/dashboard/suggestions-tile.tsx`, `components/dashboard/your-cards.tsx`, `components/habits/edit-tray.tsx`, `components/habits/habit-card.tsx`, `components/habits/habits-place.tsx`, `components/habits/make-card-tile.tsx`, `components/habits/account-bar.tsx`, `app/(app)/chat/blocks/habits-block.tsx`, `app/(app)/chat/chat-lib.ts`, `app/(app)/chat/message.tsx`, agent-console `model.ts`, `price-panel.tsx`, `sentence.ts` |
 
@@ -124,7 +140,7 @@ export const CardInputSchema = CardInputBaseSchema.superRefine(triggerRule);
 - `cards.ts:43` `CardInputSchema.extend({ confirmed }).strict()` keeps working and keeps the rule.
 - Old stored cards parse unchanged. `canonicalJson` drops undefined keys, so a window card's JSON is byte-identical.
 
-`CardAgentStateSchema` gains three optional fields (existing callers compile unchanged):
+`CardAgentStateSchema` gains four optional fields (existing callers compile unchanged):
 ```ts
 /** Cost cards: ETH per whole token, average of the known lots. Null = unknown. */
 avgCostEth: z.number().positive().finite().nullable().optional(),
@@ -132,6 +148,8 @@ avgCostEth: z.number().positive().finite().nullable().optional(),
 latched: z.boolean().optional(),
 /** Cost cards: quoteTokenToEth(sale units) ÷ units, whole tokens, this tick. */
 quoteEthPerToken: z.number().positive().finite().nullable().optional(),
+/** Cost cards, latched: the stored clear line (cards.exit_clear_eth, §3.4). Only words use it. */
+clearEth: z.number().positive().finite().nullable().optional(),
 ```
 
 ### 2.2 Constants and small helpers (`exits.ts`)
@@ -148,10 +166,11 @@ export const EXIT_MIN_WINDOWS = 6;
 export const EXIT_WINDOW_MIN = 240;
 export const EXIT_DEFAULT_SELL_PCT = 25;
 export const EXIT_EPS = 1e-9;             // relative tolerance on line comparisons
+export const EXIT_CLEAR_MARGIN_PCT = 0.5;  // §3.4: a latched take profit clears this far under min(line, spot after its sale)
 
 /** max(1, round2(0.3 + bps/100 + 0.5)); null bps counts as 0. */
 export function takeProfitFloorPct(maxSlippageBps: number | null): number;
-/** ETH, 3 significant figures, never exponent form: 7.552116 → "7.55", 0.00001071 → "0.0000107". */
+/** ETH, 3 significant figures, never exponent form, trailing zeros trimmed: 7.552116 → "7.55", 0.00001071 → "0.0000107", 0.26 → "0.26" (not "0.260"), 0.000042 → "0.000042" (not "0.0000420"), 2 → "2". */
 export function formatEthPrice(n: number): string;
 /** Raw units → whole tokens, trailing zeros trimmed, no thousands separators: (1152231n, 8) → "0.01152231". */
 export function formatTokenUnits(raw: bigint, decimals: number): string;
@@ -179,8 +198,9 @@ function costCheck(c: CardConditions, agent: CardAgentState): ConditionResult {
   const avg = agent.avgCostEth ?? null;
   if (avg === null || !(avg > 0) || !Number.isFinite(avg)) return { name, pass: false, detail: COST_UNKNOWN };
   const line = avg * (1 + pct / 100);
+  const clear = agent.clearEth ?? line;   // the stored clear line when the worker gives it
   if (agent.latched === true) return { name, pass: false,
-    detail: `This card already sold at its line. It sells again only after the price goes back ${tp ? "under" : "over"} ${formatEthPrice(line)} ETH and crosses it again.` };
+    detail: `This card already sold at its line. It sells again only after the price goes back ${tp ? "under" : "over"} ${formatEthPrice(clear)} ETH and crosses it again.` };
   const q = agent.quoteEthPerToken ?? null;
   if (q === null || !(q > 0) || !Number.isFinite(q)) return { name, pass: false, detail: COST_NO_QUOTE };
   const pass = tp ? q >= line * (1 - EXIT_EPS) : q <= line * (1 + EXIT_EPS);
@@ -196,9 +216,11 @@ function costCheck(c: CardConditions, agent: CardAgentState): ConditionResult {
 ```ts
 note: z.string().optional(),
 cost: z.object({ priceEth: z.number().nullable(), avgCostEth: z.number().nullable(), linePct: z.number(),
-  lineEth: z.number().nullable(), latched: z.boolean(), pass: z.boolean() }).optional(),
+  lineEth: z.number().nullable(), latched: z.boolean(), pass: z.boolean(),
+  clearEth: z.number().nullable().optional(), spotEth: z.number().nullable().optional() }).optional(),
 ```
-  `priceEth` = this tick's quote per token, `linePct` = `costChangePct`, `latched` = the value after this tick.
+  `priceEth` = this tick's quote per token, `linePct` = `costChangePct`, `latched` = the value after this tick,
+  `clearEth` = the stored clear line while latched (else null), `spotEth` = this tick's `pool.priceEth`.
   On cost cards `trigger` is left out.
 
 ### 2.5 `render.ts`
@@ -331,7 +353,7 @@ export interface ExitPlan {
   sentence: string;             // legs' sentences, then their notes, then plan notes, joined with " "
   lastBuy: { block: string; logIndex: number };
 }
-export type ExitNoneReason = "banned" | "no_holding" | "missing_units" | "unknown_cost" | "no_legs" | "no_price";
+export type ExitNoneReason = "banned" | "no_holding" | "missing_units" | "unknown_cost" | "no_legs" | "no_price" | "cost_pending";
 export type ExitPlanResult = { plan: ExitPlan } | { plan: null; code: ExitNoneReason; reason: string };
 export function exitPlan(input: ExitPlanInput): ExitPlanResult;
 export function exitBoundIssues(edits: { takeProfitPct?: number; stopLossPct?: number; sellPct?: number } | undefined, floorPct: number): string[];
@@ -349,7 +371,11 @@ Steps, in order:
       `s < 1` → drop the leg (too thin).
    3. Floor: when `H × s/100 × lineEth < F` → `s = ceil(F/(H × lineEth) × 100 − 1e-9)`, `adjusted: "floor"`. If that is > 100:
       use 100 when `H × lineEth ≥ F`, else drop the leg (too small). If the raised share is above the slippage cap, drop (too thin).
-   4. Dust: when `(H − H×s/100) × lineEth < F` → `s = 100`, `adjusted: "all"`.
+   4. Dust: when `(H − H×s/100) × lineEth < F` → `s = 100`, `adjusted: "all"`, **but only when the whole holding fits the
+      slippage cap** (`H ≤ maxSellUnits`, or Charter `null`). When it does not, `s` and `adjusted` stay as steps 1–3 left them
+      and the leg gets the **dust-kept** note (below): the share that fits is sold and the rest stays in the vault. The leg is
+      never dropped for this. (Otherwise the worker would try to sell the whole balance, evaluate would refuse on slippage, and
+      the card would back off at every crossing.)
    5. `asks = saleEth > charter.maxTradeAmount`.
    6. `pastLine`: `quoteEthPerToken` against `lineEth`, same test and `EXIT_EPS` as `costCheck`.
 5. Every requested leg dropped → `no_legs`, reason = the dropped reasons joined with " ".
@@ -371,6 +397,7 @@ no `priceChangePct`, no `windowMin`; `sourceText = "Suggested by Alter: " + rend
 | plan, unknown cost | `{u} of your {h} {sym} came in from outside trades; the average buy price counts only the other {k}.` |
 | leg, floor raise | `{a}% of your {sym} is worth under 0.00005 ETH, the smallest trade, so this sale is {b}%.` |
 | leg, dust | `What would be left after this sale is worth under 0.00005 ETH, so it sells 100%.` |
+| leg, dust kept | `What would be left after this sale is worth under 0.00005 ETH, but selling all of it would cost more than your Charter's {L}% slippage limit, so this sale is {s}% and the rest stays in your vault.` |
 | leg, slippage cap | `Selling {a}% at once would cost more than your Charter's {L}% slippage limit, so this sale is {b}%.` |
 | leg, per-trade | `This sale is about {e} ETH, over your per-trade limit of {lim} ETH, so Alter will ask you before it sells.` |
 | leg, past stop line | `{sym} is already {p}% below what you paid: arming the stop loss sells {s}% at once.` |
@@ -383,6 +410,7 @@ no `priceChangePct`, no `windowMin`; `sourceText = "Suggested by Alter: " + rend
 | `unknown_cost` | `Not selling {sym}: only {known} of your {balance} {sym} came from Alter's trades, so what you paid is unknown.` |
 | `no_price` | `Alter can't read a price for {sym} right now.` |
 | `no_legs` | the dropped reasons, joined with " " |
+| `cost_pending` | `Alter is still reading this vault's past withdrawals, so it can't tell yet what you paid for {sym}. Try again in a minute.` (never from `exitPlan`; the api gives it, §4.1) |
 
 `{p}` in the past-line notes is `round1(|quoteEthPerToken/avgCostEth − 1| × 100)`.
 
@@ -394,6 +422,9 @@ this order; empty = fine. **`exitEditIssues(edits, plan, arming)`** = `exitBound
 - `sellPct` not a whole number 1–100 → `The share to sell must be a whole number from 1% to 100%.`
 - an edit for a leg not in `arming` → `{takeProfitPct|stopLossPct} changes the {take profit|stop loss}, which you are not arming.`
 - `sellPct` below an armed leg's `minSellPct` → `Selling {pct}% of your {sym} is about {eth} ETH, under the 0.00005 ETH smallest sale. Pick at least {minPct}%.`
+  **One message per armed leg** whose `minSellPct` is broken, stop loss first, each with that leg's `{eth}` (`heldUnits` whole ×
+  `pct`/100 × that leg's `lineEth`) and its own `{minPct}`. S-SMALL, both legs, `sellPct: 10` → two messages: `… about 0.0000122 ETH … Pick at least 41%.`
+  then `… about 0.0000135 ETH … Pick at least 37%.` A route that shows one message shows the first.
 
 ## 3. Worker and database (stage 5)
 
@@ -404,6 +435,8 @@ Made with `pnpm --filter @alter/db exec drizzle-kit generate --name exit_plan` a
 ALTER TABLE "cards" ADD COLUMN "exit" jsonb;
 ALTER TABLE "cards" ADD COLUMN "exit_latched" boolean DEFAULT false NOT NULL;
 ALTER TABLE "cards" ADD COLUMN "exit_line_eth" double precision;
+ALTER TABLE "cards" ADD COLUMN "exit_clear_eth" double precision;
+ALTER TABLE "cards" ADD COLUMN "exit_latch_block" bigint;
 ALTER TABLE "cards" ADD COLUMN "status_note" text;
 CREATE TABLE "exit_dismissals" (
   "owner_account_id" text NOT NULL,
@@ -417,9 +450,11 @@ CREATE UNIQUE INDEX "cards_owner_exit_leg" ON "cards" ("owner_account_id",("acti
 ALTER TABLE "vault_scans" ADD COLUMN "withdrawn_scanned" boolean DEFAULT false NOT NULL;
 ```
 Drizzle (`cards`): `exit: jsonb("exit").$type<{ leg: ExitLegName }>()`, `exitLatched: boolean("exit_latched").notNull().default(false)`,
-`exitLineEth: doublePrecision("exit_line_eth")`, `statusNote: text("status_note")`; plus `exitDismissals` and
-`vaultScans.withdrawnScanned`. Old cards get `exit = null`, `exit_latched = false`. The api sets `exit_latched = false`,
-`exit_line_eth = null`, `status_note = null` whenever it arms, re-arms or edits an exit card (`armCard` and the edit route, §4.4).
+`exitLineEth: doublePrecision("exit_line_eth")`, `exitClearEth: doublePrecision("exit_clear_eth")`,
+`exitLatchBlock: bigint("exit_latch_block", { mode: "bigint" })`, `statusNote: text("status_note")`; plus `exitDismissals` and
+`vaultScans.withdrawnScanned`. Old cards get `exit = null`, `exit_latched = false`. **The exit columns** are `exit_latched`,
+`exit_line_eth`, `exit_clear_eth`, `exit_latch_block` and `status_note`. The api resets them (`false`, `null`, `null`, `null`,
+`null`) whenever it arms, re-arms or edits an exit card (`armCard` and the edit route, §4.4).
 
 ### 3.2 Scanning `TokenWithdrawn`
 `event TokenWithdrawn(address indexed token, address indexed to, uint256 amount)` (`AlterVault.sol:60,129`), emitted only by
@@ -445,10 +480,13 @@ owner-only `withdrawToken`. Additive edits, after the owner's `packages/chain` w
 - **`ChainOps.readWithdrawn?: WithdrawnLogReader`** (optional, so existing fakes compile). `baseOps.readWithdrawn` =
   `getLogsChunked((a, b) => publicClient().getLogs({ address: vault, event: tokenWithdrawnEvent, fromBlock: a, toBlock: b }), from, to)`,
   mapped to `WithdrawnLog`.
-- **In `tick`**: for an owner with ≥ 1 exit card whose `vault_scans.withdrawn_scanned` is false, after `readVault`: when
-  `ops(deps).readWithdrawn` is set, run `backfillWithdrawals({ db, readWithdrawn }, vault)` once, before the cost read; a throw
-  is logged and the owner's exit cards skip with `cost_pending` this tick (retried next tick). When `readWithdrawn` is not set,
-  no backfill and no RPC: exit cards skip with `cost_pending`. Until `withdrawn_scanned` is true, exit cards skip with `cost_pending`.
+- **In `tick`**, once per tick, after `reconcileTrades` and before the owner loop, when `ops(deps).readWithdrawn` is set:
+  the **backfill pass** takes up to `EXIT_BACKFILL_PER_TICK` = 5 vaults that have a `vault_scans` row with
+  `withdrawn_scanned = false`, **whether or not the owner has any card** (owners with an exit card first, then by `vaults.created_at`),
+  and runs `backfillWithdrawals({ db, readWithdrawn }, { address, deployBlock })` for each, one after the other. A throw is
+  logged and that vault is retried next tick. So every vault the event store has scanned gets backfilled, and `GET /exits`
+  (which plans nothing for an unscanned vault, §4.1) is never stuck. When `readWithdrawn` is not set: no backfill and no RPC.
+- Exit cards on a vault whose `withdrawn_scanned` is still false this tick skip with outcome `cost_pending` (no note).
 
 ### 3.3 Cost read per tick
 - Only owners with ≥ 1 exit card (`exit IS NOT NULL`, status `armed` or `paused`) do this work.
@@ -463,25 +501,71 @@ owner-only `withdrawToken`. Additive edits, after the owner's `packages/chain` w
 
 ### 3.4 Latch lifecycle
 - **Set (pre-latch)**: for an exit card whose verdict is `allow` or `ask`, one transaction inserts the intent and runs
-  `UPDATE cards SET exit_latched = true, exit_line_eth = $lineEth WHERE id = $id`, **before** `act()` sends. `refuse` never latches.
-- **Keep** on tx `success`, `UNKNOWN`, a pending ask, or an approved ask that succeeds.
-- **Clear** (`exit_latched = false, exit_line_eth = null`), only while this intent is still the card's newest intent:
+  `UPDATE cards SET exit_latched = true, exit_line_eth = $lineEth, exit_clear_eth = $clearEth, exit_latch_block = $scanBlock WHERE id = $id`,
+  **before** `act()` sends. `refuse` never latches.
+  - `$scanBlock` = this vault's `vault_scans.last_block` as it stands after this tick's `readVault` (a sale sent now lands in a
+    later block).
+  - `$clearEth` (the **clear line**), worked out from this tick's pool and the intent's final `units`, all in whole units
+    (`Re = reserveEth / 1e18`, `Rt = reserveToken / 10^decimals`, `u = units / 10^decimals`, `out = weiToEth(quoted)`):
+    - take profit: `spotAfter = (Re − out) / (Rt + u)`, the spot this sale leaves if nobody else trades;
+      `clearEth = min(lineEth, spotAfter) × (1 − EXIT_CLEAR_MARGIN_PCT / 100)` with `EXIT_CLEAR_MARGIN_PCT = 0.5` (core, §2.2).
+      `spotAfter` ≤ 0 or not finite → `clearEth = lineEth × (1 − 0.005)`.
+    - stop loss: `clearEth = lineEth`.
+  - Why: a sale lowers spot by about `2u/Rt` and the next quote by more, so after any take-profit sale the next quote is under
+    `lineEth` with no other trader moving. Spot after the sale is not under `spotAfter`, so the card's own sale can't clear it.
+    A stop loss's own sale lowers the price, away from its clear line.
+- **Keep** on tx `success`, `UNKNOWN`, a pending ask, an approved ask that succeeds, and an **orphan** (below).
+- **Clear** (`exit_latched = false`, `exit_line_eth`, `exit_clear_eth`, `exit_latch_block` = null), only while this intent is
+  still the card's newest intent:
   1. `act()` returns `!ok` with status ≠ `UNKNOWN`, or throws anything but `LockLost`;
-  2. `reconcileTrades`: a `settled` row with status ≠ `success` (revert, `NOT_FOUND`), or `orphan_recovered`;
-  3. `logOwnerAnswers`: declined, expired (`ASK_EXPIRED_NOTE`), or approved with `txStatus` ≠ `success`.
+  2. `reconcileTrades`: a `settled` row with status ≠ `success` (revert, `NOT_FOUND`). **Not** `orphan_recovered`: an orphan's
+     transaction may have been sent (the crash case), so the orphan record itself never clears;
+  3. `logOwnerAnswers`: declined, expired (`ASK_EXPIRED_NOTE`), or approved with `txStatus` ≠ `success`;
+  4. **an orphan confirmed not sent** (clear-first pass, below).
+- **Orphans.** An orphan intent is one whose only decision is the `reconcileTrades` orphan row (`event = 'evaluated'`,
+  `txId` null, `txStatus = 'NOT_FOUND'`), or that has no decision yet. Its latch clears only when the worker confirms that no
+  sale was sent, **all** of:
+  1. the intent is at least `NOT_FOUND_AFTER_MS` (15 min) old, the same wait a hashed transaction gets before `NOT_FOUND`;
+  2. this tick's **nonce read** says the agent has nothing in flight: `ChainOps.agentNonces?: (agent: Address) =>
+     Promise<{ latest: number; pending: number; block: bigint }>`, called with `deps.config.agentId` (the agent's address), gave
+     `pending === latest`. `baseOps.agentNonces` reads
+     `block = getBlockNumber()`, then `getTransactionCount({ address: agent, blockNumber: block })` and
+     `getTransactionCount({ address: agent, blockTag: "pending" })`. It is called **once per tick, after `reconcileTrades` and
+     before the owner loop**, and only when some latched exit card's newest intent is an orphan at least 15 min old;
+  3. this vault's `vault_scans.last_block` (after this tick's `readVault`) is ≥ that `block`, so every block where the sale
+     could have landed has been scanned;
+  4. `vault_events` of this vault holds **no `sold`** of the card's token with `block_number > exit_latch_block` (any caller:
+     an owner sale there also keeps it, which only errs toward keeping).
+  When `agentNonces` is not set, a read fails, or any condition fails, the latch is kept; only a price move across the clear
+  line (below) clears it then. A kept orphan latch never sells: it is the same as a successful sale.
 - **Clear-first pass**, per owner right after `readVault`, before the `byTrigger` loop and so before `waiting_approval`,
   `trade_gap`, `gas_capped`, `backing_off`, `token_busy`: every exit card with `exit_latched = true`, status `armed` or `paused`,
-  whose pool is in hand. Units = this tick's planned sale units (§3.6), or `10^decimals` when that is 0. Compare `q` with the
-  **stored** `exit_line_eth`: take profit clears when `q < exit_line_eth`, stop loss when `q > exit_line_eth`. On clear:
-  `deps.log`, and `card_eval.cost.latched = false`. Owners skipped earlier (`no_vault`, `vault_moving`, `no_charter`) get no pass
-  that tick (known gap: a full cross and recross during a vault move is missed).
+  whose pool is in hand. First the orphan rule above. Then the price rule against the **stored** clear line
+  (`exit_clear_eth`; when it is null, `exit_line_eth`):
+  - **take profit** clears when **spot** `pool.priceEth < exit_clear_eth`;
+  - **stop loss** clears when the quote `q > exit_clear_eth`, with units = this tick's planned sale units (§3.6, steps 3–5).
+    **When there are no planned units** (balance 0, or §3.6 steps 1–2 would pause: the holding is sold out or dust), it
+    clears on **spot** instead: `pool.priceEth > exit_clear_eth`. Never quote a whole token (`10^decimals`) as a probe: these
+    pools hold far less than one whole token (tAAPL is about 7.55 ETH a token, tNVDA about 21.9, and each pool was seeded
+    with 0.01 ETH, `docs/base/budget.md`), so a one-token quote is a small fraction of spot, could never exceed the line,
+    and the churn guard would then hold every buy card on that token for good.
+  On clear: `deps.log`, and `card_eval.cost.latched = false`. Owners skipped earlier (`no_vault`, `vault_moving`, `no_charter`)
+  get no pass that tick (known gap: a full cross and recross during a vault move is missed).
+- **Worked case** (S-PLAN pool, take profit line 0.00104, sale 250): it fires at `ethReserve` 104.58 (quote 0.00104007 a token).
+  After the sale the reserves are {104.32, 100250}: spot 0.0010406, next quote (187 units) 0.0010355, under the line.
+  `clearEth = min(0.00104, 0.0010406) × 0.995 = 0.0010348`; spot 0.0010406 is above it, so the latch holds. Others must push
+  spot down about 0.56% to clear it.
 - **Latch writes never set `updated_at`** (`refusalBackoff` filters on `decisions.createdAt >= card.updatedAt`, `agent.ts:340`).
-- In `runCard`, an exit card still latched after the pass skips first, outcome `latched`.
+- In `runCard`, an exit card still latched after the pass skips first, outcome `latched`; the agent state carries
+  `clearEth = exit_clear_eth` for its words (§2.3).
 
 ### 3.5 Order, churn guard, fail closed
 - **Order** (`byTrigger`): `exit.leg === "stop_loss"` → 0, `"take_profit"` → 1, other cards → 2; then `|priceChangePct ?? 0|`
   descending; then input order. The `acted` set still allows 1 intent per token per tick.
-- **Churn guard**: the clear pass builds `heldBuys: Set<tokenId>` from stop-loss cards still latched (armed or paused). A buy
+- **Churn guard**: the clear pass builds `heldBuys: Set<tokenId>` from stop-loss cards still latched **and either armed or
+  paused by the worker** (`status = 'paused'` with `status_note` not null, §3.6). A stop loss the **owner** paused
+  (`status_note` null, §4.4) keeps its latch columns but holds no buys: the guard exists to stop the agent's own
+  sell-then-buy-back churn, not to overrule an owner who has turned the stop loss off. A buy
   card on a held token skips before the `waiting_approval` query, outcome `stop_loss_hold`, `detail.note` =
   `your stop loss on {SYM} sold; buying is held until the price is back above your stop line`. Recorded as a `card_eval` skip
   only: no intent, no decision, no `status_note`.
@@ -494,9 +578,22 @@ owner-only `withdrawToken`. Additive edits, after the owner's `packages/chain` w
 
 ### 3.6 Floor rule and self-pause (exit cards only; replaces the `too_small` skip at `agent.ts:395-398`)
 `F = CARD_MIN_SIZE_ETH`.
+All values at this tick's spot `pool.priceEth` (`B` = balance in whole tokens):
 1. `balance = 0` → pause, `status_note = "Paused: you hold no {SYM} now."`
-2. `units = sellUnits(balance, sellPct)`; if `(balance − units)` × `pool.priceEth` < F → `units = balance`.
-3. `units` × `pool.priceEth` < F → pause, `status_note = "Paused: this sale would be worth {eth} ETH, under the 0.00005 ETH least Alter trades."`
+2. **Whole holding under the floor**: `B × priceEth < F` → pause, `status_note = "Paused: your whole {SYM} holding is worth {eth} ETH, under the 0.00005 ETH least Alter trades."`
+   (`{eth}` = `formatEthPrice(B × priceEth)`).
+3. `units = sellUnits(balance, sellPct)`.
+4. **Floor raise at fire time**: when `units × priceEth < F` → `pct = ceil(F / (B × priceEth) × 100 − 1e-9)`, capped at 100;
+   `units = sellUnits(balance, pct)`. The plan raised the share at the line price (§2.10); a price that gapped past a stop
+   line makes that share too small, and the worker then sells the smallest share that reaches F instead of pausing just
+   when the stop is needed.
+5. **Dust**: `(balance − units) × priceEth < F` → `units = balance`, **only when** `balance` (whole units) ≤
+   `maxSellUnits(pool, charter.maxSlippageBps)` (core, §2.2, this tick's reserves in whole units). Otherwise `units` stays as
+   step 4 left it (the same rule as the plan's dust-kept note, §2.10); the dust left behind later self-pauses under step 2.
+
+Example (worker test): 6 tokens, stop loss at 0.0000188 with the plan's floor share 45%; spot gaps to 0.00001692 (10% under the
+line). 45% is worth 0.0000457 ETH, under F, so `pct = ceil(49.25) = 50`: 3 tokens (0.0000508 ETH) are sold, and the 3 left are
+not dust.
 
 Pause: `UPDATE cards SET status = 'paused', status_note = $note, updated_at = now() WHERE id = $id AND status = 'armed'`; the latch
 is left as is (the churn guard needs it). `deps.log`, outcome `exit_paused`. Intent amount and quote use the final `units`.
@@ -513,8 +610,10 @@ is left as is (the churn guard needs it). `deps.log`, outcome `exit_paused`. Int
 - `exitRoutes: FastifyPluginAsync<AppDeps & { exitSources?: Partial<ExitSources> }>`, registered in `app.ts` after Watch's routes.
   `cardRoutes` and `habitRoutes` take the same option (`FastifyPluginAsync<AppDeps & { exitSources?: Partial<ExitSources> }>`) and
   pass it on to `readExits` / `exitCardPastLine`; `app.ts` registers all three with no `exitSources`, so the defaults apply.
-- `ExitSources`: `events(vault)`, `wallet(vault)`, `pool(token)`, `syncMoves(token, ownTxHashes)`. Defaults: `vault_events`
-  rows, `chain.readWallet`, `getPool`, `defaultSyncMoves()` (below). Tests pass fakes on a bare Fastify, so `deps.ts` and
+- `ExitSources`: `events(vault)`, `wallet(vault)`, `pool(token)`, `syncMoves(token, ownTxHashes)`, `withdrawnScanned(vault)`.
+  Defaults: `vault_events` rows, `chain.readWallet`, `getPool`, `defaultSyncMoves()` (below; imported from `../exit-moves.js`,
+  never `syncLogsCached`), and `select withdrawn_scanned from vault_scans where vault = $vault` (no row → `false`). `readExits`
+  uses `{ ...defaults, ...sources }`, so a test that leaves `syncMoves` out gets `defaultSyncMoves`. Tests pass fakes on a bare Fastify, so `deps.ts` and
   `test/helpers.ts` are not touched; one boot test goes through `buildApp`.
 - **The real `syncMoves`** (`apps/api/src/exit-moves.ts`, new): `readSyncMoves(token, { from, to }, io?: Partial<SyncMovesIo>)`
   reads the token's pair Sync logs **with `transactionHash`** and returns one `MovePoint` per log, oldest first by
@@ -528,7 +627,9 @@ is left as is (the churn guard needs it). `deps.log`, outcome `exit_paused`. Int
   All imports come from `@alter/chain`'s index as it is; `packages/chain` is not changed for this.
 - `readExits(deps, accountId, sources?)` is exported and shared by `/exits`, `/habits` and chat.
 
-Steps: no vault → `{ plans: [], none: [], computedAt }`. Read events, wallet, latest Charter. Tokens = wallet tokens with
+Steps: no vault → `{ plans: [], none: [], computedAt }`. **`withdrawnScanned(vault)` false → no plan at all**: `plans: []`, and
+`none` lists every token with balance > 0 as `{ reason: "cost_pending", text: exitNoneText("cost_pending", …) }` (FIFO is
+not trusted, so never `missing_units` or a wrong average). Otherwise: read events, wallet, latest Charter. Tokens = wallet tokens with
 balance > 0 plus tokens with FIFO held > 0. Per token in parallel: pool, `typicalMovePct`, then `exitPlan` with `legs` = the
 missing legs. Reply:
 ```ts
@@ -544,9 +645,15 @@ interface ExitsResponse {
   or `paused` with `status_note` null (paused by the owner). A self-paused card does not count, so after a re-buy that leg is offered again.
 - A token is in neither list when: its holding is 0; both legs are present; or a dismissal exists with
   `(last_buy_block, last_buy_log_index) ≥ plan.lastBuy`.
-- **X/Y cache**: per `${vault}:${token}`, 10 min, `BoundedCache` of 200; concurrent reads share one fetch. A `syncMoves` that
+- **X/Y cache**: per `${vault}:${token}`, 10 min, `BoundedCache` of 200; concurrent reads share one fetch. `BoundedCache`
+  (`apps/api/src/lru.ts`) has no TTL, so each entry stores `{ at: Date.now(), move }` and is treated as missing when
+  `Date.now() − at > 600_000`. Use `Date.now()`, never `performance.now()`: the test fakes only `Date`
+  (`vi.useFakeTimers({ toFake: ["Date"] })`). A `syncMoves` that
   fails or takes over 5 s gives `move: null` (basis `default`) and is not cached. Pools, quotes and balances are never cached.
-- **Budget**: ≤ 1.5 s warm, ≤ 6 s cold (measured live in stage 8).
+- **Budget**: ≤ 1.5 s warm, ≤ 6 s cold. Tested in stage 6 with fake sources that wait (`exits.test.ts`, "GET /exits latency"):
+  4 tokens, pool 300 ms, `syncMoves` 1.5 s → cold < 6 s (only possible with the tokens read in parallel; one after the other
+  is 7.2 s), warm (X/Y cached) < 1.5 s; a `syncMoves` of 7 s → the reply comes by about 5 s with `basis: "default"`. Measured
+  live again in stage 8.
 
 ### 4.2 `POST /exits/:token/arm`
 Body (zod strict): `{ legs: ExitLegName[] (1–2, unique), edits?: { takeProfitPct?, stopLossPct?, sellPct? }, confirmSellNow?: boolean }`.
@@ -566,8 +673,13 @@ Reply 201 `{ parts: [{ card: CardRow & { tokenSymbol, sentence }, calls: Call[] 
 single `setTokenAllowedCall` when one is needed, the other part's `calls` is `[]`.
 
 ### 4.3 `POST /exits/:token/dismiss`
-No body. No current plan → the same 404 as arm. Otherwise upsert `exit_dismissals` with the plan's `lastBuy`; reply
-`{ dismissed: { tokenId, lastBuy } }`. A later `swapped` buy of the token brings the plan back.
+No body. The plan is worked out as for arm (missing legs only, dismissals ignored). Refusals, in order:
+1. Banned → 409 `Your Charter bans this stock. Take it off the banned list first.`
+2. A `none` reason (`missing_units`, `unknown_cost`, `no_legs`, `no_price`, `cost_pending`) → 409 with its `text`.
+3. No holding (`no_holding`) → 404 `You hold no {symbol} in your vault, so there is no exit plan to arm.`
+4. Both legs present (§4.1) → 409 `Nothing to dismiss: both lines are on.`
+Otherwise upsert `exit_dismissals` with the plan's `lastBuy`; reply `{ dismissed: { tokenId, lastBuy } }`. A later
+`swapped` buy of the token brings the plan back.
 
 ### 4.4 Changes to existing api code
 - **`sameRule`** (`cards.ts:61-67`): `Rule = Pick<CardRow, "conditions" | "action"> & { exit?: { leg } | null }`; adds
@@ -577,21 +689,34 @@ No body. No current plan → the same 404 as arm. Otherwise upsert `exit_dismiss
   409 `Your {symbol} {take profit|stop loss} card is already on.` (`symbol` from `deps.tokenSymbol`; every caller that arms an
   exit card passes it). It runs under the owner lock, so the api never reaches the `cards_owner_exit_leg` index (no 500).
 - **`armCard`**: when `card.exit` is set, the update that sets `status = 'armed'` also sets `exit_latched = false`,
-  `exit_line_eth = null`, `status_note = null`. Window cards: unchanged.
+  `exit_line_eth`, `exit_clear_eth`, `exit_latch_block` and `status_note` = null (§3.1). Window cards: unchanged.
 - **`POST /cards`**: after the body parses, `isCostCard(input.conditions)` → 400
   `A card that sells against what you paid comes only from an exit plan. Arm it under When to sell.` Nothing is saved. The
-  same refusal covers Watch's `once` cards (same body). `CreateBodySchema` itself is unchanged.
-- **`PATCH /cards/:id/status`**: `StatusBodySchema` = `{ status: "armed" | "paused", confirmSellNow?: boolean }`. Pausing is
-  unchanged for every card (an owner pause keeps the latch and `status_note`). Re-arming an exit card: first
+  same refusal covers Watch's `once` cards (same body, `once: true`): the check runs before any `once` handling, so a
+  cost card never gets `once`. `CreateBodySchema` itself is unchanged.
+- **`PATCH /cards/:id/status`**: `StatusBodySchema` = `{ status: "armed" | "paused", confirmSellNow?: boolean }`. Pausing a
+  window card is unchanged. **Pausing an exit card** keeps the latch columns and sets `status_note = null` (no other change), so
+  an owner-paused card is always "paused with `status_note` null" (§4.1, a present leg). Because its note is null, an
+  owner-paused stop loss no longer holds buy cards on its token (§3.5 churn guard), although its latch is kept. Without this, a fail-closed card
+  (`holding_mismatch` / `cost_unknown` note, still armed) paused by its owner would look self-paused, its leg would be offered
+  again, and re-arming the old card would then hit the leg check. Re-arming an exit card: first
   `exitCardPastLine(deps, owner, card, sources)` (`routes/exits.ts`); when it gives `pastLine` and `confirmSellNow !== true` →
   409 `{ error: "{sym} is already {p}% {below|above} what you paid: arming the {stop loss|take profit} sells {s}% at once. Tap Sell now and arm to go ahead.", pastLine: leg }`
   (the past-line note of §2.10 plus the same tail as `/exits/:token/arm`), and nothing changes. Then `armCard` (with
-  `replaceHabit: false`, since `habit` is null), which runs the leg check and resets the three columns. **Yes, re-arm needs the
+  `replaceHabit: false`, since `habit` is null), which runs the leg check and resets the exit columns. **Yes, re-arm needs the
   pastLine confirmation**: an exit card is never armed quietly past its line.
+- **`POST /cards/:id/confirm`** (a `pending_allow` card, after the signature): the body is parsed with a local
+  `ConfirmInputSchema.extend({ confirmSellNow: z.boolean().optional() })` (core's `ConfirmInputSchema` is unchanged; `wallet.ts`
+  uses it). For an exit card, after the allow check and before `armCard`: `exitCardPastLine`; `pastLine` and
+  `confirmSellNow !== true` → the same 409 as re-arm (`… Tap Sell now and arm to go ahead.`, `pastLine: leg`), and the card stays
+  `pending_allow`. The price can cross the line in the minutes between arm and signature, so the arm-time confirmation does not
+  carry over by itself; the web resends it (§6).
 - **`exitCardPastLine(deps, owner, card, sources?)`**: `exitPlan` for the card's token with `legs: [card.exit.leg]` and
   `edits: { takeProfitPct | stopLossPct: |costChangePct|, sellPct: action.sellPct }`, ignoring which legs are present and any
   dismissal. Returns `{ pastLine, p, sellPct }` of that leg, or `null` when there is no plan (any none reason, or the leg is
-  dropped). On `null` nothing is checked: the worker's fail-closed rules (§3.5, §3.6) decide.
+  dropped). On `null` nothing is checked: the worker's fail-closed rules (§3.5, §3.6) decide. When `withdrawnScanned(vault)` is
+  false it throws `HttpError(409, exitNoneText("cost_pending", …))`, so re-arm, confirm and an armed edit refuse with that text
+  and change nothing until the backfill is done (the worker would only skip with `cost_pending`, then sell quietly).
 - **`POST /cards/:id/edit`**: `EditBodySchema` = `{ priceChangePct?, costChangePct?, sizeAmount, minMinutesSinceLastTrade }.strict()`,
   exactly one of the first two.
   `EditBodySchema` also takes `confirmSellNow?: boolean` (used by cost cards only).
@@ -602,12 +727,14 @@ No body. No current plan → the same 404 as arm. Otherwise upsert `exit_dismiss
   - **Past the line**: when the card is `armed`, `exitCardPastLine` with the new numbers; `pastLine` and
     `confirmSellNow !== true` → 409 `{ error: "{sym} is already {p}% {below|above} what you paid: with this line the {stop loss|take profit} sells {s}% at once. Tap Sell now and save to go ahead.", pastLine: leg }`,
     and nothing changes. A `paused` card is not checked (it is checked when re-armed). `null` → no check.
-  - Then: `maxExposurePct` stays 0. Never sets `windowMin` or `priceChangePct`; sets `exit_latched = false`,
-    `exit_line_eth = null`, `status_note = null`; never changes `exit`.
+  - Then: `maxExposurePct` stays 0. Never sets `windowMin` or `priceChangePct`; resets the exit columns (§3.1); never changes `exit`.
   - Window card sent `costChangePct` → 400 `This card fires on a move within {windowMin} minutes, not on what you paid.`
   - The coach's resize (`coach.ts:103`) is unchanged (buys only).
-- **Filters that skip exit cards**: the `armCard` `replaceHabit` update and the `/habits/reject` pause update in `saveDecision`
-  add `isNull(cards.exit)`.
+- **Filters that skip exit cards**: none to add. The `armCard` `replaceHabit` update (`cards.ts:99-110`) and the
+  `/habits/reject` pause update in `saveDecision` (`habits.ts:290-297`) already filter on `isNotNull(cards.habit)`, and exit
+  cards have `habit = null`, so neither touches them. Do not add `isNull(cards.exit)`. The api test
+  `/habits/reject and replaceHabit leave an armed stop loss armed` stays as a **regression guard** (it goes green once the
+  stage-5 columns exist); it is not a stage-6 gate item.
 - **`routes/habits.ts:47-49`** `EditSchema`: `.partial().extend({ costChangePct: z.undefined() })`. `:119` reads
   `cardTrigger(draft.conditions)`.
 - **`FoundHabit.exit?: ExitPlan | null`**: set only when `isOwner && deps.db`, on a `side === "buy"` habit whose token has a
@@ -623,7 +750,13 @@ No body. No current plan → the same 404 as arm. Otherwise upsert `exit_dismiss
   with note = `SHOWN` + " Use only these numbers. Never call them a forecast." It emits 1 block only when `plans.length > 0`;
   otherwise note = "No exit plan: say why in one sentence from `none`, or that the owner holds no {token}." It writes 0 rows.
 - `STEP_LABEL.show_exit_plan` = "Working out when to sell". `chat.ts:253` type: the trigger fields optional.
-  `chat.ts:441-442` adds `costLinePct: c.conditions.costChangePct` and `trigger: "against what you paid"` for cost cards.
+- **`read_cards`** (`chat.ts:441-442`): for a cost card each entry adds `costLinePct: c.conditions.costChangePct` and
+  `trigger: "against what you paid"`, and has no `triggerMovePct` or `windowMinutes` keys. Window cards: unchanged (no
+  `costLinePct`, no `trigger`).
+- **`read_replay`** (`chat.ts:525-542`): right after the card is found (before the history and vault checks), when
+  `isCostCard(card.conditions)` it returns `{ content: JSON.stringify({ card_id, replay: null, note: "An exit card has no replay: it sells against what you paid." }) }`
+  and never calls `replayCard` (which throws for a cost card, §2.6). This call site never names `priceChangePct` or
+  `windowMin`, so the grep of §7 missed it; §7 now lists every `renderCard` / `replayCard` caller too.
 - System prompt, anchored by text:
   1. In the blocks list, after "show_coach (what the owner is doing wrong, each with the fix and Apply), " insert
      "show_exit_plan (when to sell each stock the owner holds: take profit and stop loss lines against what they paid, each with Arm, Change numbers and Dismiss), ".
@@ -641,8 +774,14 @@ No body. No current plan → the same 404 as arm. Otherwise upsert `exit_dismiss
   lines out from what you paid and {symbol}'s typical move. They are not a forecast, and every sale passes your Charter."
 - **`ArmTray.prepare`**: when `requests[0].request.path` starts with `/exits/`, it sends **one** POST with `requests[0].request.body`
   and pushes each `parts[i]` as `ArmPart { cardId, calls, armed: status === "armed" }`; `requests[i]` matches `parts[i]` by leg
-  order. `pending_allow`: 1 call → 1 signature, then `confirmAll` posts `/cards/:id/confirm` per part. A retry re-POSTs only when
-  `parts` is empty.
+  order. `pending_allow`: 1 call → 1 signature, then `confirmAll` posts `/cards/:id/confirm` per part with `{ txIds }`, plus
+  `confirmSellNow: true` when the arm body had it. A confirm 409 with `pastLine` (the price crossed the line while signing) shows
+  its `error` and **Sell now and arm**, which posts that confirm again (same `txIds`, no new signature) with
+  `confirmSellNow: true`. A retry re-POSTs only when `parts` is empty.
+- **Reading a 409 body** (`lib/client.ts`): `api()` still throws an `Error` whose `message` is `errorMessage(status, body)`,
+  and the error also carries `status: number` and `body: unknown` (the parsed JSON). Callers read
+  `(err as { body?: { pastLine?: ExitLegName } }).body?.pastLine`; every existing caller, which reads only `message`, is
+  unchanged. Tests build such an error as `Object.assign(new Error(text), { status: 409, body: { error: text, pastLine: leg } })`.
 - **`ExitPlanCard`** (`components/exits/exit-plan-card.tsx`, `data-testid="exit-plan"`), props
   `{ plan: ExitPlan; done?: ExitDone; onDone(tokenId, what: "armed" | "dismissed", cardIds?: string[]): void; pending?: PendingArm | null; onPending(p): void; compact?: boolean }`.
   Shows `TokenMark`, each leg's `sentence`, then leg notes and plan `notes` in order in `text-sub`; a past-line note in
@@ -669,7 +808,9 @@ No body. No current plan → the same 404 as arm. Otherwise upsert `exit_dismiss
   paused exit card back on works the same way: a 409 with `pastLine` shows the error and **Sell now and arm**.
 - **Placement**: (1) Suggestions tile: section `data-testid="exits"` titled **When to sell**, below "Fix this" and Watch, above
   the suggestion rows; loads `/exits` on mount and every 60 s; a failed fetch leaves it as it was; hidden with 0 plans.
-  (2) Habits page: `HabitCard` renders `found.exit` below its buttons under "…and sell it when…", as a compact `ExitPlanCard`.
+  (2) Habits page: `HabitCard` renders `found.exit` below its buttons under the line "…and sell it when…" (`data-testid="habit-exit"`),
+  as one compact `ExitPlanCard`, only when `found.exit` is set and `found.habit.side !== "sell"`. `HabitCard` keeps that card's
+  `done` and `pending` in its own state (no new props). `lib/types.ts` `FoundHabit` gains `exit?: ExitPlan | null`.
   (3) Chat: `BlockPayload` and `Block` get `exit_plan` (`{ type: "exit_plan"; id; plans; done?: Record<string, ExitDone>; pending?: Record<string, PendingArm> }`),
   `blockFromPayload` and `message.tsx` render `ExitPlanBlock`; `blockNote`: "(Showed the exit plan for {symbols}: {leg sentences}. The owner armed {x}. Dismissed {y}.)".
   The chat habits block does not show `exit`.
@@ -677,6 +818,23 @@ No body. No current plan → the same 404 as arm. Otherwise upsert `exit_dismiss
   - `account-bar.tsx:42`: "Alter reads the trades this wallet and its vault made on Base Sepolia and finds the buys and sells it repeats. For each stock you hold, it also suggests when to sell. Nothing is signed."
   - `habits-block.tsx:51` `sub`: "Alter looks for a stock bought at least 5 times after a drop of 0.2% or more, or sold as often after a rise."
   - `habits-place.tsx:475`: "Alter looks for a stock bought at least 5 times after a drop of 0.2% or more, or sold as often after a rise. None was, so there is no habit card yet. Each stock you hold still gets a plan for when to sell, under Suggested by Alter on your dashboard."
+
+- **Agent console** (exact; ETH with core `formatEthPrice`, percents with sentence.ts `pct`):
+  - `model.ts`: `export function costLines(events: AgentEvent[], tokenId: string): { cardId: string; lineEth: number; linePct: number }[]`:
+    for each `cardId`, the newest `card_eval` of that token with `detail.cost` and `cost.lineEth !== null`; sorted by
+    `linePct` ascending (stop loss first). No cost eval → `[]`.
+  - `price-panel.tsx`: one flat line per `costLines` entry, labelled `costLineLabel(line)` (exported from `model.ts`):
+    `Sells at {formatEthPrice(lineEth)} ETH ({pct(linePct)} vs. what you paid)`, e.g. `Sells at 0.0000188 ETH (−6% vs. what you paid)`.
+  - `sentence.ts` `card_eval`: when `detail.cost` is set and the outcome is `trigger`, `no_trigger` or `latched`:
+    `{s}: sale {formatEthPrice(priceEth)} ETH vs. line {formatEthPrice(lineEth)} ETH ({pct(linePct)}) · {latched ? "already sold at this line" : pass ? "trigger" : "no trigger"}`
+    (`priceEth` null → `{s}: no sale price vs. line …`; `lineEth` null → `… vs. line unknown ({pct(linePct)}) …`). E.g.
+    `ACME: sale 0.0000185 ETH vs. line 0.0000188 ETH (−6%) · trigger`.
+  - New `OUTCOME` texts: `stop_loss_hold` → `detail.note` with its first letter upper-cased (no note → `Your stop loss on {s} sold, so buying is held`);
+    `latched` without `cost` → `{s} card already sold at its line`; `holding_mismatch` → `{s} card is not selling: the vault holds a different amount than its trades add up to`;
+    `cost_unknown` → `{s} card is not selling: what you paid is unknown`; `exit_paused` → `{s} card paused itself: the holding is gone or too small`;
+    `cost_pending` → `{s} card waits while Alter reads the vault's past withdrawals`.
+  - `OUTCOME_LABEL`: `latched` "Sold at line", `stop_loss_hold` "Buys held", `holding_mismatch` "Holding mismatch",
+    `cost_unknown` "Cost unknown", `exit_paused` "Paused itself", `cost_pending` "Reading withdrawals".
 
 ## 7. Call sites of `priceChangePct` / `windowMin`
 From the grep over `apps/ packages/ scripts/` (127 lines; tests and `.vitest` left out). "Window" = reads `cardTrigger(c)` and keeps today's behaviour.
@@ -702,19 +860,20 @@ From the grep over `apps/ packages/ scripts/` (127 lines; tests and `.vitest` le
 | api/routes/cards.ts:34 `EditBody` | §4.4: adds `costChangePct`, exactly one of the two |
 | cards.ts:43 `CreateBody` | schema unchanged (`.extend` keeps the refine); the route refuses `costChangePct` with a 400 (§4.4) |
 | cards.ts:61-67 `sameRule` | §4.4 |
-| cards.ts:74-90 `assertCanArm`, 96-114 `armCard` | §4.4: leg check with its 409; reset of the three exit columns |
+| cards.ts:74-90 `assertCanArm`, 96-114 `armCard` | §4.4: leg check with its 409; reset of the exit columns (§3.1) |
 | cards.ts:295-306 `PATCH /cards/:id/status` | §4.4: `confirmSellNow`; pastLine check before re-arming an exit card |
 | cards.ts:340-342 edit | §4.4 cost branch: `costChangePct` with the card's sign; never sets `priceChangePct` |
 | api/routes/chat.ts:253 | trigger fields optional |
-| chat.ts:441-442 | §5: `costLinePct`, `trigger: "against what you paid"`; window fields left out when undefined |
+| chat.ts:441-442 `read_cards` | §5: `costLinePct`, `trigger: "against what you paid"`; window fields left out when undefined |
+| chat.ts:525-542 `read_replay` (calls `replayCard`) | §5: a cost card returns `{ card_id, replay: null, note: "An exit card has no replay: it sells against what you paid." }` before `replayCard` |
 | api/routes/habits.ts:47-49 `EditSchema` | §4.4: `.extend({ costChangePct: z.undefined() })` |
 | habits.ts:119 | `cardTrigger(draft.conditions)` for the narrowed type |
 | habits.ts:336 | habit cards only; no change |
 | web app/(app)/chat/blocks/habits-block.tsx:125 | habit drafts are window; `windowMin ?? 0` only if the types force it |
 | web app/(app)/chat/chat-lib.ts:34 | `HabitEdit` window only; no change |
-| web components/agent-console/model.ts:220-239 `triggerLine`, `ruleFromEvals` | cost: no window line; `ruleFromEvals` returns null without `detail.trigger`; add `costLine(evals)` → `{ lineEth }` from `detail.cost` |
-| agent-console/price-panel.tsx:55,140 | cost: flat line at `cost.lineEth`, label "Sells at {lineEth} ({±pct}% vs. what you paid)" |
-| agent-console/sentence.ts:167-168 | `detail.cost` branch: "{s}: sale {priceEth} vs. line {lineEth} ({linePct}%) · {latched ? 'already sold at this line' : pass ? 'trigger' : 'no trigger'}"; outcome `stop_loss_hold` shows `detail.note` |
+| web components/agent-console/model.ts:220-239 `triggerLine`, `ruleFromEvals` | cost: no window line; `ruleFromEvals` skips evals without `detail.trigger` (as today); add `costLines` (§6, agent console) |
+| agent-console/price-panel.tsx:55,140 | cost: a flat line per `costLines` entry, label from `costLineLabel` (§6, agent console) |
+| agent-console/sentence.ts:167-168 | `detail.cost` branch and the new outcomes, exact texts in §6 (agent console) |
 | web components/arm/model.ts:37 | habit edits only; no change |
 | web components/dashboard/your-cards.tsx:253 | cost card opens `EditTray mode="exit"` (§6); a window card passes `windowMin ?? 0` |
 | web components/habits/edit-tray.tsx:13,25,58,83,88 | `mode="exit"` (§6) |
@@ -723,12 +882,33 @@ From the grep over `apps/ packages/ scripts/` (127 lines; tests and `.vitest` le
 | habits/make-card-tile.tsx:216-217 | the equality adds `costChangePct`, or the tile filters out cost cards |
 | habits/make-card.ts:46-92 `formFromDraft`, `cardFromForm` | window only; guard `formFromDraft` with `isCostCard` |
 | habits/model.ts:10,21,29,50,73,83 | habit edits, window; no change |
-| web lib/card-size.ts:27 `moveWord` | callers pass `costChangePct` for cost cards: "Rise" = take profit, "Drop" = stop loss |
+| web lib/card-size.ts:27 `moveWord` | unchanged function; callers pass `costChangePct` for cost cards (`moveWord(4)` "Rise" = take profit, `moveWord(-6)` "Drop" = stop loss), never `priceChangePct ?? 0` (which gives "Rise" for a stop loss) |
 | web lib/habits.ts:67-119 `EditForm` | habit drafts only; no change |
 | web lib/types.ts:80-81 `CardConditions` | §6 |
 | types.ts:225 (`Habit.windowMin`) | no change |
 | scripts/base-smoke-run.ts:434-572 | window cards only; no change |
 | scripts/smoke-run-lib.ts:18,155,434,473-481 | window only; local type keeps both required; no change |
+
+**Every other `renderCard` / `replayCard` caller** (grep `renderCard\|replayCard` over `apps/ packages/ scripts/`, tests
+left out). `renderCard` handles cost cards itself (§2.5), so a caller needs no branch; `replayCard` throws on one (§2.6), so
+each of its callers must never pass a cost card.
+
+| file:line | Call | Cost-card branch |
+|---|---|---|
+| apps/api/src/compile.ts:195 | `renderCard` | none: compile makes window cards only |
+| api/routes/activity.ts:305 | `renderCard` | none: renders an exit card's cost sentence |
+| api/routes/approvals.ts:172 | `renderCard` | none: an exit card's ask shows its cost sentence |
+| api/routes/cards.ts:177, 198 | `renderCard` | none: the edit's new `sourceText` and the list sentence come out in cost words |
+| api/routes/decisions.ts:50 | `renderCard` | none |
+| api/routes/habits.ts:137, 234, 353 | `renderCard` | none: habit cards are window cards |
+| api/routes/habits.ts:138, 270 | `replayCard` | none: `draft` and the `saveDecision` card come from a habit (window); `EditSchema` refuses `costChangePct` (§4.4) |
+| api/routes/suggestions.ts:37, 106, 116 | `renderCard` | none: suggestions are window cards |
+| api/routes/chat.ts:542 `read_replay` | `replayCard` | **§5: returns `replay: null` for a cost card first** |
+| core/suggest.ts:134 `scoreRule` | `replayCard` | none: `candidateRules` makes window rules only (§2.6) |
+| web components/arm/model.ts:97 | `renderCard` | none: an exit leg's draft renders its cost sentence |
+| web habits/make-card.ts:96 | `renderCard` | none: the make-card form builds window cards only |
+| web habits/model.ts:37 | `renderCard` | none |
+| web habits/model.ts:102 | `replayCard` | none: `found.draft` is a habit draft (window) |
 
 ## 8. Fixtures and sample jobs
 
@@ -757,17 +937,21 @@ symbol `tTEST`; events as `(block, logIndex)`):
 | `S-SMALL` (decimals 8, charter null, pool `{13, 100}`) | held 100000 raw at cost 1.3e14 wei (avg 0.13) | TP share 37 (`floor`), SL share 41 (`floor`) |
 | `S-DUST` | held 60000 raw at cost 7.8e13 wei | TP and SL share 100 (`all`) |
 | `S-TINY` | held 30000 raw at cost 3.9e13 wei | `no_legs`, reason = both "too small" texts joined |
+| `S-DUST-THIN` | S-DUST's holding; pool `{ ethReserve: 0.0091, tokenReserve: 0.07 }` (spot 0.13); charter `{ bannedTokens: [], maxTradeAmount: 1, maxSlippageBps: 100 }` | `maxSellUnits` 0.00049644 (82.7% of 0.0006): TP share 62, SL 69 (`floor`, not `all`), sellUnits 37200 / 41400, each with the floor note then the dust-kept note (`{L}` 1) |
 
 Moves fixture `M6`: start `2026-01-01T00:00:00Z`; for window k = 0..5, point A at `+4h·k + 10 min` repeats the previous
 point's price (100 for the first; hash null), point B at `+20 min` is A × 1.02 (hash `0xo{k}`, others). Windows 0–3 also get
 point C at `+30 min`, B × 1.10 (hash `0xOWN{k}` upper case; the own set holds `0xown{k}`).
 Expected `{ medianPct: 2, windows: 6 }`. `M5` = windows 0–4 only → null. `M0` = 6 windows each with others steps 100 → 102 → 100 → null.
 
-**Sample jobs** (stage 8, live; numbers to match):
+**Sample jobs** (stage 8, live; numbers to match). Stage-8 mover runs hold **MOVER_LOCK** (`MOVER_LOCK_KEY = 0x414c4d56`,
+defined in `docs/watch/contract.md`; the mover takes it with `pg_advisory_lock` before it sends), or the Watch follower is
+stopped for the run. Never send with the mover key while the follower runs without the lock.
 1. **tAAPL (19 buys, 6 sells)**: heldUnits 1152231, avg cost 7.55 ETH a token (`avgCostWeiPerWhole` 7552116674738930908), share 25
    from 6 sells, note "You usually sell 25% of your tAAPL (median of 6 sells)." Basis stated. Arm both → 2 parts. Mover pushes the
-   quote past X plus the sale's impact: exactly 1 sell (tx hash, held before and after), latch on; 3 more ticks, 0 sells; down under
-   the stored line and up again, 1 more sell. Chat transcript of "when should I sell tAAPL?" with the block. Change numbers (X
+   quote past X plus the sale's impact: exactly 1 sell (tx hash, held before and after), latch on, with `exit_clear_eth` logged;
+   3 more ticks, 0 sells (the latch holds although the next quote is under the line); others push spot under the stored
+   `exit_clear_eth`, then up past X again: 1 more sell. Chat transcript of "when should I sell tAAPL?" with the block. Change numbers (X
    edited) on arm, Dismiss, one small tAAPL buy: the plan returns.
 2. **tTSLA (12 buys, 3 sells of 455,333, 341,500, 260,869)**: share 25 from the median 24.9999 of the 3 sells, `shareFrom: "usual"`,
    note "(median of 3 sells)". The median rule itself is proved by `S-SHARE`. Screenshot beside the tTSLA buy habit if one is found.
@@ -777,7 +961,8 @@ Expected `{ medianPct: 2, windows: 6 }`. `M5` = windows 0–4 only → null. `M0
 
 ## 9. Acceptance tests
 Written now, before building. Stage-3 gate: each runs red against stubs that export every name in this file and throw
-`Error("not implemented: {name}")` (for example `not implemented: readExits`). Existing tests stay green at every stage.
+`Error("not implemented: {name}")` (for example `not implemented: readExits`), or against a missing stage-5 column
+(`column "exit" of relation "cards" does not exist`). Existing tests stay green at every stage.
 
 ### Stage 4 — core
 **`packages/core/src/exit-schema.test.ts`**
@@ -821,18 +1006,22 @@ Written now, before building. Stage-3 gate: each runs red against stubs that exp
 - `per-trade limit 0.25 → take profit asks, stop loss doesn't, note text`
 - `slippage 50 bps caps the share to 20 with the note`; `slippage 30 bps drops both legs → no_legs too thin`
 - `S-SMALL floor raise 37 and 41 with the note`; `S-DUST sells 100% with the dust note`; `S-TINY no_legs with both reasons`
+- `S-DUST-THIN: dust over the slippage cap keeps the floor share with the dust-kept note`
+- `formatEthPrice trims trailing zeros (0.26, 0.000042)`
 - `banned (any case) → banned with its text`; `missing_units and unknown_cost texts`; `no holding → no_holding`; `pool 0 → no_price`
 - `unknown-cost note and sells sized from the balance (25% of 1200 = 300)`
 - `usual share note vs default share note`; `measured vs default basis note`; `legs param gives only the missing leg`
 - `edits replace X, Y and share (shareFrom "edit")`
 - `exitBoundIssues`: each bound with only a floor, no plan; every broken bound listed, in order; none for edits inside the bounds
-- `exitEditIssues`: one case per message of §2.10, including `sellPct 30.5` and `below minSellPct`
+- `exitEditIssues`: one case per message of §2.10, including `sellPct 30.5` and `below minSellPct`; `both legs below their
+  minSellPct: one message each, stop loss first`
+- `exitNoneText cost_pending`
 - `real tAAPL plan: avg 7.55, share 25 from 6 sells, usual-share note exact` (pool with spot = the average cost: `tokenReserve 1`, `ethReserve 7.552116674738931`)
 
 **`packages/core/src/exit-match.test.ts`**
 - `cost card passes at the quote line and not 1% short` (take profit and stop loss)
 - `EXIT_EPS: exactly at the line passes`
-- `latched card never passes and says when it re-arms`
+- `latched card never passes and says when it re-arms`; `the latched words use clearEth when given`
 - `null or 0 quote → COST_NO_QUOTE`; `null avg → COST_UNKNOWN`
 - `checkCard order: cost_change, cooldown, exposure`; `window cards unchanged`
 
@@ -842,6 +1031,9 @@ Written now, before building. Stage-3 gate: each runs red against stubs that exp
 
 ### Stage 5 — worker (`apps/worker/src/exits.test.ts`, real DB, fake `ChainOps`)
 - `take profit fires once per crossing; 3 more ticks above give 0 sells`
+- `a take profit's own sale doesn't clear its latch (x·y=k pool)`: fires at line × (1 + impact), the pool moves by the sale
+  (the next quote is under the line), 3 more ticks keep the latch with 0 sells; others push spot under `exit_clear_eth`: clear;
+  back up past the line: 1 more sell
 - `quote under the stored line, then above: 1 more sell`
 - `the stored line, not a recomputed one, clears the latch` (an own re-buy lowers the cost; no clear)
 - `a recovery inside the trade gap still clears; updated_at unchanged`
@@ -849,18 +1041,28 @@ Written now, before building. Stage-3 gate: each runs red against stubs that exp
 - `clear-first runs before token_busy: a stop loss sells and the latched take profit still clears`
 - `clear-first runs before backing_off: a refused latched card clears on a recovery`
 - `clear-first runs before waiting_approval: a latched card with a pending ask clears when the quote crosses back`
-- `revert clears the latch`; `NOT_FOUND settle clears`; `orphan clears`; `expired ask clears`; `declined ask clears`; `UNKNOWN keeps`; `pending ask keeps`
+- `revert clears the latch`; `NOT_FOUND settle clears`; `expired ask clears`; `declined ask clears`; `UNKNOWN keeps`; `pending ask keeps`
+- `orphan keeps the latch without a nonce check`; `orphan confirmed not sent clears, then the card may sell once`;
+  `orphan with a pending agent transaction keeps`
 - `only the newest intent may clear`
 - `crash after send (LockLost before the decision): no second send next tick`
+- `crash after send: past the orphan window and the cooldown, with the sale stored, 0 more sells`
 - `latch writes don't move updated_at`
 - `stop loss runs before take profit and before a dip-buy card on the same token`
 - `dip-buy + stop loss on one falling series: 1 sell, 0 buys until q > stored line, then buys allowed` (outcome `stop_loss_hold`, exact note)
+- `a sold-out stop loss clears on spot, not a one-token quote (AMM)`: a thin AMM pool (under 1 whole token deep) with a
+  stop loss at `sellPct` 100: it sells the whole holding, pauses itself next tick (balance 0) and keeps the latch; others push
+  spot above the stored line while a one-token quote stays far under it; the latch clears and the dip buy runs
+- `an owner-paused latched stop loss holds no buys; a worker-paused one does`
+- `dust is sold only when the whole balance fits the slippage cap (AMM)`: 3 ACME in a 400-ACME pool, the floor raise sells 79% (2.37), not 100%
 - `balance < held: 0 intents, holding_mismatch, exact status_note; cleared when it no longer applies`
 - `known cost under 50%: cost_unknown with its status_note`
-- `remainder under F sells 100%`; `sale under F pauses with the note`; `balance 0 pauses with the note`; `pause keeps the latch`
+- `remainder under F sells 100%`; `whole holding under F pauses with the note`; `balance 0 pauses with the note`; `pause keeps the latch`
+- `a floor-raised stop loss that gaps 10% past its line sells the smallest share over F (50%), not a pause`
 - `no quote → no_price`
 - `TokenWithdrawn is stored as kind withdrawn with lower-case token`; `backfill sets withdrawn_scanned and deletes nothing`;
-  `before backfill: cost_pending` (fake `ChainOps` without `readWithdrawn`: no RPC); `with ChainOps.readWithdrawn, the tick backfills once, then sells from the shrunk lots`
+  `before backfill: cost_pending` (fake `ChainOps` without `readWithdrawn`: no RPC); `with ChainOps.readWithdrawn, the tick backfills once, then sells from the shrunk lots`;
+  `a vault with no card is backfilled too`
 - `card_eval carries cost and parses with AgentEventDetailSchemas`
 - `a cost card runs end to end through runCard and reads no price_points window`
 - `migration: old cards have exit null, exit_latched false`; `unique index refuses a second armed leg of the same kind`
@@ -871,6 +1073,8 @@ Written now, before building. Stage-3 gate: each runs red against stubs that exp
 - `per-leg filtering: armed, pending_allow, owner-paused count; self-paused does not`
 - `each none reason with its text`; `fail closed: balance < held → missing_units, no plan`
 - `X/Y cache: second call within 10 min makes 0 syncMoves calls; at 10 min + 1 ms makes 1`; `a failed syncMoves is not cached`
+- `withdrawals not scanned yet: cost_pending for every held token, never missing_units; arm and re-arm → 409 with that text`
+- `GET /exits latency`: `cold < 6 s with 4 slow tokens (parallel)`, `warm < 1.5 s`; `a syncMoves over 5 s gives basis default`
 - `both legs arm with the same share: 2 parts, 1 call, no 409`
 - `one leg, then the other`
 - `a present leg → 409`; `banned → 409`; `no holding → 404`
@@ -878,16 +1082,24 @@ Written now, before building. Stage-3 gate: each runs red against stubs that exp
 - `pastLine → 409 without confirmSellNow, 201 with it`
 - `MAX_ARMED_CARDS: 9 armed and 2 legs → 409`
 - `dismiss, then a later buy brings the plan back`; `dismiss with no plan → 404`
+- `dismiss: a none reason → 409 with its text; both legs on → 409 Nothing to dismiss`
 - `edit: cost card keeps its sign; priceChangePct on a cost card → 400; costChangePct on a window card → 400; latch columns reset; exit unchanged`
 - `edit bounds on a cost card come from exitBoundIssues, with no plan for the token`
 - `an edit that moves an armed line past the quote needs confirmSellNow; a paused card does not`
 - `costChangePct on POST /cards → 400 with its sentence; nothing saved`
 - `re-arm with a second armed leg of the same kind → 409, not 500`; `re-arm clears status_note and the latch columns`;
-  `re-arm past the line needs confirmSellNow`; `pausing an exit card needs no check and keeps its columns`
-- `/habits/reject and replaceHabit leave an armed stop loss armed`
+  `re-arm past the line needs confirmSellNow`; `pausing an exit card needs no check and keeps its columns`;
+  `pausing a fail-closed exit card clears its note, so its leg is not offered again`
+- `confirm of a pending_allow leg that is now past its line needs confirmSellNow`
+- `costChangePct on POST /cards with once: true → the same 400`
+- `/habits/reject and replaceHabit leave an armed stop loss armed` (**regression guard only**, not a stage-6 gate item: the
+  existing `isNotNull(cards.habit)` filters already make it pass once the stage-5 columns exist, §4.4)
 - `FoundHabit.exit only for the owner, only on buy habits; a readExits throw gives null`
 - `ruleKeyOf unchanged for window cards`
 - `buildApp boots with exitRoutes`
+
+**`apps/api/src/exit-sources.test.ts`** (`exit-moves.js` mocked)
+- `the default syncMoves is defaultSyncMoves, not syncLogsCached`
 
 **`apps/api/src/exit-moves.test.ts`** (fake `SyncMovesIo`, no chain)
 - `keeps every log's hash, lower case, oldest first, with the block's time`
@@ -899,6 +1111,8 @@ Written now, before building. Stage-3 gate: each runs red against stubs that exp
 - `show_exit_plan emits 1 exit_plan block and writes 0 rows`
 - `show_exit_plan filters by symbol, case ignored`; `no plan → no block, note asks for one sentence from none`
 - `system prompt holds the three new lines`
+- `read_replay on an exit card returns replay null with its note, never throws`
+- `read_cards gives a cost card costLinePct and trigger, and no window fields`
 
 ### Stage 7 — web (vitest + testing-library)
 **`apps/web/components/exits/exit-plan-card.test.tsx`**
@@ -908,13 +1122,24 @@ Written now, before building. Stage-3 gate: each runs red against stubs that exp
 - `Dismiss line`; `armed line`; `error shows the api sentence`
 - `notes in order; past-line note has data-testid past-line`
 - `Change numbers checks bounds with the core messages and keeps edits` (only the changed field: `edits: { takeProfitPct: 10 }`)
+- `a confirm 409 with pastLine shows its error and Sell now and arm resends the confirm with confirmSellNow, no second signature`
 
 **`apps/web/components/dashboard/exits-section.test.tsx`**
 - `When to sell section loads /exits, hidden with 0 plans, kept on a failed refetch`
 - `exit card pencil opens EditTray mode exit and posts costChangePct`
+- `an edit 409 with pastLine shows its error and Sell now and save posts the same body with confirmSellNow`
+- `turning a paused exit card on: a 409 with pastLine shows Sell now and arm, which sends confirmSellNow`
+
+**`apps/web/components/agent-console/exit-console.test.ts`** (new)
+- `card_eval with cost: trigger, no trigger and latched sentences` (exact texts of §6, agent console)
+- `stop_loss_hold shows the note, first letter upper-cased`; `new outcomes have labels`
+- `costLines: newest per card, stop loss first, none without cost`; `costLineLabel text`
 
 **`apps/web/app/(app)/chat/blocks/exit-plan-block.test.tsx`**
 - `exit_plan payload renders ExitPlanCard per plan`; `blockNote text`
+
+**`apps/web/components/exits/exit-habit-card.test.tsx`**
+- `a buy habit with found.exit shows "…and sell it when…" and one exit plan`; `a sell habit or exit null shows none`
 
 **`apps/web/components/exits/exit-wording.test.tsx`**
 - `account bar wording`; `habits block sub`; `habits empty line` (the 3 exact strings of §6)

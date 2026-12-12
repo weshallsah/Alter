@@ -52,7 +52,7 @@ test("compose key separation: sentinels reach only the services that need them",
     });
     const config = JSON.parse(out) as { services: Record<string, { env_file?: unknown; environment?: Record<string, string | null> }> };
 
-    for (const name of Object.keys(ALLOWED)) assert.ok(config.services[name], `service ${name} is missing`);
+    for (const name of Object.keys(ALLOWED)) assert.ok(config.services[name], `not implemented: compose service ${name} (contract §10, stages 6-7)`);
 
     for (const [name, svc] of Object.entries(config.services)) {
       assert.equal(svc.env_file, undefined, `service ${name} has an env_file`);

@@ -79,10 +79,10 @@ describe("completeJson", () => {
 
 describe("prices", () => {
   it("unknown model refuses: costUsd with claude-unknown → UnknownModelError", () => {
-    expect(() => costUsd(usage({ model: "claude-unknown" }))).toThrow(UnknownModelError);
+    expect(() => costUsd(usage({ model: "claude-unknown" })), "not implemented: costUsd refuses an unknown model (contract §4, stage 5)").toThrow(UnknownModelError);
   });
   it("worstCaseUsd with an unknown model → UnknownModelError", () => {
-    expect(() => worstCaseUsd("claude-unknown", "x", 1000)).toThrow(UnknownModelError);
+    expect(() => worstCaseUsd("claude-unknown", "x", 1000), "not implemented: worstCaseUsd refuses an unknown model (contract §4, stage 5)").toThrow(UnknownModelError);
   });
   it('worstCaseUsd("claude-haiku-5-5", "x".repeat(3000), 1000) = 0.0006', () => {
     expect(worstCaseUsd(HAIKU, "x".repeat(3000), 1000)).toBeCloseTo(0.0006, 10);
@@ -96,7 +96,7 @@ describe("prices", () => {
     expect(costUsd(u)).toBeCloseTo(0.1 + 0.5 + 0.01 + 0.125, 10);
   });
   it("lists Haiku 5.5 and Opus 5.5 with the contract's prices", () => {
-    expect(PRICES[HAIKU]).toEqual({ inPerMTok: 0.1, outPerMTok: 0.5, cacheReadPerMTok: 0.01, cacheWritePerMTok: 0.125 });
+    expect(PRICES[HAIKU], "not implemented: PRICES (contract §4, stage 5)").toEqual({ inPerMTok: 0.1, outPerMTok: 0.5, cacheReadPerMTok: 0.01, cacheWritePerMTok: 0.125 });
     expect(PRICES["claude-opus-5-5"]).toEqual({ inPerMTok: 4, outPerMTok: 20, cacheReadPerMTok: 0.2, cacheWritePerMTok: 5 });
   });
 });

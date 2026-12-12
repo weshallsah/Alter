@@ -5,7 +5,7 @@ import { schema } from "@alter/db";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BetaMessage, ChatModel, ChatTurnRequest } from "./llm/chat.js";
 import { SYSTEM_PROMPT, TOOLS } from "./routes/chat.js";
-import { addCharter, addVault, exitApp, type ExitApp } from "./test/exit-app.js";
+import { addCharter, addExitCard, addVault, exitApp, type ExitApp } from "./test/exit-app.js";
 import { signIn, testAccount, TOKEN, tokenAddr } from "./test/helpers.js";
 
 type Recorded = { content: BetaMessage["content"]; stop_reason: BetaMessage["stop_reason"] };
@@ -126,6 +126,34 @@ describe("show_exit_plan", () => {
     const [result] = (toolResults(model) as any[]).map((r) => JSON.parse(r.content));
     expect(result).toMatchObject({ shown: "exit_plan", plans: [] });
     expect(result.note).toBe("No exit plan: say why in one sentence from `none`, or that the owner holds no tNVDA.");
+  });
+});
+
+describe("read tools on exit cards (§5)", () => {
+  it("read_replay on an exit card returns replay null with its note, never throws", async () => {
+    const tp = await addExitCard(x, alice.accountId, TOKEN, "take_profit");
+    model.script = [
+      { content: [use("r1", "read_replay", { card_id: tp.id })], stop_reason: "tool_use" },
+      { content: [text("An exit card has no replay.")], stop_reason: "end_turn" },
+    ];
+    await chat("replay my take profit card");
+    const [r] = toolResults(model) as any[];
+    expect(r.is_error ?? false).toBe(false);
+    expect(JSON.parse(r.content)).toEqual({ card_id: tp.id, replay: null, note: "An exit card has no replay: it sells against what you paid." });
+  });
+
+  it("read_cards gives a cost card costLinePct and trigger, and no window fields", async () => {
+    const sl = await addExitCard(x, alice.accountId, TOKEN, "stop_loss");
+    model.script = [
+      { content: [use("c1", "read_cards", {})], stop_reason: "tool_use" },
+      { content: [text("ok")], stop_reason: "end_turn" },
+    ];
+    await chat("what cards do I have?");
+    const [r] = toolResults(model) as any[];
+    const entry = JSON.parse(r.content).cards.find((c: { id: string }) => c.id === sl.id);
+    expect(entry).toMatchObject({ costLinePct: -6, trigger: "against what you paid", side: "sell", sellPctOfHolding: 25 });
+    expect(entry).not.toHaveProperty("triggerMovePct");
+    expect(entry).not.toHaveProperty("windowMinutes");
   });
 });
 

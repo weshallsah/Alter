@@ -76,3 +76,7 @@ used only when it has no missing 5-minute bar: all three tickers have 19 `null` 
   suffix removed; `url` is the Google News link as recorded.
 - `news/job3-routine.json`: 3 routine TSLA headlines (The Motley Fool, Yahoo! Finance Canada, Stock Traders
   Daily) from `google-tsla.xml` items 12, 26 and 78, same treatment.
+  Sample job 3 is AAPL (quiet AAPL bars), and these TSLA headlines are injected under ticker AAPL **on purpose**
+  (contract §5 Fixtures): no AAPL news was recorded, the job tests that routine news does not move Watch, and a
+  headline about another company scores strength 0 ("not about this company"), so it cannot be bad or good news
+  for AAPL.

@@ -27,10 +27,16 @@ export interface FakeExitWorld {
   syncError: Error | null;
   /** When set, events() throws it. */
   eventsError: Error | null;
+  /** Vaults whose TokenWithdrawn backfill has not run (withdrawnScanned → false). Default: every vault is scanned. */
+  unscanned: Set<string>;
+  /** Milliseconds pool() and syncMoves() wait before they answer (the latency test). */
+  delays: { pool: number; syncMoves: number };
 }
 
+const wait = (ms: number) => (ms > 0 ? new Promise<void>((r) => setTimeout(r, ms)) : Promise.resolve());
+
 export function fakeWorld(): FakeExitWorld {
-  return { events: new Map(), balances: new Map(), pools: new Map(), moves: new Map(), syncCalls: [], syncError: null, eventsError: null };
+  return { events: new Map(), balances: new Map(), pools: new Map(), moves: new Map(), syncCalls: [], syncError: null, eventsError: null, unscanned: new Set(), delays: { pool: 0, syncMoves: 0 } };
 }
 
 export function sourcesOf(w: FakeExitWorld): ExitSources {
@@ -43,12 +49,17 @@ export function sourcesOf(w: FakeExitWorld): ExitSources {
       return { tokens: [...(w.balances.get(vault.toLowerCase()) ?? new Map<string, bigint>())].map(([tokenId, balance]) => ({ tokenId, balance })) };
     },
     async pool(token) {
+      await wait(w.delays.pool);
       return w.pools.has(token) ? w.pools.get(token)! : null;
     },
     async syncMoves(token) {
       w.syncCalls.push(token);
+      await wait(w.delays.syncMoves);
       if (w.syncError) throw w.syncError;
       return w.moves.get(token) ?? [];
+    },
+    async withdrawnScanned(vault) {
+      return !w.unscanned.has(vault.toLowerCase());
     },
   };
 }
@@ -62,8 +73,14 @@ export interface ExitApp {
   close(): Promise<void>;
 }
 
-/** routes: which of exits, chat to register besides auth, cards and habits. */
-export async function exitApp(extra: Partial<AppDeps> = {}, routes: { exits?: boolean; chat?: boolean } = { exits: true }): Promise<ExitApp> {
+/**
+ * routes: which of exits, chat to register besides auth, cards and habits. omitSources: fakes left out, so the routes use
+ * their defaults for those (exit-sources.test.ts leaves out syncMoves).
+ */
+export async function exitApp(
+  extra: Partial<AppDeps> = {},
+  routes: { exits?: boolean; chat?: boolean; omitSources?: (keyof ExitSources)[] } = { exits: true },
+): Promise<ExitApp> {
   const db = await createTestDatabase();
   const chain = fakeChain();
   const world = fakeWorld();
@@ -89,7 +106,9 @@ export async function exitApp(extra: Partial<AppDeps> = {}, routes: { exits?: bo
   });
   registerSession(app, deps);
   registerRateLimit(app, deps);
-  const withSources = { ...deps, exitSources: sourcesOf(world) };
+  const sources: Partial<ExitSources> = sourcesOf(world);
+  for (const k of routes.omitSources ?? []) delete sources[k];
+  const withSources = { ...deps, exitSources: sources };
   app.register(authRoutes, deps);
   // cardRoutes, habitRoutes and exitRoutes all take exitSources (§4.4): re-arm and edit check pastLine, /habits sets FoundHabit.exit.
   app.register(cardRoutes, withSources);
@@ -154,13 +173,16 @@ export async function addExitCard(
     })
     .returning();
   await x.db.db.execute(
-    sql`update cards set "exit" = ${JSON.stringify({ leg })}::jsonb, status_note = ${o.statusNote ?? null}, exit_latched = ${o.latched ?? false}, exit_line_eth = ${o.latched ? 0.001 : null} where id = ${row!.id}`,
+    sql`update cards set "exit" = ${JSON.stringify({ leg })}::jsonb, status_note = ${o.statusNote ?? null}, exit_latched = ${o.latched ?? false},
+      exit_line_eth = ${o.latched ? 0.001 : null}, exit_clear_eth = ${o.latched ? 0.000995 : null}, exit_latch_block = ${o.latched ? 1 : null} where id = ${row!.id}`,
   );
   return row!;
 }
 
 /** Raw columns of one card, exit columns included. */
 export async function cardRow(x: ExitApp, id: string) {
-  const r = await x.db.db.execute(sql`select status, conditions, action, "exit", exit_latched, exit_line_eth, status_note, updated_at from cards where id = ${id}`);
+  const r = await x.db.db.execute(
+    sql`select status, conditions, action, "exit", exit_latched, exit_line_eth, exit_clear_eth, exit_latch_block, status_note, updated_at from cards where id = ${id}`,
+  );
   return r.rows[0] as Record<string, unknown> | undefined;
 }

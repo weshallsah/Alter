@@ -24,6 +24,8 @@ export const EXIT_MIN_WINDOWS = 6;
 export const EXIT_WINDOW_MIN = 240;
 export const EXIT_DEFAULT_SELL_PCT = 25;
 export const EXIT_EPS = 1e-9;
+/** §3.4: a latched take profit clears only when spot is this % under min(line, the spot its own sale left). */
+export const EXIT_CLEAR_MARGIN_PCT = 0.5;
 
 /** max(1, round2(0.3 + bps/100 + 0.5)); null bps counts as 0. */
 export function takeProfitFloorPct(_maxSlippageBps: number | null): number {
@@ -183,7 +185,8 @@ export interface ExitPlan {
   sentence: string;
   lastBuy: { block: string; logIndex: number };
 }
-export type ExitNoneReason = "banned" | "no_holding" | "missing_units" | "unknown_cost" | "no_legs" | "no_price";
+/** cost_pending never comes from exitPlan: the api gives it while the vault's withdrawals are not scanned (§4.1). */
+export type ExitNoneReason = "banned" | "no_holding" | "missing_units" | "unknown_cost" | "no_legs" | "no_price" | "cost_pending";
 export type ExitPlanResult = { plan: ExitPlan } | { plan: null; code: ExitNoneReason; reason: string };
 
 export function exitPlan(_input: ExitPlanInput): ExitPlanResult {

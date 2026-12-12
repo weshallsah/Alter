@@ -106,6 +106,35 @@ describe("ExitPlanCard", () => {
     await waitFor(() => expect(api).toHaveBeenCalledWith(ARM_PATH, "POST", { legs: ["stop_loss"], confirmSellNow: true }));
   });
 
+  it("a confirm 409 with pastLine shows its error and Sell now and arm resends the confirm with confirmSellNow, no second signature", async () => {
+    const msg = "tAAPL is already 7.5% below what you paid: arming the stop loss sells 25% at once. Tap Sell now and arm to go ahead.";
+    const confirms: unknown[] = [];
+    api.mockImplementation(async (path: string, _method?: string, body?: unknown) => {
+      if (path === "/wallet") return { wallet: { perTradeLimit: 2, dailyCap: 10 } };
+      if (path === ARM_PATH) return { parts: [part("c1", "pending_allow", [ALLOW_CALL])] };
+      if (path === "/cards/c1/confirm") {
+        confirms.push(body);
+        // The price crossed the stop line while the owner was signing.
+        if (confirms.length === 1) throw Object.assign(new Error(msg), { status: 409, body: { error: msg, pastLine: "stop_loss" } });
+        return { card: { id: "c1", status: "armed" } };
+      }
+      return {};
+    });
+    show();
+    fireEvent.click(screen.getByRole("button", { name: "Arm stop loss only" }));
+    const tray = await armInTray();
+    fireEvent.click(await within(tray).findByRole("button", { name: "Sign" }));
+    expect(await screen.findByText(msg)).toBeTruthy();
+    expect(onDone).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("button", { name: "Sell now and arm" }));
+    await waitFor(() => expect(confirms).toHaveLength(2));
+    expect(confirms[1]).toMatchObject({ confirmSellNow: true });
+    expect((confirms[1] as { txIds?: unknown }).txIds).toEqual((confirms[0] as { txIds?: unknown }).txIds);
+    expect(w.wallet.signCall).toHaveBeenCalledTimes(1);
+    expect(api.mock.calls.filter(([p]) => p === ARM_PATH)).toHaveLength(1);
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith(EXIT_TOKEN, "armed", ["c1"]));
+  });
+
   it("Cancel in the confirm state goes back and sends nothing", () => {
     show(exitPlanFixture({ pastLine: true }));
     fireEvent.click(screen.getByRole("button", { name: "Arm both" }));

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatMessage } from "@/app/(app)/chat/chat-lib";
 import type { Wallet } from "@/lib/wallet";
 import { fakeWallet } from "@/test/fake-wallet";
-import { markSeen, readSeen, seenKey, SEEN_MAX, unseenAlerts, useWatchAlerts, watchMessage, WATCH_POLL_MS } from "./watch-dock";
+import { markSeen, onWatchChat, openWatchChat, readSeen, seenKey, SEEN_MAX, unseenAlerts, useWatchAlerts, WATCH_CHAT_EVENT, watchMessage, WATCH_POLL_MS } from "./watch-dock";
 import type { AlertView } from "./watch-list";
 
 // Acceptance tests, docs/watch/contract.md §12 (dock), green at stage 9.
@@ -13,8 +13,8 @@ const api = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/client", async (orig) => ({ ...(await orig<object>()), api }));
 const w = vi.hoisted(() => ({ wallet: null as unknown as Wallet }));
 vi.mock("@/lib/wallet", async (orig) => ({ ...(await orig<object>()), useWallet: () => w.wallet }));
-/** The chat hook, replaced: the dock's only Watch call into it is insertLocal. */
-const chat = vi.hoisted(() => ({ insertLocal: vi.fn(), messages: [] as unknown[], streaming: false }));
+/** The chat hook, replaced: the dock's Watch calls into it are insertLocal and send(text, { watch }). */
+const chat = vi.hoisted(() => ({ insertLocal: vi.fn(), send: vi.fn(), messages: [] as unknown[], streaming: false }));
 vi.mock("@/app/(app)/chat/use-chat", () => ({
   useChat: () => ({
     messages: chat.messages,
@@ -22,7 +22,7 @@ vi.mock("@/app/(app)/chat/use-chat", () => ({
     error: null,
     readiness: "ready",
     restored: new Set(),
-    send: vi.fn(),
+    send: chat.send,
     stop: vi.fn(),
     retry: vi.fn(),
     reset: vi.fn(),
@@ -60,6 +60,7 @@ const messageWith = (a: AlertView): ChatMessage => ({ id: "m1", role: "assistant
 beforeEach(() => {
   api.mockReset();
   chat.insertLocal.mockReset();
+  chat.send.mockReset();
   chat.messages = [];
   chat.streaming = false;
   w.wallet = fakeWallet();
@@ -144,5 +145,35 @@ describe("ChatDock", () => {
     await waitFor(() => expect(api.mock.calls.some((c) => String(c[0]).startsWith("/watch/alerts"))).toBe(true));
     expect(chat.insertLocal).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Chat with Alter" })).toBeTruthy();
+  });
+});
+
+describe("the free-text hand-off (WatchList { next: 'chat' } → the dock, Watch mode)", () => {
+  it("openWatchChat dispatches WATCH_CHAT_EVENT with { alertId, text }; onWatchChat hears it until unsubscribed", () => {
+    expect(WATCH_CHAT_EVENT).toBe("alter:watch-chat");
+    const heard: unknown[] = [];
+    const off = onWatchChat((r) => heard.push(r));
+    openWatchChat(alert(1).id, "maybe sell some later");
+    off();
+    openWatchChat(alert(1).id, "not heard");
+    expect(heard).toEqual([{ alertId: alert(1).id, text: "maybe sell some later" }]);
+  });
+
+  it("ChatDock opens and sends the text with { watch: { alertId } }", async () => {
+    // Uses the helpers above; red with "not implemented" until they exist.
+    expect(typeof onWatchChat(() => {})).toBe("function");
+    const { ChatDock } = await import("@/app/(app)/chat/chat-dock");
+    api.mockImplementation(async (path: string) => (path.startsWith("/watch/alerts") ? { alerts: [] } : { cards: [] }));
+    render(
+      <ChatDock>
+        <p>page</p>
+      </ChatDock>,
+    );
+    const launcher = await screen.findByRole("button", { name: /^Chat with Alter/ });
+    expect(launcher.getAttribute("aria-expanded")).toBe("false");
+    act(() => openWatchChat(alert(1).id, "maybe sell some later"));
+    await waitFor(() => expect(chat.send).toHaveBeenCalledWith("maybe sell some later", { watch: { alertId: alert(1).id } }));
+    expect(chat.send).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Chat with Alter/ }).getAttribute("aria-expanded")).toBe("true"));
   });
 });

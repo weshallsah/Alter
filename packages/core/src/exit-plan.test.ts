@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   S_DUST,
+  S_DUST_THIN_CHARTER,
+  S_DUST_THIN_POOL,
   S_PLAN_CHARTER,
   S_PLAN_EVENTS,
   S_PLAN_POOL,
@@ -73,6 +75,11 @@ describe("§2.2 helpers", () => {
     expect(formatEthPrice(7.552116)).toBe("7.55");
     expect(formatEthPrice(0.00001071)).toBe("0.0000107");
     expect(formatEthPrice(0.00104)).toBe("0.00104");
+  });
+  it("formatEthPrice trims trailing zeros (0.26, 0.000042)", () => {
+    expect(formatEthPrice(0.26)).toBe("0.26");
+    expect(formatEthPrice(0.000042)).toBe("0.000042");
+    expect(formatEthPrice(2)).toBe("2");
   });
   it("formatTokenUnits trims trailing zeros", () => {
     expect(formatTokenUnits(1152231n, 8)).toBe("0.01152231");
@@ -217,6 +224,22 @@ describe("exitPlan floor, dust and tiny holdings", () => {
     }
   });
 
+  it("S-DUST-THIN: dust over the slippage cap keeps the floor share with the dust-kept note", () => {
+    const p = planOf(exitPlan(input({ decimals: 8, events: S_DUST, balance: 60_000n, pool: S_DUST_THIN_POOL, charter: S_DUST_THIN_CHARTER })));
+    // maxSellUnits is 82.7% of the holding: the floor shares fit, 100% does not.
+    expect(maxSellUnits(S_DUST_THIN_POOL, 100) / 0.0006).toBeCloseTo(0.8274, 4);
+    const tp = leg(p, "take_profit");
+    const sl = leg(p, "stop_loss");
+    expect(tp).toMatchObject({ sellPct: 62, adjusted: "floor", sellUnits: "37200", pastLine: false });
+    expect(sl).toMatchObject({ sellPct: 69, adjusted: "floor", sellUnits: "41400", pastLine: false });
+    const kept = (s: number) =>
+      `What would be left after this sale is worth under 0.00005 ETH, but selling all of it would cost more than your Charter's 1% slippage limit, so this sale is ${s}% and the rest stays in your vault.`;
+    expect(tp.notes).toEqual(["25% of your tTEST is worth under 0.00005 ETH, the smallest trade, so this sale is 62%.", kept(62)]);
+    expect(sl.notes).toEqual(["25% of your tTEST is worth under 0.00005 ETH, the smallest trade, so this sale is 69%.", kept(69)]);
+    expect(p.dropped).toEqual([]);
+    for (const l of p.legs) expect(l.notes).not.toContain(DUST);
+  });
+
   it("S-TINY no_legs with both reasons", () => {
     const r = exitPlan(small(S_TINY, 30_000n));
     expect(r).toEqual({ plan: null, code: "no_legs", reason: [TOO_SMALL("stop loss"), TOO_SMALL("take profit")].join(" ") });
@@ -241,6 +264,12 @@ describe("exitPlan refusals", () => {
       code: "unknown_cost",
       reason: "Not selling tTEST: only 2 of your 5 tTEST came from Alter's trades, so what you paid is unknown.",
     });
+  });
+
+  it("exitNoneText cost_pending", () => {
+    expect(exitNoneText("cost_pending", { symbol: SYM, decimals: 0 })).toBe(
+      "Alter is still reading this vault's past withdrawals, so it can't tell yet what you paid for tTEST. Try again in a minute.",
+    );
   });
 
   it("no holding → no_holding", () => {
@@ -358,6 +387,17 @@ describe("exitEditIssues", () => {
     const p = planOf(exitPlan(small()));
     expect(exitEditIssues({ sellPct: 10 }, p, ["take_profit"])).toEqual([
       "Selling 10% of your tTEST is about 0.0000135 ETH, under the 0.00005 ETH smallest sale. Pick at least 37%.",
+    ]);
+  });
+  it("both legs below their minSellPct: one message each, stop loss first", () => {
+    const p = planOf(exitPlan(small()));
+    expect(exitEditIssues({ sellPct: 10 }, p, ["take_profit", "stop_loss"])).toEqual([
+      "Selling 10% of your tTEST is about 0.0000122 ETH, under the 0.00005 ETH smallest sale. Pick at least 41%.",
+      "Selling 10% of your tTEST is about 0.0000135 ETH, under the 0.00005 ETH smallest sale. Pick at least 37%.",
+    ]);
+    // Between the two minimums: only the stop loss is broken.
+    expect(exitEditIssues({ sellPct: 39 }, p, ["take_profit", "stop_loss"])).toEqual([
+      "Selling 39% of your tTEST is about 0.0000477 ETH, under the 0.00005 ETH smallest sale. Pick at least 41%.",
     ]);
   });
   it("edits inside every bound give no issue", () => {
