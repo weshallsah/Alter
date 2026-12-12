@@ -1,0 +1,35 @@
+{
+  "chainId": 84532,
+  "router": "0x1689E7B1F10000AE47eBfE339a4f69dECd19F602",
+  "weth": "0x4200000000000000000000000000000000000006",
+  "tokens": [
+    {
+      "symbol": "tAAPL",
+      "name": "Test AAPL (testnet, not a real stock)",
+      "address": "0x7112e0d6cca43cdb58450476d2d3691e00db9969",
+      "decimals": 8,
+      "pair": "0x0aaAF08a27a76432e3268cAceD0e3E68C3d9AF26",
+      "referenceUsd": 339.64321883,
+      "priceSource": "api"
+    },
+    {
+      "symbol": "tNVDA",
+      "name": "Test NVDA (testnet, not a real stock)",
+      "address": "0x42fc8e688be537de87b90bc04ba21fc0ee52f9c0",
+      "decimals": 8,
+      "pair": "0xC01B545953161717578aE1eB4C22d81440866103",
+      "referenceUsd": 127.97880785,
+      "priceSource": "api"
+    },
+    {
+      "symbol": "tTSLA",
+      "name": "Test TSLA (testnet, not a real stock)",
+      "address": "0xcac85009c63e8685256cb729fffbba85830047ef",
+      "decimals": 8,
+      "pair": "0x84e98fea39f02938dCfB8003C4265BAb119013F9",
+      "referenceUsd": 350.40999999,
+      "priceSource": "api"
+    }
+  ],
+  "note": "Test tokens on Base Sepolia. Not real stocks, no investment advice. The vault is deployed per owner in the browser, not here."
+}

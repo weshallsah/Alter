@@ -63,6 +63,24 @@ Step 7 by hand is not scripted yet; see run-demo.md.
 
 ---
 
+## 2026-12-12 ~11:40 IST - step 6 executed on Base Sepolia (owner funded the deployer with 0.08 ETH)
+Plan hash 78d66e7cc6647570, deployer key only. Fix found on the way: the scripts loaded the old Hedera-era root .env before .env.base, so a stale DEPLOYER_KEY won ("invalid private key", nothing sent); .env.base now loads first.
+Deployed (public addresses, also in docs/base/deployed.json): tAAPL 0x7112e0d6cca43cdb58450476d2d3691e00db9969, tNVDA 0x42fc8e688be537de87b90bc04ba21fc0ee52f9c0, tTSLA 0xcac85009c63e8685256cb729fffbba85830047ef; pairs tAAPL 0x0aaAF08a27a76432e3268cAceD0e3E68C3d9AF26, tNVDA 0xC01B545953161717578aE1eB4C22d81440866103, tTSLA 0x84e98fea39f02938dCfB8003C4265BAb119013F9. Pools 0.01 ETH each, seeded near the Coinbase API reference (about $340, $128, $350).
+Transactions (https://sepolia.basescan.org/tx/<hash>):
+- deploy tAAPL 0x3691fa2a5ff785054667812c97e51f48cddbb15a406bc5349eb1795028ff363f
+- deploy tNVDA 0xae42adde54acd67aa1f74236ee47fbecce8f5d0bf81be595b1144ef984dde630
+- deploy tTSLA 0x488cb6393bc91b6a5b827a4c95d261f8e3cb72226652fa4eb26129c8faeaf44f
+- approve tAAPL 0xde4ed002a7dedfdbba102980821fc367caec3ac8931f337afc2d3e70c6588185
+- pool tAAPL/WETH 0x394110dbffecb2c70f844b79e326b35a423e80bde8ac16180ae4268874ced7c5
+- approve tNVDA 0xf0de4efed43fba25f726db2d4ac6cf031c47c1b109558fd7b8b41e839cba9936
+- pool tNVDA/WETH 0x7562aa1d670d0700e83b923de6232fb6ca66a51fa06e7f255a0dfbc72f05c6a1
+- approve tTSLA 0x982615f4336d462564e1409aab7480166c7f3d505a9924a0444cf75433f3324b
+- pool tTSLA/WETH 0x40e5366211827b1859a20246737b3d4820e2aa20349834b416ba066622da80fd
+- fund agent 0.01 ETH 0x2c2f7fdafcac5ec6cd8d80c46e1850d9858c48da9b9fe1892565619506a4e0da
+- fund market mover 0.02 ETH 0x4e1015c7787502d8177b37538b63b64cf4b8dc122e48db45e47fbe609d025f4d
+Balances after: deployer 0.019941 ETH (spent about 0.0601 incl. 0.03 sent on and 0.03 in pools), agent 0.01, market mover 0.02. Throwaway owner not yet funded (about 0.008 ETH planned from the deployer).
+
+
 ## 2026-12-12 ~11:10 IST - Hedera/SaucerSwap removal (commits 658167f, 71e3848, 8c56558, plus the e2e spec)
 - Found 545 hits in 85 files (excluding docs/hedera/); about 15 were in source or config, the rest tests, fixtures, docs, migration history.
 - Visible wording, config and env, fixtures (SAUCE -> ACME / TOKEN) done. Lockfile already had no Hedera/Hiero/reown packages.
