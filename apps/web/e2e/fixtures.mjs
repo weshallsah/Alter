@@ -13,9 +13,6 @@ export const ACME = "0x0000000000000000000000000000000000120f46";
 export const ACME_EVM = "0x0000000000000000000000000000000000120f46";
 export const ZERO = "0x0000000000000000000000000000000000000000";
 
-/** The vault an upgrade makes: it can sell. */
-export const NEW_VAULT = "0x00000000000000000000000000000000007a0e19";
-export const NEW_VAULT_EVM = "0x00000000000000000000000000000000007a0e19";
 
 /** Pools the token picker reads: a few tokens, one small pool and one token with no pool. */
 export const POOLS = {

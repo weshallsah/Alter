@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import * as F from "./fixtures.mjs";
 import { createState, mock, watchConsole } from "./mock.mjs";
 
-// Sell cards, the token picker, the Habits layout, the vault upgrade and a sale waiting for a signature, against
+// Sell cards, the token picker, the Habits layout, a sale waiting for a signature, against
 // e2e/mock.mjs: the api, the chain RPC and the wallet are mocked, so nothing reaches Base Sepolia.
 
 async function open(page: Page, baseURL: string | undefined, o: Parameters<typeof createState>[0] = {}) {
@@ -37,10 +37,13 @@ const manyCards = () => {
 test("12. habits: no gap beside a long Your cards list", async ({ page, baseURL }) => {
   const { errors } = await open(page, baseURL, { cards: manyCards() });
   await page.goto("/habits");
-  await page.getByPlaceholder("0x00000000000000000000000000000000000004d2").fill("0x0000000000000000000000000000000000b2e078");
+  await page.getByPlaceholder("0x…").fill("0x0000000000000000000000000000000000b2e078");
   await page.getByRole("button", { name: "Read history" }).click();
+  // The signed-in account is read on arrival, so its list can still be leaving: measure once the typed account's list is alone and still.
   const list = page.getByTestId("habit-list");
-  await expect(list).toBeVisible();
+  await expect(list.first()).toBeVisible();
+  await page.waitForTimeout(1500);
+  await expect(list).toHaveCount(1);
 
   const bar = (await page.getByRole("heading", { name: "Read an account" }).boundingBox())!;
   const cardsHead = (await page.getByRole("heading", { name: "Your cards" }).boundingBox())!;
@@ -85,31 +88,6 @@ test("13. make your own card: pick a token, see its pool, make a sell card", asy
   await expect(tile.getByTestId("made-sentence")).toContainText("When ACME rises 1% or more within 1 minute, sell 25% of the ACME held");
   await expect(tile.getByTestId("token-pool")).toHaveText("ACME · 76,281 ETH in its Uniswap pool");
   await tile.screenshot({ path: "test-results/make-card-sell.png" });
-  clean(errors);
-});
-
-test("14. upgrade a vault made before selling, moving everything across", async ({ page, baseURL }) => {
-  const { state, errors } = await open(page, baseURL, { vaultExtra: { canSell: false } });
-  await page.goto("/dashboard");
-  await expect(page.getByText("This vault was made before selling existed, so it can only buy.")).toBeVisible();
-  await page.getByRole("button", { name: "Upgrade your vault to sell" }).click();
-
-  const d = dialog(page);
-  await expect(d.getByRole("heading", { name: "Upgrade your vault" })).toBeVisible();
-  await d.getByRole("button", { name: "Make the new vault" }).click();
-  await expect(d.getByRole("heading", { name: "Move into your new vault" })).toBeVisible();
-  for (const step of ["Take 3 ETH out of your old vault", "Put 3 ETH into your new vault", "Take 2 ACME out of your old vault", "Put 2 ACME into your new vault"]) {
-    await expect(d.getByText(step)).toBeVisible();
-  }
-  await d.screenshot({ path: "test-results/upgrade-review.png" });
-  await d.getByRole("button", { name: "Sign 5 calls" }).click();
-  await expect(d.getByRole("heading", { name: "Moved" })).toBeVisible({ timeout: 30_000 });
-
-  expect(state.signed_txs).toHaveLength(5);
-  expect(state.posts.map((p) => p.path)).toEqual(expect.arrayContaining(["/vault/upgrade", "/vault/upgrade/done"]));
-  await d.getByRole("button", { name: "Done" }).click();
-  // The new vault can sell, so the offer is gone.
-  await expect(page.getByRole("button", { name: "Upgrade your vault to sell" })).toHaveCount(0);
   clean(errors);
 });
 

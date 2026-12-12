@@ -49,7 +49,7 @@ export function ArmTray({
   request,
   tokenSymbol,
   armed,
-  disabledReason,
+  disabledReason = null,
   pending,
   onPending,
   onArmed,

@@ -65,7 +65,7 @@ test("2. dashboard", async ({ page, baseURL }) => {
   await page.getByRole("link", { name: "View all" }).click();
   await expect(page).toHaveURL(/\/activity/);
   await expect(page.getByTestId("activity-log")).toBeVisible();
-  await expect(page.getByRole("link", { name: /Proof on Basescan/ }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: /Trade on Basescan/ }).first()).toBeVisible();
   clean(errors);
 });
 
@@ -125,7 +125,7 @@ test("5. habits: read, arm, armed", async ({ page, baseURL }) => {
   await page.goto("/habits");
   await expect(page.getByRole("heading", { name: "Read an account" })).toBeVisible();
   await expect(art(page, "habits-read")).toBeVisible();
-  await page.getByPlaceholder("0x00000000000000000000000000000000000004d2").fill("0x0000000000000000000000000000000000b2e078");
+  await page.getByPlaceholder("0x…").fill("0x0000000000000000000000000000000000b2e078");
   await page.getByRole("button", { name: "Read history" }).click();
 
   await page.getByRole("button", { name: "Replay" }).first().click();
@@ -192,16 +192,16 @@ test("8. chat: an answer with its sources, then a command, reviewed and signed",
   const { state, errors } = await open(page, baseURL, { chat: [F.CHAT_ASK, F.CHAT_COMMAND] });
   await page.goto("/chat");
   await expect(art(page, "chat")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Send" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
   await page.getByLabel("Message Alter").fill("Why did my ACME card not buy?");
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   // Sources read as words in the sentence; a tap opens their facts in place. Nothing links away.
   const chatPanel = page.getByRole("dialog", { name: "Alter" });
   await expect(chatPanel.getByRole("link")).toHaveCount(0);
   await page.getByRole("button", { name: "4 Dec at 14:02" }).click();
   const detail = page.getByTestId("source-detail");
   await expect(detail.getByText("1 ETH is over the 0.5 ETH limit")).toBeVisible();
-  await expect(detail.getByRole("button", { name: "Copy 0x0000000000714d20000000006933018000000000000000290000000000000000" })).toBeVisible();
+  await expect(detail.getByRole("button", { name: `Copy 0x${"29".repeat(32)}` })).toBeVisible();
   await page.getByRole("button", { name: "your Charter" }).click();
   await expect(page.getByRole("region", { name: "Charter v3" }).getByText("0.5 ETH", { exact: true })).toBeVisible();
   await expect(page.getByText("From decision #41 · Charter v3")).toBeVisible();
@@ -209,7 +209,7 @@ test("8. chat: an answer with its sources, then a command, reviewed and signed",
 
   // A deposit opens a block with the amount already in it; the wallet signs it right there.
   await page.getByLabel("Message Alter").fill("Deposit 1 ETH");
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(chatPanel.getByLabel("Amount to deposit")).toHaveValue("1");
   await chatPanel.getByRole("button", { name: "Deposit 1 ETH" }).click();
   const d = dialog(page);
@@ -303,7 +303,7 @@ test("12. chat: add new card shows the form, and Arm runs the whole flow in plac
   await ask(page, "i want to add new card");
   const block = chat.getByTestId("chat-make-card");
   await expect(block).toBeVisible();
-  await expect(block.getByTestId("made-sentence")).toHaveText(/^When ACME falls 0\.5% or more within 1 minute, buy ACME with 2 ETH, at most once every 5 minutes/);
+  await expect(block.getByTestId("made-sentence")).toHaveText(/^When ACME falls 0\.5% or more within 1 minute, buy ACME with 0.0001 ETH, at most once every 5 minutes and only while ACME is under 50% of the wallet.$/);
   await expect(chat.getByText("Here is a card to start from.")).toBeVisible();
   await page.waitForTimeout(600);
   await page.screenshot({ path: `${SHOTS}make-card-defaults.png`, clip: (await chat.boundingBox())! });
@@ -355,8 +355,9 @@ test("13. chat: deposit 1 with no vault sets the vault up, then deposits, in one
   await expect(d.getByRole("heading", { name: "Your vault is ready" })).toBeVisible();
   await page.waitForTimeout(500);
   await page.screenshot({ path: `${SHOTS}deposit-no-vault-done-tray.png` });
-  expect(state.posts.find((p) => p.path === "/vault")?.body).toEqual({ perTradeLimit: 2, dailyCap: 6 });
-  expect(state.signed_txs).toHaveLength(1);
+  // The owner's wallet deploys the vault itself, then tells the api where it is; the deposit is the second signature.
+  expect(state.posts.find((p) => p.path === "/vault/register")?.body).toMatchObject({ vaultAddress: "0x00000000000000000000000000000000000000c1", txHash: state.signed_txs[0] });
+  expect(state.signed_txs).toHaveLength(2);
   await d.getByRole("button", { name: "Done" }).click();
   // The vault exists now, so the same block deposits more straight away.
   await expect(chat.getByTestId("chat-funds").getByText("Deposit ETH")).toBeVisible();
@@ -406,7 +407,7 @@ test("15. chat blocks: one screenshot each", async ({ page, baseURL }) => {
     await ask(page, text);
     const block = chat.getByTestId(testId).last();
     await expect(block).toBeVisible();
-    await expect(page.getByRole("button", { name: "Send" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
     await page.waitForTimeout(700);
     await page.screenshot({ path: `${SHOTS}${name}.png`, clip: (await chat.boundingBox())! });
   }

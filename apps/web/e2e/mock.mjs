@@ -76,6 +76,7 @@ export async function mock(page, state, base) {
   if (state.eligible) await page.addInitScript(() => localStorage.setItem("alter.eligibility.v1", "2026-01-01T00:00:00.000Z"));
   await page.addInitScript((account) => {
     const receipts = new Set();
+    const deploys = new Set();
     window.ethereum = {
       isMetaMask: true,
       async request(args) {
@@ -87,13 +88,15 @@ export async function mock(page, state, base) {
         if (method === "eth_sendTransaction") {
           const hash = await window.__alterWalletSend();
           receipts.add(hash);
+          // A deploy has no "to"; its receipt carries the new contract's address.
+          if (!args.params?.[0]?.to) deploys.add(hash);
           return hash;
         }
         if (method === "eth_blockNumber") return "0x10";
         if (method === "eth_getTransactionReceipt") {
           const hash = args.params[0];
           if (!receipts.has(hash)) return null;
-          return { status: "0x1", blockNumber: "0x1", blockHash: `0x${"1".repeat(64)}`, transactionHash: hash, transactionIndex: "0x0", from: account, to: null, cumulativeGasUsed: "0x1", gasUsed: "0x1", effectiveGasPrice: "0x1", logs: [], logsBloom: `0x${"0".repeat(512)}`, type: "0x2", contractAddress: null };
+          return { status: "0x1", blockNumber: "0x1", blockHash: `0x${"1".repeat(64)}`, transactionHash: hash, transactionIndex: "0x0", from: account, to: null, cumulativeGasUsed: "0x1", gasUsed: "0x1", effectiveGasPrice: "0x1", logs: [], logsBloom: `0x${"0".repeat(512)}`, type: "0x2", contractAddress: deploys.has(hash) ? "0x00000000000000000000000000000000000000c1" : null };
         }
         throw new Error(`unmocked wallet method ${method}`);
       },
@@ -142,32 +145,6 @@ export async function mock(page, state, base) {
       return json({ ok: true });
     }
     if (p === "/me") return state.signed ? json(state.noVault ? { ...F.me, vault: null } : { ...F.me, vault: { ...F.me.vault, ...state.vaultExtra } }) : json({ error: "not signed in" }, 401);
-    // Upgrading a vault made before selling: the new vault is Alter's from now on, and the old one can be signed on until done.
-    if (p === "/vault/upgrade") {
-      state.vaultExtra = {
-        contractId: F.NEW_VAULT,
-        address: F.NEW_VAULT_EVM,
-        url: `https://sepolia.basescan.org/address/${F.NEW_VAULT}`,
-        canSell: true,
-        movingFrom: { contractId: F.VAULT, address: F.me.vault.address },
-      };
-      return json({
-        vault: { ...F.me.vault, ...state.vaultExtra },
-        calls: [
-          { contractId: F.NEW_VAULT, fn: "setTokenAllowed", args: [F.ACME_EVM, true], gas: 100000, label: "Allow ACME (0x0000000000000000000000000000000000120f46) in your new vault" },
-          { contractId: F.VAULT, fn: "withdraw", args: [F.wei(3)], gas: 100000, label: "Take 3 ETH out of your old vault" },
-          { contractId: F.NEW_VAULT, fn: "deposit", args: [], gas: 100000, payableEth: "3", label: "Put 3 ETH into your new vault" },
-          { contractId: F.VAULT, fn: "withdrawToken", args: [F.ACME_EVM, "2000000"], gas: 150000, label: "Take 2 ACME out of your old vault" },
-          { contractId: F.NEW_VAULT, fn: "depositToken", args: [F.ACME_EVM, "2000000"], gas: 150000, label: "Put 2 ACME into your new vault" },
-        ],
-        left: [],
-      });
-    }
-    if (p === "/vault/upgrade/done") {
-      const { movingFrom: _m, ...rest } = state.vaultExtra;
-      state.vaultExtra = rest;
-      return json({ vault: { ...F.me.vault, ...rest } });
-    }
     if (p.startsWith("/network")) return json(F.network(url.searchParams.get("range") ?? "1h"));
     if (p === "/habits" && m === "GET") {
       const acc = url.searchParams.get("account");
@@ -179,7 +156,7 @@ export async function mock(page, state, base) {
     if (!state.signed) return json({ error: "not signed in" }, 401);
 
     if (p === "/wallet") return state.noVault ? json({ error: "You have no vault yet." }, 409) : json({ wallet: state.wallet });
-    if (p === "/vault" && m === "POST") {
+    if ((p === "/vault" || p === "/vault/register") && m === "POST") {
       await sleep(state.saveDelay);
       state.noVault = false;
       state.wallet = { ...state.wallet, perTradeLimit: body?.perTradeLimit ?? 2, dailyCap: body?.dailyCap ?? 6, balanceEth: 0, tokens: [], spentToday: 0, remainingToday: body?.dailyCap ?? 6 };
