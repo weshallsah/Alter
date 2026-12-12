@@ -63,6 +63,15 @@ Step 7 by hand is not scripted yet; see run-demo.md.
 
 ---
 
+## 2026-12-12 ~11:10 IST - Hedera/SaucerSwap removal (commits 658167f, 71e3848, 8c56558, plus the e2e spec)
+- Found 545 hits in 85 files (excluding docs/hedera/); about 15 were in source or config, the rest tests, fixtures, docs, migration history.
+- Visible wording, config and env, fixtures (SAUCE -> ACME / TOKEN) done. Lockfile already had no Hedera/Hiero/reown packages.
+- Left on purpose: README line + archive pointer, AI_USAGE.md (disclosure of how the original was built), docs/base notes and vault.patch (describe the port), applied migrations and their snapshots, migration tests, a comment in packages/db/src/migrations.ts (legacy 0.0.x owner ids still accepted for migration 0003).
+- Asked-first items (not done): table `deploy_attempts` is unused (needs a migration to drop); the "upgrade a vault" two-vault branch in apps/web (sign-tray, tx/summary) is unreachable but covered by tests.
+- New e2e/no-hedera.spec.ts checks every page, the chat pop-up and one confirm dialog for the retired words: passes.
+- Playwright suite as a whole (never run before): 20 pass, 8 fail. The failures are stale specs from the port (e.g. expect a "Proof on Basescan" link or a 2 ETH default, test 14 covers the removed upgrade tray). Not fixed here.
+
+
 # Night log (Alter on Base Sepolia)
 
 ## 2026-12-12 00:20 IST - STOPPED: signs of another writer
