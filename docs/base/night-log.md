@@ -119,3 +119,26 @@ Balances after: deployer 0.019941 ETH (spent about 0.0601 incl. 0.03 sent on and
 - VAULT_BYTECODE == Hardhat artifact of working-tree AlterVault.sol (identical, 6150 bytes). walletAbi is a subset of the contract ABI (missing spentDay + 5 unused events).
 - docker.sh bumped contracts/package.json versions; reverted.
 - No transactions sent. No transactions possible yet: wallets unfunded.
+
+## Step 7 smoke run (2026-12-12T06:23:25.256Z) - PASS
+
+Plan hash `5219ce66624bab8a`, api http://127.0.0.1:3001, vault `0xa555d687570b00762d974ab561c97f20cb16bd31`, throwaway owner `0xF77F2f9a9f1C90E994BC2150845727F5A5187E2f` (key never stored). Chat-taught habit: yes. Machine-readable: `docs/base/smoke-run.json`.
+
+| step | result | transactions (ETH cost) |
+|---|---|---|
+| 0. preflight: api reachable, deploy-config matches this stack | PASS | none |
+| 1. fund the throwaway owner (deployer sends ETH) | PASS | [deployer -> owner](https://sepolia.basescan.org/tx/0xe10c8dfc3f78a1f8fdafcc1dfc276dac74461a3aa14820424c0013ad3ee4b994) `0xe10c8dfc…` 0.000000126004291221 |
+| 2. owner deploys its own vault (buildVaultDeployTx), allows the 3 test tokens, deposits | PASS | [vault deploy](https://sepolia.basescan.org/tx/0x771399fb119ed3a405c59080ff3140a6e41054c7e283321d7390013108758b32) `0x771399fb…` 0.000008244160839074<br>[allow 0x7112e0d6cca43cdb58450476d2d3691e00db9969](https://sepolia.basescan.org/tx/0xe526a08afe54082060ed30cdd163f115f36fd09ad931783ba8f05fd7f7a0fe33) `0xe526a08a…` 0.000000286906291221<br>[allow 0x42fc8e688be537de87b90bc04ba21fc0ee52f9c0](https://sepolia.basescan.org/tx/0x2e8ed5cf0d54d923f32af2ffd49db7eb90a4eb69bac214c34ba89724ed99d88c) `0x2e8ed5cf…` 0.000000286978291221<br>[allow 0xcac85009c63e8685256cb729fffbba85830047ef](https://sepolia.basescan.org/tx/0xe48e5f6008b141130534f6453214743389fd07ae5318a95c7a4fa35505de7db1) `0xe48e5f60…` 0.000000286906458771<br>[deposit](https://sepolia.basescan.org/tx/0xa93af2a4f2b8e643ee32cd297aea38398e134fafdc02879a2ecf5ea3a7524ba4) `0xa93af2a4…` 0.000000135850458771 |
+| 3. sign in (EIP-191) and register the vault with the api | PASS | none |
+| 4. set limits (Charter: per-trade, daily cap, slippage, allowed tokens) | PASS | none |
+| 5. teach one habit in the chat; confirm and arm it | PASS | none |
+| 6. move the pool price; the in-limit buy executes | PASS | [mover buys tAAPL](https://sepolia.basescan.org/tx/0x40c6799b4d7932b111a5580f4164d51fc6cef1c87a6f1bcd9c3c8617fa0eceb3) `0x40c6799b…` 0.00000091342946476<br>[agent buy tAAPL](https://sepolia.basescan.org/tx/0xd5214805881b7d6083f068a3716f89bafdfc474263b6cae2ddbed4958631d03d) `0xd5214805…` 0.000001107047146487 |
+| 7. over-limit requests are created (two cards, 0.0004 ETH each, over the 0.0002 per-trade limit) | PASS | [mover buys tNVDA](https://sepolia.basescan.org/tx/0x48a78e033ac56ca9763bd875694c65c0163fe379e71f48878f70a35cf2e79f82) `0x48a78e03…` 0.000000913502102329<br>[mover buys tTSLA](https://sepolia.basescan.org/tx/0x619940c8072d4c7edb467da966249965508b8d31c2464f4e7c8edb3b9a763d0a) `0x619940c8…` 0.000000913430102329 |
+| 8. the over-limit request is approved through ownerSwap | PASS | [Approve: buy tNVDA with 0.0004 ETH from your vault, for at least 0.00409744 tNVDA](https://sepolia.basescan.org/tx/0x36b8ccedf9427d66d2800d85434959b38146bfca4aacd4ee9b14b95a3d530110) `0x36b8cced…` 0.00000081326355171 |
+| 9. a second request is declined | PASS | none |
+| 10. revoke the agent; status shows the agent stopped | PASS | [Revoke the agent: it can no longer trade from your vault](https://sepolia.basescan.org/tx/0x49def588ac125e1e55ba294933ebf5cebf0707de0750825b9e6ca127579344ff) `0x49def588…` 0.000000150899624867 |
+| 11. with the agent revoked, the habit fires and the agent does NOT trade | PASS | [mover buys tTSLA (revoked agent)](https://sepolia.basescan.org/tx/0x3986e8aaaa295eac4897cf5e086788ae6d6a37917cfe49fb738650423aba9d8f) `0x3986e8aa…` 0.000000605630469425 |
+| 12. restore the agent; it trades again | PASS | [Make 0x05a11374944ce9457762f54530fa2f34c2e81842 the agent of your vault](https://sepolia.basescan.org/tx/0x2d9227b886aace71518a02b4eb3d4d7d16bb0156c0b095e16a2d5e2da52467fa) `0x2d9227b8…` 0.000000283739849438<br>[mover buys tTSLA (restored agent)](https://sepolia.basescan.org/tx/0xf59b3e4e80b31bdbc168998af68328bffc42275d28583514a4a43a54ce391a90) `0xf59b3e4e…` 0.000000605657372254<br>[agent buy tTSLA](https://sepolia.basescan.org/tx/0xe5199ff76bac6513333523d6d419eb09143a4f05cb0f768c4ad137014632ac3c) `0xe5199ff7…` 0.000000885060181743 |
+| 13. cleanup: withdraw the vault's ETH and send the owner's leftover back to the deployer | PASS | [vault.withdraw (all ETH)](https://sepolia.basescan.org/tx/0xb380dd7839a0047edc92d65d319d11fcb80882c39b374af5a3498fdd8cc719d8) `0xb380dd78…` 0.000000193914025873<br>[owner -> deployer (sweep)](https://sepolia.basescan.org/tx/0xfcc9d37c3f90c5d55e45b4ec937edf064a0e54b5fb2578437ca9e3faff713d75) `0xfcc9d37c…` 0.000000126006025873 |
+
+Balances (ETH): deployer 0.019940927015446606 -> 0.019230118391764439 (-0.000710808623682167); market mover 0.02 -> 0.019116424991700421 (-0.000883575008299579); agent 0.01 -> 0.00999800789267177 (-0.00000199210732823). Costs are L2 gas plus the L1 data fee where the node reports it.

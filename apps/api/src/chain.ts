@@ -1,3 +1,4 @@
+import { readDemoTokens } from "./routes/demo-tokens.js";
 import {
   assertBaseSepolia,
   BASE_SEPOLIA_CHAIN_ID,
@@ -60,9 +61,9 @@ export interface ChainOps {
   quote(side: "buy" | "sell", tokenId: string, amountIn: bigint): Promise<bigint>;
 }
 
-/** TEST_STOCKS: a JSON array of {tokenId, symbol, name}. Empty (no tokens listed) when unset or unreadable. */
+/** TEST_STOCKS: a JSON array of {tokenId, symbol, name}. When unset, the tokens in docs/base/deployed.json; empty when neither exists. */
 export function listedTokensFromEnv(env: NodeJS.ProcessEnv = process.env): ListedToken[] {
-  if (!env.TEST_STOCKS) return [];
+  if (!env.TEST_STOCKS) return readDemoTokens().map((d) => ({ tokenId: d.address, symbol: d.symbol, name: d.name }));
   try {
     const raw = JSON.parse(env.TEST_STOCKS) as unknown;
     if (!Array.isArray(raw)) return [];
