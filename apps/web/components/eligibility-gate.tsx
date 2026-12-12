@@ -78,7 +78,7 @@ function GateDialog({ onConfirm }: { onConfirm: () => void }) {
           className="mb-6 flex flex-col gap-3 text-[14px] leading-[20px]"
         >
           <p>
-            Alter is a Base Sepolia testnet app. The tAAPL, tNVDA and tTSLA
+            Alter is a Base Sepolia testnet app. tAAPL, tNVDA and tTSLA
             are practice stocks, not real shares, and have no value.
           </p>
           <p>
