@@ -91,3 +91,21 @@ describe("reading a pool's price series", () => {
     expect(await readPoolPrices(TOKEN, { from: dateAt(0), to: dateAt(900) }, { client })).toEqual([]);
   });
 });
+
+import { clearSyncCache, syncLogsCached } from "./prices.js";
+
+describe("syncLogsCached", () => {
+  it("reads a range once, then only the new tail", async () => {
+    clearSyncCache();
+    const calls: Array<[bigint, bigint]> = [];
+    const log = (n: bigint) => ({ blockNumber: n, logIndex: 0, args: { reserve0: 1n, reserve1: 1n } });
+    const fetch = async (a: bigint, b: bigint) => {
+      calls.push([a, b]);
+      return [a, b].map(log);
+    };
+    expect((await syncLogsCached("0xp", 100n, 200n, fetch)).length).toBe(2);
+    expect((await syncLogsCached("0xp", 100n, 200n, fetch)).length).toBe(2);
+    expect((await syncLogsCached("0xp", 120n, 260n, fetch)).map((l) => l.blockNumber)).toEqual([200n, 201n, 260n]);
+    expect(calls).toEqual([[100n, 200n], [201n, 260n]]);
+  });
+});

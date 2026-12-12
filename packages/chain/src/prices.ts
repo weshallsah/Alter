@@ -56,6 +56,27 @@ export interface PriceReadOptions extends ChunkOptions {
   client?: ChainClient;
 }
 
+/** Sync logs already read, per pair, as one block interval: a repeat read, or one that only reaches a little further, asks the node for the new tail only. */
+const syncCache = new Map<string, { lo: bigint; hi: bigint; logs: SyncLog[] }>();
+export const clearSyncCache = () => syncCache.clear();
+
+export async function syncLogsCached(pair: string, from: bigint, to: bigint, fetch: (a: bigint, b: bigint) => Promise<SyncLog[]>): Promise<SyncLog[]> {
+  if (to < from) return [];
+  const hit = syncCache.get(pair);
+  if (hit && from >= hit.lo) {
+    if (to > hit.hi) {
+      const tail = await fetch(hit.hi + 1n, to);
+      hit.logs = [...hit.logs, ...tail];
+      hit.hi = to;
+    }
+    return hit.logs.filter((l) => l.blockNumber >= from && l.blockNumber <= to);
+  }
+  const logs = await fetch(from, to);
+  if (syncCache.size > 20) syncCache.clear();
+  syncCache.set(pair, { lo: from, hi: to, logs });
+  return logs;
+}
+
 /**
  * ETH price of one whole token over time, from the Sync logs of its Uniswap V2 WETH pool. Reads the most recent
  * `maxDays` (default PRICE_MAX_RANGE_DAYS) of the range and keeps at most `maxPoints` (default PRICE_MAX_POINTS) points.
@@ -77,14 +98,17 @@ export async function readPoolPriceSeries(
   const toBlock = await blockAtOrBefore(client, toSec);
   const fromBlock = (await blockAtOrBefore(client, startSec)) + 1n;
   // The clamp keeps a `to` in the future from asking for blocks that do not exist.
-  const logs = await getLogsChunked(
-    async (a, b) => {
-      const found = await client.getLogs({ address: pair as Address, event: syncEvent, fromBlock: a, toBlock: b });
-      return found.map((l) => ({ blockNumber: l.blockNumber, logIndex: l.logIndex, args: { reserve0: l.args.reserve0!, reserve1: l.args.reserve1! } }));
-    },
-    fromBlock,
-    toBlock > latest ? latest : toBlock,
-    opts,
+  const hi = toBlock > latest ? latest : toBlock;
+  const logs = await syncLogsCached(pair.toLowerCase(), fromBlock, hi, (a, b) =>
+    getLogsChunked(
+      async (x, y) => {
+        const found = await client.getLogs({ address: pair as Address, event: syncEvent, fromBlock: x, toBlock: y });
+        return found.map((l) => ({ blockNumber: l.blockNumber, logIndex: l.logIndex, args: { reserve0: l.args.reserve0!, reserve1: l.args.reserve1! } }));
+      },
+      a,
+      b,
+      opts,
+    ),
   );
   const times = await blockTimestamps(client, logs.map((l) => l.blockNumber));
   let points = syncLogsToPrices(logs, ethIsToken0, token.decimals, (b) => times.get(b)!).map((p) => PricePointSchema.parse(p));
