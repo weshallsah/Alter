@@ -2,7 +2,7 @@
   "name": "alter",
   "private": true,
   "version": "0.0.0",
-  "description": "Control dashboard for a personal trading agent on Hedera testnet",
+  "description": "Control dashboard for a personal trading agent on Base Sepolia",
   "packageManager": "pnpm@12.18.0",
   "engines": {
     "node": ">=22.10"

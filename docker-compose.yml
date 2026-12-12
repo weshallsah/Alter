@@ -54,8 +54,6 @@ services:
       <<: *database-url
       # Only for databases from before per-user vaults: their rows and vault belong to this account.
       OWNER_ACCOUNT_ID: ${OWNER_ACCOUNT_ID:-}
-      SMART_WALLET_ADDRESS: ${SMART_WALLET_ADDRESS:-}
-      HEDERA_MIRROR_NODE_URL: ${HEDERA_MIRROR_NODE_URL:-https://testnet.mirrornode.hedera.com}
     depends_on:
       postgres:
         condition: service_healthy

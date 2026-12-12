@@ -19,7 +19,7 @@ const EXPECTED = [
   "AGENT_ADDRESS", "AGENT_KEY", "DEPLOYER_ADDRESS", "DEPLOYER_KEY", "MARKET_MOVER_ADDRESS", "MARKET_MOVER_KEY",
   "DATABASE_URL", "LLM_PROVIDER", "LLM_MODEL", "LLM_API_KEY",
 ];
-/** Names that must not exist any more (static owner key, Hedera era). */
+/** Names that must not exist any more (static owner key and other retired variables). */
 const FORBIDDEN = ["OWNER_KEY", "OWNER_ADDRESS", "OWNER_ACCOUNT_ID", "OWNER_PRIVATE_KEY"];
 
 function parseEnv(text: string, into: Map<string, string>): void {
