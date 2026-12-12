@@ -124,6 +124,8 @@ requirements: Docker with Compose, a Base Sepolia RPC (the public one works for 
 ```sh
 cp .env.example .env
 docker compose up --build
+# if the agent keys live in .env.base, use this instead so compose reads both files:
+pnpm stack
 ```
 
 this starts postgres, runs migrations once, then the api, worker and web app. the app is on http://localhost:3000 and the api health check on http://localhost:3001/health. nothing is hosted anywhere.
