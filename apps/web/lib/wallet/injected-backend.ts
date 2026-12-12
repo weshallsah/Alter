@@ -57,6 +57,33 @@ const errorCode = (err: unknown): unknown => {
 
 const lower = (a: string) => a.toLowerCase();
 
+export const NOT_AUTHORIZED =
+  "Your wallet has not authorized Alter for this account. Open the wallet, connect this site, select the account you signed in with, then try again.";
+
+/**
+ * EIP-1193 error 4100 means the wallet no longer lets this site use the account (locked, site disconnected, another account selected).
+ * Ask once to connect again (the wallet shows its own prompt), retry the request, and if it still fails say what to do.
+ */
+export function withReauthorize(provider: Eip1193): Eip1193 {
+  return {
+    ...provider,
+    request: async (args: { method: string; params?: unknown }) => {
+      try {
+        return await provider.request(args as never);
+      } catch (err) {
+        if (errorCode(err) !== 4100 || args.method === "eth_requestAccounts") throw err;
+        try {
+          await provider.request({ method: "eth_requestAccounts" } as never);
+          return await provider.request(args as never);
+        } catch (again) {
+          if (errorCode(again) === 4001) throw again;
+          throw new Error(NOT_AUTHORIZED);
+        }
+      }
+    },
+  } as Eip1193;
+}
+
 async function chainIdOf(provider: Eip1193): Promise<number> {
   const raw = (await provider.request({ method: "eth_chainId" })) as string | number;
   return typeof raw === "number" ? raw : Number(BigInt(raw));
@@ -102,8 +129,8 @@ export interface InjectedOptions {
 
 export async function createInjectedBackend(opts: InjectedOptions = {}): Promise<WalletBackend> {
   const storage = opts.storage ?? (typeof localStorage === "undefined" ? undefined : localStorage);
-  let cached: Eip1193 | null = opts.provider ?? null;
-  const getProvider = async () => (cached ??= await findProvider());
+  let cached: Eip1193 | null = opts.provider ? withReauthorize(opts.provider) : null;
+  const getProvider = async () => (cached ??= withReauthorize(await findProvider()));
 
   const clients = (provider: Eip1193, account: `0x${string}`) => ({
     wallet: createWalletClient({ account, chain: baseSepolia, transport: custom(provider) }),

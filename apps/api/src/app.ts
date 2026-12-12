@@ -16,6 +16,7 @@ import { decisionRoutes } from "./routes/decisions.js";
 import { habitRoutes } from "./routes/habits.js";
 import { suggestionRoutes } from "./routes/suggestions.js";
 import { healthRoutes } from "./routes/health.js";
+import { demoTokenRoutes } from "./routes/demo-tokens.js";
 import { referencePriceRoutes } from "./routes/reference-prices.js";
 import { statusRoutes } from "./routes/status.js";
 import { vaultRoutes } from "./routes/vault.js";
@@ -51,6 +52,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   app.register(healthRoutes, { checkDb: deps.checkDb });
   app.register(referencePriceRoutes, deps);
+  app.register(demoTokenRoutes, deps);
   app.register(authRoutes, deps);
   app.register(vaultRoutes, deps);
   app.register(statusRoutes, deps);

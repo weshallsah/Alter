@@ -3,7 +3,7 @@ import { signInMessage } from "@alter/core";
 import { recoverMessageAddress } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createInjectedBackend, findProvider, NO_WALLET, switchToBaseSepolia, WRONG_CHAIN, type Eip1193 } from "./injected-backend";
+import { createInjectedBackend, findProvider, NO_WALLET, NOT_AUTHORIZED, withReauthorize, switchToBaseSepolia, WRONG_CHAIN, type Eip1193 } from "./injected-backend";
 import { requestSignIn, signInSequence } from "./sign-in";
 
 const owner = privateKeyToAccount(generatePrivateKey());
@@ -274,5 +274,43 @@ describe("restore", () => {
     f.calls.length = 0;
     expect(await b.restore()).toBe(ACCOUNT);
     expect(f.calls.map((c) => c.method)).toEqual(["eth_accounts"]);
+  });
+});
+
+describe("error 4100 (wallet has not authorized this site/account)", () => {
+  const err4100 = () => Object.assign(new Error("The requested method and/or account has not been authorized by the user."), { code: 4100 });
+
+  it("asks to connect again once, then retries the request", async () => {
+    const calls: string[] = [];
+    let failed = false;
+    const provider = {
+      request: async ({ method }: { method: string }) => {
+        calls.push(method);
+        if (method === "personal_sign" && !failed) {
+          failed = true;
+          throw err4100();
+        }
+        return method === "eth_requestAccounts" ? ["0xabc"] : "0xsig";
+      },
+    } as unknown as Eip1193;
+    expect(await withReauthorize(provider).request({ method: "personal_sign" } as never)).toBe("0xsig");
+    expect(calls).toEqual(["personal_sign", "eth_requestAccounts", "personal_sign"]);
+  });
+
+  it("says what to do when it is still refused", async () => {
+    const provider = { request: async () => Promise.reject(err4100()) } as unknown as Eip1193;
+    await expect(withReauthorize(provider).request({ method: "eth_sendTransaction" } as never)).rejects.toThrow(NOT_AUTHORIZED);
+  });
+
+  it("passes a user rejection (4001) through", async () => {
+    const calls: string[] = [];
+    const provider = {
+      request: async ({ method }: { method: string }) => {
+        calls.push(method);
+        if (method === "eth_requestAccounts") throw Object.assign(new Error("rejected"), { code: 4001 });
+        throw err4100();
+      },
+    } as unknown as Eip1193;
+    await expect(withReauthorize(provider).request({ method: "personal_sign" } as never)).rejects.toMatchObject({ code: 4001 });
   });
 });

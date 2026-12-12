@@ -9,6 +9,7 @@ export function plainWalletError(err: unknown): string {
   }
   if (/insufficient funds|exceeds the balance|InsufficientFunds/i.test(raw)) return "Your account does not have enough ETH to pay the fee.";
   if (/gas (limit|required) exceeded|out of gas/i.test(raw)) return "The call ran out of gas.";
+  if (/not been authorized|unauthorized/i.test(raw)) return "Your wallet has not authorized Alter for this account. Open the wallet, connect this site, select the account you signed in with, then try again.";
   if (/user rejected|rejected|denied|declin|cancel/i.test(raw)) return "You declined in your wallet.";
   if (/no active session|Session no longer exists|session.*expired/i.test(raw)) return "Your wallet session ended. Connect again.";
   if (/Failed to fetch|NetworkError|Load failed/i.test(raw)) return "Alter could not be reached. Check your connection.";

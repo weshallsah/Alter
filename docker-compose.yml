@@ -74,6 +74,9 @@ services:
       LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
       LLM_MODEL: ${LLM_MODEL:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
+    volumes:
+      # The deployed test tokens (public addresses), written by scripts/base-deploy.ts.
+      - ./docs/base:/repo/docs/base:ro
     ports:
       - "127.0.0.1:${API_PORT:-3001}:3001"
     depends_on:
