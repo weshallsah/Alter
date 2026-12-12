@@ -126,7 +126,7 @@ export interface SmokeWallet {
   writeContract(args: { address: Address; abi: unknown; functionName: string; args?: unknown[]; value?: bigint; dataSuffix?: Hex }): Promise<Hex>;
 }
 export interface SmokeReceiptClient {
-  waitForTransactionReceipt(args: { hash: Hex; timeout?: number }): Promise<{ status: string; contractAddress?: Address | null; blockNumber: bigint }>;
+  waitForTransactionReceipt(args: { hash: Hex; timeout?: number }): Promise<{ status: string; contractAddress?: Address | null; blockNumber: bigint; gasUsed?: bigint; effectiveGasPrice?: bigint }>;
 }
 
 /** Deployer sends the throwaway owner a small ETH transfer. */
@@ -138,22 +138,29 @@ export async function fundOwner(deployerWallet: SmokeWallet, client: SmokeReceip
 }
 
 /** Owner deploys its own vault via the browser's builder, allowlists the tokens, deposits. Returns the vault address. */
-export async function setupOwnerVault(ownerWallet: SmokeWallet, client: SmokeReceiptClient, input: Omit<SmokeOwnerInput, "deployer" | "fundWei">, env: Record<string, string | undefined> = process.env): Promise<{ vault: Address; deployBlock: bigint }> {
+export async function setupOwnerVault(
+  ownerWallet: SmokeWallet,
+  client: SmokeReceiptClient,
+  input: Omit<SmokeOwnerInput, "deployer" | "fundWei"> & { onTx?: (label: string, hash: Hex, receipt: Awaited<ReturnType<SmokeReceiptClient["waitForTransactionReceipt"]>>) => void },
+  env: Record<string, string | undefined> = process.env,
+): Promise<{ vault: Address; deployBlock: bigint; deployTx: Hex }> {
   assertDevEnv(env);
   const build = input.build ?? resolveBuildVaultDeployTx().build;
   const tx = build({ owner: input.owner, agent: input.agent, router: input.router, weth: input.weth, perTradeLimit: SMOKE_PER_TRADE_LIMIT, dailyCap: SMOKE_DAILY_CAP });
   const wait = async (hash: Hex, label: string) => {
     const r = await client.waitForTransactionReceipt({ hash, timeout: 120_000 });
+    input.onTx?.(label, hash, r);
     if (r.status !== "success") throw new Error(`${label} reverted: ${hash}`);
     return r;
   };
   // ERC-8021 Builder Code on the vault calls below; the deploy never carries it (trailing bytes would corrupt the constructor data).
   const dataSuffix = chain.builderDataSuffix(env.BUILDER_CODE);
   const attribution = dataSuffix ? { dataSuffix } : {};
-  const deployed = await wait(await ownerWallet.sendTransaction({ data: tx.data }), "vault deploy");
+  const deployTx = await ownerWallet.sendTransaction({ data: tx.data });
+  const deployed = await wait(deployTx, "vault deploy");
   if (!deployed.contractAddress) throw new Error("vault deploy receipt has no contract address");
   const vault = deployed.contractAddress;
   for (const token of input.tokens) await wait(await ownerWallet.writeContract({ address: vault, abi: walletAbi, functionName: "setTokenAllowed", args: [token, true], ...attribution }), `allow ${token}`);
   await wait(await ownerWallet.writeContract({ address: vault, abi: walletAbi, functionName: "deposit", value: input.depositWei ?? SMOKE_DEPOSIT, ...attribution }), "deposit");
-  return { vault, deployBlock: deployed.blockNumber };
+  return { vault, deployBlock: deployed.blockNumber, deployTx };
 }

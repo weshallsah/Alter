@@ -524,7 +524,7 @@ function KeysTile({ index, view, className }: { index: number; view: VaultView; 
           id={agentId}
           kind="agent"
           href={view.agent?.url ?? null}
-          role={view.agent ? (view.agent.isWorkerAgent ? "Agent · trades inside your limits" : "Agent · not Alter's") : "Agent · key revoked"}
+          role={view.agent ? (view.agent.isWorkerAgent ? "Agent · trades inside your limits" : "Agent · not Alter's") : "Agent stopped · key revoked"}
         />
       </ul>
       {advanced ? (

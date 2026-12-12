@@ -5,12 +5,13 @@
   "type": "module",
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "tsx --test deploy-plan.test.ts base-smoke-owner.test.ts",
+    "test": "tsx --test deploy-plan.test.ts base-smoke-owner.test.ts smoke-run-lib.test.ts",
     "check-env": "tsx check-env.ts",
     "base-deploy": "tsx base-deploy.ts",
     "base-smoke": "tsx base-smoke.ts",
     "base-verify": "tsx base-verify.ts",
-    "market-mover": "tsx market-mover.ts"
+    "market-mover": "tsx market-mover.ts",
+    "base-smoke-run": "tsx base-smoke-run.ts"
   },
   "dependencies": {
     "@alter/chain": "workspace:*",
