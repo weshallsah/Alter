@@ -52,13 +52,13 @@ export function Chip({ children, label }: { children: ReactNode; label?: string 
 }
 
 /** USD large in serif, ETH beneath in small grey sans. */
-export function Money({ usd, eth, size = 44, className }: { usd: string | null; eth: string; size?: 56 | 44 | 40 | 32; className?: string }) {
+export function Money({ usd, eth, hero, sub, size = 44, className }: { usd: string | null; eth: string; /** With no USD price (always, on Base Sepolia) the ETH amount is the big figure. */ hero?: string; /** The grey line to use instead of `eth` when `hero` takes the top. */ sub?: string; size?: 56 | 44 | 40 | 32; className?: string }) {
   return (
     <div className={className}>
       <p className="money text-ink" style={{ fontSize: size, lineHeight: `${Math.round(size * 1.12)}px` }}>
-        {usd ? <RollingNumber value={usd} /> : <span className="text-sub">$–</span>}
+        {usd ? <RollingNumber value={usd} /> : hero ? <RollingNumber value={hero} /> : <span className="text-sub">–</span>}
       </p>
-      <p className="mt-1 text-[15px] leading-5 text-sub tabular-nums">{eth}</p>
+      <p className="mt-1 text-[15px] leading-5 text-sub tabular-nums">{!usd && hero && sub ? sub : eth}</p>
     </div>
   );
 }

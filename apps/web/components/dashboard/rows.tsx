@@ -36,7 +36,7 @@ export const tradeDone = (d: DecisionRow) => d.event === "approved" || (d.event 
 
 /** The row's dollar figure: minus for ETH spent on a buy, plus for ETH a sale brought in, bare when nothing moved. */
 export const tradeUsd = (d: DecisionRow, rate: number | null) =>
-  rate === null ? "$–" : `${tradeDone(d) ? (d.intent.side === "sell" ? "+" : "-") : ""}${formatUsd(d.intent.amountIn * rate)}`;
+  rate === null ? "" : `${tradeDone(d) ? (d.intent.side === "sell" ? "+" : "-") : ""}${formatUsd(d.intent.amountIn * rate)}`;
 
 export const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).replace(",", " ·");
 
@@ -81,8 +81,8 @@ export function TradeRow({
         <p className="truncate text-[13px] leading-[18px] text-sub">{sub}</p>
       </div>
       <div className="flex-none text-right">
-        <p className={cx("text-[16px] leading-5 font-medium tabular-nums", strong ? "text-ink" : "text-sub")}>{usd}</p>
-        {eth ? <p className="text-[13px] leading-[18px] text-sub tabular-nums">{eth}</p> : null}
+        {usd ? <p className={cx("text-[16px] leading-5 font-medium tabular-nums", strong ? "text-ink" : "text-sub")}>{usd}</p> : null}
+        {eth ? <p className={usd ? "text-[13px] leading-[18px] text-sub tabular-nums" : cx("text-[16px] leading-5 font-medium tabular-nums", strong ? "text-ink" : "text-sub")}>{eth}</p> : null}
       </div>
       {href && arrow ? <ArrowUpRight size={16} weight="bold" aria-hidden="true" className="flex-none text-sub" /> : null}
     </>

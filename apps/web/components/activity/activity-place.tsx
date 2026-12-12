@@ -218,10 +218,10 @@ function LogRow({ d, rate, now }: { d: DecisionRow; rate: number | null; now: nu
         </div>
       </div>
       <div className="flex-none text-right">
-        <p className={cx("text-[16px] leading-5 font-medium tabular-nums", done ? "text-ink" : "text-sub")}>
-          {tradeUsd(d, rate)}
-        </p>
-        <p className="text-[13px] leading-[18px] text-sub tabular-nums">{ethText(d.intent.amountIn)} ETH</p>
+        {tradeUsd(d, rate) ? (
+          <p className={cx("text-[16px] leading-5 font-medium tabular-nums", done ? "text-ink" : "text-sub")}>{tradeUsd(d, rate)}</p>
+        ) : null}
+        <p className={tradeUsd(d, rate) ? "text-[13px] leading-[18px] text-sub tabular-nums" : cx("text-[16px] leading-5 font-medium tabular-nums", done ? "text-ink" : "text-sub")}>{ethText(d.intent.amountIn)} ETH</p>
       </div>
     </div>
   );

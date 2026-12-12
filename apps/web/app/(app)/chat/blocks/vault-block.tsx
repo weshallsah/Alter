@@ -59,7 +59,7 @@ export function VaultBlock({ id }: { id: string }) {
           {word}
         </Chip>
       </div>
-      <Money className="mt-4" size={40} usd={usdOf(view.balanceEth, rate)} eth={`${ethBig(view.balanceEth)} ETH`} />
+      <Money className="mt-4" size={40} usd={usdOf(view.balanceEth, rate)} hero={`${ethBig(view.balanceEth)} ETH`} sub="in your vault" eth={`${ethBig(view.balanceEth)} ETH`} />
       {view.tokens.filter((t) => t.amount > 0).length ? (
         <ul className="mt-4 flex flex-col gap-3">
           {view.tokens

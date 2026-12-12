@@ -14,6 +14,7 @@ import { RollingNumber } from "@/components/rolling-number";
 import { Loading, Skeleton } from "@/components/ui/skeleton";
 import { TrayTrigger, useTray } from "@/components/tray";
 import { VaultGate } from "@/components/vault-gate";
+import { shortAddress } from "@/lib/address";
 import { api } from "@/lib/client";
 import { useAdvanced } from "@/lib/advanced";
 import { usdOf } from "@/lib/money";
@@ -82,11 +83,11 @@ function CharterBody({ view, charter, reload }: { view: VaultView; charter: Char
   return (
     <div data-wide className="flex flex-col gap-4 md:grid md:grid-cols-2 lg:grid-cols-3">
       <EditTile {...tile} index={0} label="Per-trade limit" editor={(draft) => <AmountEditor draft={draft} field="maxTradeAmount" label="Per-trade limit" />}>
-        <Money usd={usdOf(charter.maxTradeAmount, rate)} eth={`${ethText(charter.maxTradeAmount)} ETH a trade`} />
+        <Money usd={usdOf(charter.maxTradeAmount, rate)} hero={`${ethText(charter.maxTradeAmount)} ETH`} sub="a trade" eth={`${ethText(charter.maxTradeAmount)} ETH a trade`} />
         <p className="mt-4 text-[13px] leading-[18px] text-sub">Anything bigger waits for your signature.</p>
       </EditTile>
       <EditTile {...tile} index={1} label="Daily cap" editor={(draft) => <AmountEditor draft={draft} field="dailyCapAmount" label="Daily cap" />}>
-        <Money usd={usdOf(charter.dailyCapAmount, rate)} eth={`${ethText(charter.dailyCapAmount)} ETH a day`} />
+        <Money usd={usdOf(charter.dailyCapAmount, rate)} hero={`${ethText(charter.dailyCapAmount)} ETH`} sub="a day" eth={`${ethText(charter.dailyCapAmount)} ETH a day`} />
         <p className="mt-4 text-[13px] leading-[18px] text-sub">Resets at midnight UTC.</p>
       </EditTile>
       <PauseTile view={view} index={2} />
@@ -136,7 +137,7 @@ export function TokenLogos({ ids, symbols, none }: { ids: string[]; symbols: Map
             <TokenMark symbol={symbol ?? ""} tokenId={id} />
             <span className="flex flex-col">
               <span className="text-[16px] leading-5 font-medium text-ink">{symbol ?? "Stock"}<TestStockTag symbol={symbol} className="text-[13px]" /></span>
-              <span className="text-[13px] leading-[18px] text-sub tabular-nums">{id}</span>
+              <span className="text-[13px] leading-[18px] text-sub tabular-nums" title={id}>{shortAddress(id)}</span>
             </span>
           </li>
         );

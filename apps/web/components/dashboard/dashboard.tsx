@@ -150,6 +150,8 @@ function ValueTile({
       <Money
         className="mt-5"
         size={56}
+        hero={loading ? undefined : `${ethBig(totalEth)} ETH`}
+        sub={unpriced.length ? undefined : "In all, stocks included"}
         usd={loading || (unpriced.length > 0 && totalEth === 0) ? null : usdOf(totalEth, rate)}
         eth={
           unpriced.length
@@ -245,7 +247,7 @@ function TodayTile({ index, view, rate, activity, className }: { index: number; 
       <TileHead title="Today">
         <Chip>{Math.round(used * 100)}% of cap</Chip>
       </TileHead>
-      <Money className="mt-5" usd={usdOf(view.spentToday, rate)} eth={`${ethText(view.spentToday)} of ${ethText(view.dailyCap)} ETH spent`} />
+      <Money className="mt-5" usd={usdOf(view.spentToday, rate)} hero={`${ethText(view.spentToday)} ETH`} sub={`spent of ${ethText(view.dailyCap)} ETH today`} eth={`${ethText(view.spentToday)} of ${ethText(view.dailyCap)} ETH spent`} />
       <div className="mt-6">{bars ? <MiniBars values={bars.values} labels={bars.labels} /> : <MiniBars values={Array(12).fill(0)} labels={["12 hours ago", "Now"]} />}</div>
     </Tile>
   );
@@ -271,7 +273,7 @@ function CapTile({ index, view, rate, className }: { index: number; view: VaultV
       <TileHead title="Daily cap">
         <Chip>{Math.round(used * 100)}% used</Chip>
       </TileHead>
-      <Money className="mt-5" usd={usdOf(view.dailyCap, rate)} eth={`${ethText(view.dailyCap)} ETH a day · ${ethText(view.remainingToday)} left`} />
+      <Money className="mt-5" usd={usdOf(view.dailyCap, rate)} hero={`${ethText(view.dailyCap)} ETH`} sub={`a day · ${ethText(view.remainingToday)} left`} eth={`${ethText(view.dailyCap)} ETH a day · ${ethText(view.remainingToday)} left`} />
       <div className="mt-6" role="meter" aria-label="Spent today against the daily cap" aria-valuemin={0} aria-valuemax={view.dailyCap} aria-valuenow={view.spentToday}>
         <Stripes value={used} />
       </div>
@@ -366,7 +368,7 @@ function VaultCardTile({
         <div className="flex items-end justify-between">
           <div>
             <p className="money text-[40px] leading-[44px]">
-              <RollingNumber value={(known && usdOf(totalEth, rate)) || "$–"} />
+              <RollingNumber value={(known && usdOf(totalEth, rate)) || `${ethBig(totalEth)} ETH`} />
             </p>
             <p className="text-[13px] leading-[18px] tabular-nums opacity-70">
               {known
