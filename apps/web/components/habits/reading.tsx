@@ -13,7 +13,7 @@ export function ReadingStages({ stages, mine }: { stages: Stage[]; mine: boolean
           <StageMark state={s.state} />
           <div className="min-w-0 flex-1">
             <p className={cx("text-[16px] leading-[1.4] tracking-[-0.01em] transition-colors duration-200", s.state === "waiting" ? "text-sub" : "text-ink")}>
-              {s.key === "history" ? (mine ? "Finding your swaps" : "Finding their swaps") : s.label}
+              {s.key === "history" ? (mine ? "Finding your trades" : "Finding their trades") : s.label}
             </p>
             <p className="min-h-[18px] text-[13px] leading-[18px] text-sub">
               <AnimatePresence initial={false} mode="popLayout">

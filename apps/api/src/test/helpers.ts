@@ -119,6 +119,10 @@ export function fakeChain() {
     async verifyVault(expect) {
       return verifyVaultDeployment(expect, client);
     },
+    // Nothing is found on chain unless a test replaces this.
+    async findOwnerVault() {
+      return null;
+    },
     async readWallet(address): Promise<WalletState> {
       const v = vault(address);
       return {

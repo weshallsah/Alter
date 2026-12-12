@@ -1,0 +1,381 @@
+{
+  "block": 70898888,
+  "vault": "0x1dcb27a8fbbca3d5063ae59af2c9771dbd3c768d",
+  "expected": {
+    "tAAPL": {
+      "buys": 19,
+      "sells": 6,
+      "heldRaw": "1152231",
+      "heldWhole": "0.01152231",
+      "remainingCostWei": "87017829482511131",
+      "avgCostWeiPerWhole": "7552116674738930908",
+      "avgCostEth": "7.552116674738930908",
+      "knownLotsUnits": "1152231",
+      "unknownCostUnits": "0",
+      "sellShares": [
+        24.9999,
+        24.9999,
+        25,
+        25,
+        24.9999,
+        24.9999
+      ],
+      "usualSellPct": 24.9999,
+      "balanceRaw": "1152231",
+      "mismatch": "equal",
+      "soldUnitsNeverBoughtHere": "0",
+      "openLots": [
+        {
+          "block": 70884446,
+          "units": "171071",
+          "costWei": "9017829482511131"
+        },
+        {
+          "block": 70885943,
+          "units": "152169",
+          "costWei": "13000000000000000"
+        },
+        {
+          "block": 70888948,
+          "units": "227471",
+          "costWei": "13000000000000000"
+        },
+        {
+          "block": 70890444,
+          "units": "140329",
+          "costWei": "13000000000000000"
+        },
+        {
+          "block": 70893553,
+          "units": "221566",
+          "costWei": "13000000000000000"
+        },
+        {
+          "block": 70895045,
+          "units": "139578",
+          "costWei": "13000000000000000"
+        },
+        {
+          "block": 70896563,
+          "units": "100047",
+          "costWei": "13000000000000000"
+        }
+      ],
+      "sellDetail": [
+        {
+          "block": 70872044,
+          "tx": "0x6af0fc3d7e53a915da9e5ea5cd6fdddbff5c49a734e608be319192cc08789092",
+          "units": "283746",
+          "ethOutWei": "11062111632170076",
+          "heldBeforeRaw": "1134985",
+          "sharePct": 24.9999,
+          "costBasisWei": "4650223175539960",
+          "realisedGainWei": "6411888456630116",
+          "unmatchedUnits": "0"
+        },
+        {
+          "block": 70879692,
+          "tx": "0x5a4616bae9bfbc497d4c37ed8df205187f02adbf59406e51269dfdb6ebd6af10",
+          "units": "392423",
+          "ethOutWei": "38948523772114752",
+          "heldBeforeRaw": "1569695",
+          "sharePct": 24.9999,
+          "costBasisWei": "7027961690954227",
+          "realisedGainWei": "31920562081160525",
+          "unmatchedUnits": "0"
+        },
+        {
+          "block": 70882948,
+          "tx": "0xd5de6274daaf2bad49830f72eab97ffbfb4c625cb9e62a1d0e5f699662a3baa6",
+          "units": "340711",
+          "ethOutWei": "20315570157345762",
+          "heldBeforeRaw": "1362844",
+          "sharePct": 25,
+          "costBasisWei": "10568892976443455",
+          "realisedGainWei": "9746677180902307",
+          "unmatchedUnits": "0"
+        },
+        {
+          "block": 70887459,
+          "tx": "0x5580d48f097e89faa8a6d3efa37a3f5e0378ad70071046433d29219dd67b4faa",
+          "units": "355229",
+          "ethOutWei": "24162129672926494",
+          "heldBeforeRaw": "1420916",
+          "sharePct": 25,
+          "costBasisWei": "14129213900505829",
+          "realisedGainWei": "10032915772420665",
+          "unmatchedUnits": "0"
+        },
+        {
+          "block": 70892082,
+          "tx": "0x6e4bd7562d41f1e9f76ea9a34a91b716fb709632e6a1db550c5a6be7ddf97562",
+          "units": "358371",
+          "ethOutWei": "25319079969342307",
+          "heldBeforeRaw": "1433487",
+          "sharePct": 24.9999,
+          "costBasisWei": "25585165684262037",
+          "realisedGainWei": "-266085714919730",
+          "unmatchedUnits": "0"
+        },
+        {
+          "block": 70898184,
+          "tx": "0x75fd501bc5269112b19b3cd093277a65af4442b315ca5284e72fda16850e8233",
+          "units": "384076",
+          "ethOutWei": "35252167275296309",
+          "heldBeforeRaw": "1536307",
+          "sharePct": 24.9999,
+          "costBasisWei": "33670713089783361",
+          "realisedGainWei": "1581454185512948",
+          "unmatchedUnits": "0"
+        }
+      ]
+    },
+    "tNVDA": {
+      "buys": 17,
+      "sells": 7,
+      "heldRaw": "248326",
+      "heldWhole": "0.00248326",
+      "remainingCostWei": "54502752470011299",
+      "avgCostWeiPerWhole": "21948065232803370972",
+      "avgCostEth": "21.948065232803370972",
+      "knownLotsUnits": "248326",
+      "unknownCostUnits": "0",
+      "sellShares": [
+        24.999,
+        24.9997,
+        24.9998,
+        24.9999,
+        24.9998,
+        24.9998,
+        24.9999
+      ],
+      "usualSellPct": 24.9998,
+      "balanceRaw": "248326",
+      "mismatch": "equal",
+      "soldUnitsNeverBoughtHere": "0",
+      "openLots": [
+        {
+          "block": 70883869,
+          "units": "18731",
+          "costWei": "4502752470011299"
+        },
+        {
+          "block": 70885371,
+          "units": "37360",
+          "costWei": "10000000000000000"
+        },
+        {
+          "block": 70890076,
+          "units": "52102",
+          "costWei": "10000000000000000"
+        },
+        {
+          "block": 70891585,
+          "units": "45590",
+          "costWei": "10000000000000000"
+        },
+        {
+          "block": 70894570,
+          "units": "50390",
+          "costWei": "10000000000000000"
+        },
+        {
+          "block": 70896198,
+          "units": "44153",
+          "costWei": "10000000000000000"
+        }
+      ],
+      "sellDetail": [
+        {
+          "block": 70863759,
+          "tx": "0xc0b654d24f0a8f3ab36864393f32f135c34072e761bf863bab1fff28af0bfcfe",
+          "units": "20523",
+          "ethOutWei": "2685721036110044",
+          "heldBeforeRaw": "82095",
+          "sharePct": 24.999,
+          "costBasisWei": "2499908642426457",
+          "realisedGainWei": "185812393683587",
+          "unmatchedUnits": "0"
+        },
+        {
+          "block": 70876142,
+          "tx": "0x2590e7bc8418bff827342e17dc8004e1d484a9ad20f3b8fbd9b8a97144045fe1",
+          "units": "74538",
+          "ethOutWei": "14793794629426481",
+          "heldBeforeRaw": "298155",
+          "sharePct": 24.9997,
+          "costBasisWei": "9308595773054702",
+          "realisedGainWei": "5485198856371779",
+          "unmatchedUnits": "0"
+        },
+        {
+          "block": 70879195,
+          "tx": "0xd8cdd5632c3eb24a30e4a0d4a64d7f3ab98a6bff9613eb0cea8ac7f675443439",
+          "units": "68700",
+          "ethOutWei": "12863322947498405",
+          "heldBeforeRaw": "274802",
+          "sharePct": 24.9998,
+          "costBasisWei": "9931333641199002",
+          "realisedGainWei": "2931989306299403",
+          "unmatchedUnits": "0"
+        },
+        {
+          "block": 70886975,
+          "tx": "0xdbd98222ff344b0b79350a478a3db4f0be9ca487289071dfc9f1121c5a438ca7",
+          "units": "96763",
+          "ethOutWei": "24259643117714393",
+          "heldBeforeRaw": "387053",
+          "sharePct": 24.9999,
+          "costBasisWei": "16643082575902639",
+          "realisedGainWei": "7616560541811754",
+          "unmatchedUnits": "0"
+        },
+        {
+          "block": 70888475,
+          "tx": "0x35cc59b91e4c1076b7d048bd2bba43b97820d33655d559a74e3e06d7895bd30d",
+          "units": "72572",
+          "ethOutWei": "14370612386455381",
+          "heldBeforeRaw": "290290",
+          "sharePct": 24.9998,
+          "costBasisWei": "14733920238766228",
+          "realisedGainWei": "-363307852310847",
+          "unmatchedUnits": "0"
+        },
+        {
+          "block": 70893073,
+          "tx": "0x36a8c7758a2eec21ca8d10ee86a459b88dbc001d29e87f3885cab26861c135dc",
+          "units": "78852",
+          "ethOutWei": "16277620164537579",
+          "heldBeforeRaw": "315410",
+          "sharePct": 24.9998,
+          "costBasisWei": "14891458119438011",
+          "realisedGainWei": "1386162045099568",
+          "unmatchedUnits": "0"
+        },
+        {
+          "block": 70897710,
+          "tx": "0xd2b2c1efd0352e53d90deadd16d9558b19b0aae93162139bd990c2c612e06680",
+          "units": "82775",
+          "ethOutWei": "17846599736984395",
+          "heldBeforeRaw": "331101",
+          "sharePct": 24.9999,
+          "costBasisWei": "17788948539201662",
+          "realisedGainWei": "57651197782733",
+          "unmatchedUnits": "0"
+        }
+      ]
+    },
+    "tTSLA": {
+      "buys": 12,
+      "sells": 3,
+      "heldRaw": "3504170",
+      "heldWhole": "0.03504170",
+      "remainingCostWei": "94378253337837756",
+      "avgCostWeiPerWhole": "2693312634313910455",
+      "avgCostEth": "2.693312634313910455",
+      "knownLotsUnits": "3504170",
+      "unknownCostUnits": "0",
+      "sellShares": [
+        24.9999,
+        25,
+        24.9999
+      ],
+      "usualSellPct": 24.9999,
+      "balanceRaw": "3504170",
+      "mismatch": "equal",
+      "soldUnitsNeverBoughtHere": "0",
+      "openLots": [
+        {
+          "block": 70862612,
+          "units": "763631",
+          "costWei": "4278253337837756"
+        },
+        {
+          "block": 70867255,
+          "units": "18979",
+          "costWei": "100000000000000"
+        },
+        {
+          "block": 70870490,
+          "units": "1312320",
+          "costWei": "10000000000000000"
+        },
+        {
+          "block": 70871990,
+          "units": "543035",
+          "costWei": "10000000000000000"
+        },
+        {
+          "block": 70873775,
+          "units": "295313",
+          "costWei": "10000000000000000"
+        },
+        {
+          "block": 70875265,
+          "units": "184266",
+          "costWei": "10000000000000000"
+        },
+        {
+          "block": 70876767,
+          "units": "126759",
+          "costWei": "10000000000000000"
+        },
+        {
+          "block": 70878543,
+          "units": "91996",
+          "costWei": "10000000000000000"
+        },
+        {
+          "block": 70880217,
+          "units": "70081",
+          "costWei": "10000000000000000"
+        },
+        {
+          "block": 70881896,
+          "units": "54302",
+          "costWei": "10000000000000000"
+        },
+        {
+          "block": 70883447,
+          "units": "43488",
+          "costWei": "10000000000000000"
+        }
+      ],
+      "sellDetail": [
+        {
+          "block": 70864260,
+          "tx": "0xbb8579083da321cad1ee2f1a8c26672d634eb8c42f4e13a37cabe505e90d2f48",
+          "units": "455333",
+          "ethOutWei": "3741247481201340",
+          "heldBeforeRaw": "1821333",
+          "sharePct": 24.9999,
+          "costBasisWei": "2446965930552357",
+          "realisedGainWei": "1294281550648983",
+          "unmatchedUnits": "0"
+        },
+        {
+          "block": 70865763,
+          "tx": "0x0f88e189cca83d5db9d2a24066649307aaed558d761b6d9cb9aa49e6e4de1a81",
+          "units": "341500",
+          "ethOutWei": "2017952122081470",
+          "heldBeforeRaw": "1366000",
+          "sharePct": 25,
+          "costBasisWei": "1913258517361910",
+          "realisedGainWei": "104693604719560",
+          "unmatchedUnits": "0"
+        },
+        {
+          "block": 70868867,
+          "tx": "0xc40c070e680829eba1f1e9155409bcc521ea1c06fe466dd3390425fdea819e56",
+          "units": "260869",
+          "ethOutWei": "1255525547604485",
+          "heldBeforeRaw": "1043479",
+          "sharePct": 24.9999,
+          "costBasisWei": "1461522214247977",
+          "realisedGainWei": "-205996666643492",
+          "unmatchedUnits": "0"
+        }
+      ]
+    }
+  }
+}

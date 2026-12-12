@@ -92,7 +92,7 @@ export const walletRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
       agent: { address },
       warning:
         workerAgent && address !== workerAgent
-          ? `The worker signs with ${workerAgent}, so its swaps will be rejected until that address is the agent again.`
+          ? `The worker signs with ${workerAgent}, so its trades will be rejected until that address is the agent again.`
           : null,
     };
   });

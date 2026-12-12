@@ -1,9 +1,11 @@
 import { readFileSync } from "node:fs";
 import { BASE_TOKEN, PricePointSchema, TradeSchema, type PricePoint, type Trade } from "@alter/core";
-import type { Address, ChainClient } from "./env.js";
+import { publicClient, type Address, type ChainClient } from "./env.js";
 import { NoPoolError } from "./market.js";
+import { blockAtOrBefore, findDeployBlock } from "./logs.js";
 import { readPoolPriceSeries } from "./prices.js";
 import { getVaultTrades, type LogReadOptions } from "./vault-events.js";
+import { getWalletTrades, type ExplorerOptions } from "./wallet-trades.js";
 
 /** Without `from`, history prices are read this far back. (The trades are all of the vault's own.) */
 export const HISTORY_LOOKBACK_DAYS = 3;
@@ -17,6 +19,11 @@ export interface HistoryOptions extends LogReadOptions {
   from?: Date;
   to?: Date;
   client?: ChainClient;
+  /**
+   * Also read the owner's own wallet: its Transfers of these stock tokens, matched to the ETH leg of the swap.
+   * They are read from `fromBlock` (or the vault's deploy block) and merged with the vault's trades.
+   */
+  wallet?: { owner: Address; tokens: { address: Address; decimals: number }[]; explorer?: ExplorerOptions };
 }
 
 // ---------- Sample fallback ----------
@@ -58,14 +65,14 @@ export interface History {
 }
 
 /**
- * The vault's own trades (from its Swapped and Sold events) plus the pool price series of every token traded,
- * from 6 h before the first trade to 1 h after the last. Trades by the owner on other venues are not included:
- * history is the vault's own trades plus seeded history (`opts.seeded` names the hashes a seeding script made).
+ * The vault's own trades (from its Swapped and Sold events), plus the owner's wallet trades of the stock tokens when `opts.wallet` is given, plus the pool price series of every token traded,
+ * from 6 h before the first trade to 1 h after the last. Trades on other venues or of other tokens are not included:
+ * history is the vault's own trades, the wallet's stock-token trades plus seeded history (`opts.seeded` names the hashes a seeding script made).
  * `opts.sample` or ALTER_HISTORY_SOURCE=sample returns the labelled sample instead. A failed live read throws:
  * falling back is the caller's decision.
  */
 export async function getHistory(
-  vault: Address,
+  vault: Address | null,
   opts: HistoryOptions & { sample?: boolean; seeded?: Iterable<string> } = {},
 ): Promise<History> {
   if (opts.sample || process.env.ALTER_HISTORY_SOURCE === "sample") {
@@ -82,18 +89,49 @@ export async function getHistory(
     };
   }
 
-  let trades: Trade[];
-  try {
-    trades = (await getVaultTrades(vault, opts)).slice(-(opts.limit ?? 200));
-  } catch (err) {
-    throw new Error(`could not read the trades of vault ${vault}: ${(err as Error).message}`);
+  let trades: Trade[] = [];
+  if (vault) {
+    try {
+      trades = (await getVaultTrades(vault, opts)).slice(-(opts.limit ?? 200));
+    } catch (err) {
+      throw new Error(`could not read the trades of vault ${vault}: ${(err as Error).message}`);
+    }
+  }
+  const notes: string[] = [];
+  if (opts.wallet && opts.wallet.tokens.length > 0) {
+    const { owner, tokens, explorer } = opts.wallet;
+    const common = { client: opts.client, maxRange: opts.maxRange, concurrency: opts.concurrency };
+    // Without the explorer: from the vault's deploy block, or the last HISTORY_LOOKBACK_DAYS when there is no vault.
+    const scan = async () => {
+      const client = opts.client ?? publicClient();
+      const fromBlock =
+        opts.fromBlock ??
+        (vault ? await findDeployBlock(vault, client) : await blockAtOrBefore(client, Math.floor(Date.now() / 1000) - HISTORY_LOOKBACK_DAYS * 86_400));
+      return getWalletTrades(owner, tokens, { ...common, fromBlock, toBlock: opts.toBlock });
+    };
+    try {
+      let own: Trade[];
+      if (explorer) {
+        try {
+          // The explorer has the wallet's whole history, from before the vault too.
+          own = await getWalletTrades(owner, tokens, { ...common, fromBlock: 0n, explorer });
+        } catch (err) {
+          notes.push(`the explorer could not be read (${(err as Error).message}), so only recent wallet trades were scanned`);
+          own = await scan();
+        }
+      } else own = await scan();
+      trades = [...trades, ...own].sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts)).slice(-(opts.limit ?? 200));
+    } catch (err) {
+      // The vault's own trades are still a history; say what is missing.
+      notes.push(`the wallet's own trades could not be read: ${(err as Error).message}`);
+    }
   }
   const seeded = new Set(opts.seeded ?? []);
   const seededTxIds = trades.filter((t) => seeded.has(t.txId)).map((t) => t.txId);
   if (trades.length === 0) {
     const to = opts.to ?? new Date();
     const from = opts.from ?? new Date(to.getTime() - HISTORY_LOOKBACK_DAYS * 86_400_000);
-    return { source: "live", trades, pricesByToken: {}, from: from.toISOString(), to: to.toISOString(), note: `no trades found for vault ${vault}`, seededTxIds };
+    return { source: "live", trades, pricesByToken: {}, from: from.toISOString(), to: to.toISOString(), note: [`no trades found for ${vault ? `vault ${vault}` : "this wallet"}`, ...notes].join("; "), seededTxIds };
   }
 
   const range = {
@@ -105,7 +143,6 @@ export async function getHistory(
     for (const id of [t.tokenIn, t.tokenOut]) if (id !== BASE_TOKEN) counts.set(id, (counts.get(id) ?? 0) + 1);
   }
   const tokens = [...counts.keys()].sort((a, b) => counts.get(b)! - counts.get(a)!);
-  const notes: string[] = [];
   if (tokens.length > MAX_PRICED_TOKENS) notes.push(`prices read for the ${MAX_PRICED_TOKENS} most traded of ${tokens.length} tokens`);
 
   const pricesByToken: Record<string, PricePoint[]> = {};

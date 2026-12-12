@@ -19,6 +19,7 @@ import {
   type VerifiedVault,
   type WalletState,
   verifyVaultDeployment,
+  findOwnerVault,
 } from "@alter/chain";
 import { normalizeTokenId, type ListedToken } from "@alter/core";
 import { createDbVaultEventStore, schema, type Db } from "@alter/db";
@@ -39,6 +40,8 @@ export interface TxDetails {
 export interface ChainOps {
   /** Checks on chain that a transaction deployed an Alter vault for an owner (see verifyVaultDeployment). Reads only. */
   verifyVault(expect: VaultExpectation): Promise<VerifiedVault>;
+  /** The vault this owner already deployed, found on chain (no database); null when none. */
+  findOwnerVault(expect: Omit<VaultExpectation, "vaultAddress" | "txHash">): Promise<VerifiedVault | null>;
   readWallet(address: Address): Promise<WalletState>;
   isTokenAllowed(vault: Address, token: Address): Promise<boolean>;
   getToken(tokenId: string): Promise<TokenInfo>;
@@ -160,6 +163,7 @@ export const liveChainFor = (db?: Db, store?: VaultEventStore): ChainOps => {
 
 export const liveChain: ChainOps = {
   verifyVault: (expect) => verifyVaultDeployment(expect),
+  findOwnerVault: (expect) => findOwnerVault(expect),
   readWallet: (address) => readWallet(address),
   isTokenAllowed: (vault, token) => isTokenAllowed(vault, token),
   getToken: (tokenId) => getToken(tokenId),

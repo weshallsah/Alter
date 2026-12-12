@@ -25,7 +25,7 @@ x-base: &base
   V2_ROUTER: ${V2_ROUTER:-0x1689E7B1F10000AE47eBfE339a4f69dECd19F602}
   WETH: ${WETH:-0x4200000000000000000000000000000000000006}
   BASESCAN_URL: ${BASESCAN_URL:-https://sepolia.basescan.org}
-  # The agent's public address (on Basescan): the default keeps vault deploys working when compose is started without --env-file .env.base.
+  # The agent's public address (on Basescan): the default keeps vault deploys working when .env has no AGENT_ADDRESS.
   AGENT_ADDRESS: ${AGENT_ADDRESS:-0x05A11374944cE9457762f54530FA2f34c2E81842}
 
 services:
@@ -73,6 +73,8 @@ services:
       LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
       LLM_MODEL: ${LLM_MODEL:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
+      # Optional: an Etherscan v2 key lets habits read the owner wallet's whole stock-token history, not just recent blocks.
+      BASESCAN_API_KEY: ${BASESCAN_API_KEY:-}
     volumes:
       # The deployed test tokens (public addresses), written by scripts/base-deploy.ts.
       - ./docs/base:/repo/docs/base:ro
@@ -90,12 +92,10 @@ services:
   worker:
     <<: *app
     command: ["node", "apps/worker/dist/index.js"]
-    # The worker trades with the agent's key (AGENT_KEY) from .env.base. It never gets a user's key.
-    env_file:
-      - path: .env.base
-        required: false
+    # The worker trades with the agent's key (AGENT_KEY) from .env. It never gets a user's key.
     environment:
       <<: [*database-url, *base]
+      AGENT_KEY: ${AGENT_KEY:-}
       WORKER_INTERVAL_MS: ${WORKER_INTERVAL_MS:-5000}
       # Base Builder Code (ERC-8021): attribution on the agent's transactions. Empty = none.
       BUILDER_CODE: ${BUILDER_CODE:-}

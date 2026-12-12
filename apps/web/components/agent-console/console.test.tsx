@@ -95,7 +95,7 @@ describe("error states", () => {
   it("lists the latest failed steps", () => {
     const fail = ev(5, "swap_sent", { intentId: "i", txId: null, txStatus: null, amountEth: 1, error: "slippage", category: "swap" }, { status: "fail" });
     render(<ErrorsPanel index={0} counts={{ rpc: 2, swap: 1, other: 0 }} events={[ev(4, "lock", { acquired: true }), fail]} ctx={{}} range="1h" loading={false} />);
-    expect(screen.getByText("Swap failed: slippage")).toBeTruthy();
+    expect(screen.getByText("Trade failed: slippage")).toBeTruthy();
     expect(screen.getByText("3 in 1h")).toBeTruthy();
   });
 });

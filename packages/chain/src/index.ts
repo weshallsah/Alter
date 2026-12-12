@@ -15,3 +15,4 @@ export * from "./auth.js";
 export * from "./transactions.js";
 export * from "./stocks.js";
 export * from "./reference-price.js";
+export * from "./wallet-trades.js";

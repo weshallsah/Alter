@@ -184,4 +184,25 @@ describe("SuggestionsTile", () => {
     expect(await within(row).findByText("Applied.")).toBeTruthy();
     expect(within(row).queryByTestId("coach-sign")).toBeNull();
   });
+
+  it("Watch (docs/watch/contract.md §8, green at stage 9): a section titled Watch, above Fix this, with the owner's alerts", async () => {
+    const CARD = "8d4f9ea6-1b4a-4e3b-a6db-1a590e04a023";
+    const finding = { key: `${CARD}:slippage`, check: "slippage", cardId: CARD, tokenSymbol: "tAAPL", refusals: 2, lastAt: "2026-12-12T15:50:23.000Z", mistake: "Too big.", fixText: "Apply.", fix: { kind: "resize", cardId: CARD, fromEth: 0.01, toEth: 0.00013 }, numbers: {} };
+    const alert = {
+      id: "a1b2c3d4-0000-4000-8000-000000000001", tokenId: ACME, tokenSymbol: "ACME", realTicker: "ACME", direction: "fall", confidence: "low", trigger: "news",
+      text: "ACME is likely to fall (low confidence). 2 sources report bad news in the last 2 h. I'd sell 25% now. What about you?",
+      counts: null, headlines: [], move: { side: "sell", pct: 25 }, status: "pending", reason: null, fixture: false, chatOrderId: null, cardId: null,
+      createdAt: "2026-12-14T16:00:00.000Z", expiresAt: "2026-12-14T17:00:00.000Z", decidedAt: null,
+    };
+    api.mockImplementation(async (path: string) => (path === "/coach" ? { findings: [finding] } : path.startsWith("/watch/alerts") ? { alerts: [alert] } : {}));
+    show(data(suggestion("s1")));
+    await screen.findByTestId("coach");
+    await waitFor(() => expect(screen.queryByTestId("watch"), "not implemented: Watch section in SuggestionsTile (contract §8, stage 9)").not.toBeNull());
+    const watch = screen.getByTestId("watch");
+    expect(within(watch).getByText("Watch")).toBeTruthy();
+    expect(within(watch).getByText(alert.text)).toBeTruthy();
+    // Above "Fix this".
+    expect(watch.compareDocumentPosition(screen.getByTestId("coach")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(api.mock.calls.some((c) => c[0] === "/watch/alerts?status=recent")).toBe(true);
+  });
 });

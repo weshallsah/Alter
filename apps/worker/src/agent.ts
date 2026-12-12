@@ -1032,3 +1032,12 @@ async function runTick(deps: AgentDeps): Promise<TickSummary> {
     .onConflictDoUpdate({ target: workerStatus.id, set: { lastTickAt: now, detail } });
   return { vaultsRead: vaultsRun, error: lastError };
 }
+
+/**
+ * Whether a one-shot card (`cards.once`, Watch) pauses after this decision: an ask, or a sent trade that did not
+ * revert. A revert or a Charter refusal leaves it armed. STUB (stage 3, docs/watch/contract.md §3): stage 6
+ * implements it and calls it inside the decision transaction.
+ */
+export function pausesOnceCard(_o: { verdict: "allow" | "ask" | "refuse"; txId: string | null; txStatus: "success" | "reverted" | "UNKNOWN" | null }): boolean {
+  throw new Error("not implemented: pausesOnceCard");
+}

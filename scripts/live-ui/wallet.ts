@@ -9,9 +9,9 @@ export const RPC = "https://sepolia.base.org";
 export const pub = createPublicClient({ chain: baseSepolia, transport: http(RPC) });
 export const scan = (h: string) => `https://sepolia.basescan.org/tx/${h}`;
 
-/** Reads one variable from .env.base inside this process. Returns undefined when absent. Never printed. */
+/** Reads one variable from the repo-root .env inside this process. Returns undefined when absent. Never printed. */
 function envValue(name: string): string | undefined {
-  const text = readFileSync(new URL("../../.env.base", import.meta.url), "utf8");
+  const text = readFileSync(new URL("../../.env", import.meta.url), "utf8");
   const m = new RegExp(`^${name}=(.*)$`, "m").exec(text);
   return m?.[1]?.trim().replace(/^["']|["']$/g, "");
 }

@@ -23,8 +23,8 @@ export interface AppDeps {
   chain?: Partial<ChainOps>;
   /** Pause between chain re-reads while the node catches up. Tests pass a no-op. */
   sleep?: (ms: number) => Promise<void>;
-  /** Read a vault's own trades and the pool price series of the tokens it traded. */
-  history?: (vault: Address) => Promise<HistoryResult>;
+  /** Read a vault's own trades, the owner wallet's trades of the stock tokens, and the pool price series of the tokens traded. */
+  history?: (vault: Address | null, owner?: Address) => Promise<HistoryResult>;
   /** Display symbol of a token. Defaults to an ERC-20 symbol() read. */
   tokenSymbol?: (tokenId: string) => Promise<string>;
   /** Ask the LLM to re-word a habit sentence. Absent when no LLM key is set. The result is checked by code. */

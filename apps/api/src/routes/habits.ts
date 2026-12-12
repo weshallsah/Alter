@@ -155,17 +155,14 @@ export const habitRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
   async function readHistory(account: string, fresh = false): Promise<HistoryResult> {
     if (!deps.history) throw new HttpError(503, "Reading trade history is not configured on this server.");
     const vault = deps.db ? await findVault(deps.db, account) : null;
-    if (!vault) {
-      const now = new Date().toISOString();
-      return { source: "live", note: `${account} has no Alter vault, so there are no trades to read.`, trades: [], pricesByToken: {}, from: now, to: now, seededTxIds: [] };
-    }
-    const key = vault.address;
+    // No vault yet: the wallet's own stock-token trades are still read.
+    const key = vault?.address ?? account.toLowerCase();
     const hit = historyCache.get(key);
     if (!fresh && hit && Date.now() - hit.at < CACHE_MS) return hit.value;
     let value: HistoryResult;
     try {
       // One scan per vault at a time: the page re-asks while a long first scan runs, and each extra scan would only hit the RPC again.
-      const running = inflight.get(key) ?? deps.history(vault.address as Address);
+      const running = inflight.get(key) ?? deps.history((vault?.address as Address | undefined) ?? null, (vault?.ownerEvm ?? account.toLowerCase()) as Address);
       inflight.set(key, running);
       try {
         value = await running;

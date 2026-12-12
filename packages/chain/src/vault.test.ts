@@ -1,7 +1,8 @@
+import { getContractAddress } from "viem";
 import { describe, expect, it } from "vitest";
 import { walletAbi } from "./abi.js";
 import type { ChainClient } from "./env.js";
-import { buildVaultDeployTx, VAULT_BYTECODE, verifyVaultDeployment, VaultVerifyError } from "./vault.js";
+import { buildVaultDeployTx, findOwnerVault, VAULT_BYTECODE, verifyVaultDeployment, VaultVerifyError } from "./vault.js";
 
 const a = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as `0x${string}`;
 const OWNER = a(0x10), AGENT = a(0xaa), ROUTER = a(1), WETH = a(2), VAULT = a(0x900);
@@ -63,5 +64,36 @@ describe("verifyVaultDeployment", () => {
   it("lets a node error through", async () => {
     const c = { ...fakeClient(), getChainId: async () => { throw new Error("rpc down"); } } as unknown as ChainClient;
     expect(await code(verifyVaultDeployment(expectation, c))).toMatch(/^other:/);
+  });
+});
+
+describe("findOwnerVault", () => {
+  const exp = { owner: OWNER, agent: AGENT, router: ROUTER, weth: WETH };
+  const vaultAt = (nonce: number) => getContractAddress({ from: OWNER, nonce: BigInt(nonce) });
+  /** The owner has sent 5 transactions; nonce 2 deployed the vault, so only that address has code. */
+  function chainWithVaultAtNonce2(reads: Record<string, string> = {}): ChainClient {
+    const base = fakeClient({ reads, receipt: { status: "success", contractAddress: vaultAt(2), blockNumber: 7n } }) as unknown as Record<string, unknown>;
+    return {
+      ...base,
+      getTransactionCount: async () => 5,
+      getCode: async ({ address, blockNumber }: { address: string; blockNumber?: bigint }) =>
+        address.toLowerCase() === vaultAt(2).toLowerCase() && (blockNumber === undefined || blockNumber >= 7n) ? "0x6080" : "0x",
+      getBlockNumber: async () => 100n,
+      getBlock: async () => ({ transactions: [{ from: OWNER, nonce: 2, to: null, hash: HASH }] }),
+    } as unknown as ChainClient;
+  }
+
+  it("finds the vault the owner deployed from its address and nonce alone", async () => {
+    const v = await findOwnerVault(exp, chainWithVaultAtNonce2());
+    expect(v).toEqual({ address: vaultAt(2).toLowerCase(), txHash: HASH, blockNumber: 7n });
+  });
+
+  it("skips a contract that is not an Alter vault for this owner", async () => {
+    expect(await findOwnerVault(exp, chainWithVaultAtNonce2({ owner: a(0x99) }))).toBeNull();
+  });
+
+  it("is null for an owner with no transactions", async () => {
+    const c = { ...(chainWithVaultAtNonce2() as unknown as object), getTransactionCount: async () => 0 } as unknown as ChainClient;
+    expect(await findOwnerVault(exp, c)).toBeNull();
   });
 });

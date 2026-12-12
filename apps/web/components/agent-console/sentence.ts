@@ -21,7 +21,7 @@ export const KIND_LABEL: Record<AgentEventKind, string> = {
   card_eval: "Card check",
   charter_check: "Charter check",
   decision: "Decision",
-  swap_sent: "Swap",
+  swap_sent: "Trade",
   reconcile: "Follow-up",
   error: "Error",
 };
@@ -35,7 +35,7 @@ export const CHECK_LABEL: Record<CheckName, string> = {
   per_trade_limit: "Per-trade limit",
 };
 
-const CATEGORY: Record<ErrorCategory, string> = { rpc: "RPC", swap: "swap", other: "other" };
+const CATEGORY: Record<ErrorCategory, string> = { rpc: "RPC", swap: "trade", other: "other" };
 
 /** 0.5 -> "0.5", 0.123456 -> "0.1235". */
 export function num(n: number, digits = 4): string {
@@ -189,11 +189,11 @@ export function describe(ev: AgentEvent, ctx: SentenceContext = {}): Part[] {
       const d = ev.detail;
       if (ev.status === "fail") {
         const why = d.error ?? (d.category ? `${CATEGORY[d.category]} error` : d.txStatus ?? "not sent");
-        return d.txId ? ["Swap failed ", tx(d.txId), ` ${why}`] : [`Swap failed: ${why}`];
+        return d.txId ? ["Trade failed ", tx(d.txId), ` ${why}`] : [`Trade failed: ${why}`];
       }
-      if (!d.txId) return [`Swap for ${num(d.amountEth)} ETH sent`];
-      if (ev.status === "skip") return ["Swap sent ", tx(d.txId), ` ${d.txStatus ?? "UNKNOWN"} · checking again later`];
-      return ["Swap sent ", tx(d.txId), ` ${d.txStatus ?? "SUCCESS"}`];
+      if (!d.txId) return [`Trade for ${num(d.amountEth)} ETH sent`];
+      if (ev.status === "skip") return ["Trade sent ", tx(d.txId), ` ${d.txStatus ?? "UNKNOWN"} · checking again later`];
+      return ["Trade sent ", tx(d.txId), ` ${d.txStatus ?? "SUCCESS"}`];
     }
     case "reconcile": {
       const d = ev.detail;

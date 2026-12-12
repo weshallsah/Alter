@@ -35,6 +35,30 @@ async function shownHash(): Promise<string> {
   return (await h.app.inject({ method: "GET", url: `/habits?account=${user.accountId}`, headers: { cookie } })).json().habits[0].evidenceHash;
 }
 
+describe("vault recovery on reconnect", () => {
+  const me = () => h.app.inject({ method: "GET", url: "/me", headers: { cookie } });
+
+  it("gives a signed-in owner with no saved vault the one already on chain, bound to Alter's agent", async () => {
+    const d = deploy();
+    h.chain.ops.findOwnerVault = async () => ({ address: d.address as `0x${string}`, txHash: d.txHash as `0x${string}`, blockNumber: 1n });
+    const res = await me();
+    expect(res.json().vault.address).toBe(d.address);
+    // It is saved: the next call does not need the chain.
+    h.chain.ops.findOwnerVault = async () => {
+      throw new Error("not needed");
+    };
+    expect((await me()).json().vault.address).toBe(d.address);
+  });
+
+  it("answers with no vault when none is on chain, or when the chain cannot be read", async () => {
+    expect((await me()).json().vault).toBeNull();
+    h.chain.ops.findOwnerVault = async () => {
+      throw new Error("rpc down");
+    };
+    expect((await me()).statusCode).toBe(200);
+  });
+});
+
 describe("vault registration", () => {
   it("serves the public deploy config: agent, router, weth, default limits in wei, chain id, and no key", async () => {
     vi.stubEnv("AGENT_KEY", "agent-secret-key");
@@ -411,8 +435,8 @@ describe("approvals: the owner's wallet sends the call, the api checks it", () =
     const tryWith = (txId?: string) => post(`/approvals/${id}`, { approved: true, ...(txId ? { txId } : {}) });
     const cases: [string, Parameters<typeof h.chain.addTransaction>[1] | null, RegExp][] = [
       ["unseen", null, /does not show that transaction yet/],
-      ["another sender", { from: tokenAddr(0x7), to, input: good }, /not sent from your wallet/],
-      ["another contract", { from: user.accountId, to: tokenAddr(0x8), input: good }, /not sent to your vault/],
+      ["another sender", { from: tokenAddr(0x7) as `0x${string}`, to, input: good }, /not sent from your wallet/],
+      ["another contract", { from: user.accountId, to: tokenAddr(0x8) as `0x${string}`, input: good }, /not sent to your vault/],
       ["reverted", { from: user.accountId, to, input: good, status: "reverted" }, /failed on chain/],
       ["not mined", { from: user.accountId, to, input: good, status: null }, /not confirmed yet/],
       ["wrong function", { from: user.accountId, to, input: ownerCallData("ownerSell", TOKEN, FIVE_MILLI, 99n) }, /not ownerSwap/],
