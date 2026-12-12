@@ -11,16 +11,18 @@
     "base-smoke": "tsx base-smoke.ts",
     "base-verify": "tsx base-verify.ts",
     "market-mover": "tsx market-mover.ts",
-    "base-smoke-run": "tsx base-smoke-run.ts"
+    "base-smoke-run": "tsx base-smoke-run.ts",
+    "live-ui": "playwright test -c live-ui/playwright.config.ts"
   },
   "dependencies": {
     "@alter/chain": "workspace:*",
-    "viem": "^2.21.0",
     "@alter/core": "workspace:*",
     "@alter/db": "workspace:*",
-    "drizzle-orm": "^0.45.4"
+    "drizzle-orm": "^0.45.4",
+    "viem": "^2.21.0"
   },
   "devDependencies": {
+    "@playwright/test": "1.64.0",
     "@types/node": "^22.0.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
