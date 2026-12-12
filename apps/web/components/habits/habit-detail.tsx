@@ -110,7 +110,7 @@ export function HabitDetail({
               <ReplayChart prices={prices.points} period={period} buys={found.buys} replay={replay} tokenSymbol={sym} sell={sellHabit} />
             ) : (
               <p className="flex min-h-[160px] items-center text-[15px] text-sub">
-                {prices?.error ?? (found.replay === null ? "No price history for this token, so there is nothing to replay." : `No ${sellHabit ? "sales" : "buys"} to replay.`)}
+                {prices?.error ?? (found.replay === null ? "No price history for this stock, so there is nothing to replay." : `No ${sellHabit ? "sales" : "buys"} to replay.`)}
               </p>
             )}
           </div>

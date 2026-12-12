@@ -37,10 +37,10 @@ describe("TokenPicker", () => {
     await waitFor(() => expect(screen.getByPlaceholderText("0x…")).toBeTruthy());
   });
 
-  it("keeps 'Another token' for any other address", async () => {
+  it("keeps 'Another stock' for any other address", async () => {
     mockTokens([{ symbol: "tAAPL", name: "Test AAPL", address: A }]);
     render(<TokenPicker value="" onChange={() => {}} pool={pool} buyEth={null} />);
-    fireEvent.click(await screen.findByText("Another token"));
+    fireEvent.click(await screen.findByText("Another stock"));
     expect(screen.getByPlaceholderText("0x…")).toBeTruthy();
   });
 

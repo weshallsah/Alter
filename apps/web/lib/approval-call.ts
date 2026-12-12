@@ -37,7 +37,7 @@ export function approvalCall(
     let amountIn: string;
     try {
       if (sell) {
-        if (decimals === null || a.intent.tokenAmount == null) return { ok: false, error: "Alter could not read the token's size, so the sale can't be shown plainly." };
+        if (decimals === null || a.intent.tokenAmount == null) return { ok: false, error: "Alter could not read the stock's size, so the sale can't be shown plainly." };
         amountIn = parseUnits(String(a.intent.tokenAmount), decimals).toString();
       } else {
         amountIn = parseEther(String(a.intent.amountIn)).toString();

@@ -3,13 +3,13 @@ export const VAULT_ERRORS: Record<string, { selector: string; words: string }> =
   NotOwner: { selector: "0x30cd7471", words: "Only the vault's owner can do this." },
   NotAgent: { selector: "0x0d9ab13f", words: "Only the vault's agent can do this." },
   WalletPaused: { selector: "0x4083609a", words: "The vault is paused." },
-  TokenNotAllowed: { selector: "0x94403b70", words: "The vault doesn't allow this token." },
+  TokenNotAllowed: { selector: "0x94403b70", words: "The vault doesn't allow this stock." },
   OverPerTradeLimit: { selector: "0xa457a502", words: "The amount is over the per-trade limit." },
   OverDailyCap: { selector: "0xea5c0592", words: "The amount is over today's cap." },
   ZeroAmount: { selector: "0x1f2a2005", words: "The amount is zero." },
   ZeroAddress: { selector: "0xd92e233d", words: "The address is empty." },
   InsufficientBalance: { selector: "0xcf479181", words: "The vault doesn't hold enough ETH." },
-  InsufficientTokenBalance: { selector: "0xebd6ced9", words: "The vault doesn't hold enough of the token to sell." },
+  InsufficientTokenBalance: { selector: "0xebd6ced9", words: "The vault doesn't hold enough of the stock to sell." },
   TransferFailed: { selector: "0x90b8ec18", words: "The transfer didn't go through." },
 };
 

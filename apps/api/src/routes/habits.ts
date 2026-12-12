@@ -250,7 +250,7 @@ export const habitRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
   async function ownerHabit(account: string, token: string, side: TradeSide): Promise<FoundHabit & { history: HistoryResult }> {
     const history = await readHistory(account);
     const found = (await analyse(history, symbolOf)).find((f) => f.habit.token === token && habitSideOf(f.habit) === side);
-    if (!found) throw new HttpError(404, `No ${side} habit for that token in your history.`);
+    if (!found) throw new HttpError(404, `No ${side} habit for that stock in your history.`);
     return { ...found, history };
   }
 
@@ -324,7 +324,7 @@ export const habitRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
       throw new HttpError(409, "Your trade history has changed since this habit was shown. Refresh and look at it again before arming.");
     }
     if (charterBans(await latestCharter(db, account), token)) {
-      throw new HttpError(409, "Your Charter bans this token. Take it off the banned list first.");
+      throw new HttpError(409, "Your Charter bans this stock. Take it off the banned list first.");
     }
     const { sizeAmount, sellPct, ...conditions } = edit ?? {};
     const draft = found.draft.action;

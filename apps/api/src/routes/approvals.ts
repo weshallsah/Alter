@@ -49,7 +49,7 @@ export interface OwnerCall {
 export async function ownerCallOf(intent: IntentRow, approval: ApprovalRow, chain: Pick<ChainOps, "getToken">): Promise<{ call: OwnerCall; symbol: string; decimals: number }> {
   const token = await chain.getToken(intent.tokenOut);
   const sell = intent.side === "sell";
-  if (sell && intent.tokenAmount === null) throw new Error("the sale has no token amount");
+  if (sell && intent.tokenAmount === null) throw new Error("the sale has no stock amount");
   return {
     call: {
       fn: sell ? "ownerSell" : "ownerSwap",
@@ -87,7 +87,7 @@ export function txProblem(tx: TxDetails, owner: string, vault: string, o: OwnerC
   if (!decoded) return "That transaction is not an ownerSwap or ownerSell call on your vault.";
   if (decoded.fn !== o.fn) return `That transaction is not ${o.fn}, the call this request asks for.`;
   const { token, amountIn, minOut } = decoded;
-  if (token !== o.token.toLowerCase()) return "That transaction trades a different token than this request.";
+  if (token !== o.token.toLowerCase()) return "That transaction trades a different stock than this request.";
   // The request's amount is stored with 8 decimals; a token with more decimals is compared at that precision.
   const tolerance = o.fn === "ownerSwap" ? 10n ** 10n : 10n ** BigInt(Math.max(0, decimals - 8));
   const diff = amountIn > o.amountIn ? amountIn - o.amountIn : o.amountIn - amountIn;
@@ -206,7 +206,7 @@ export const approvalRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => 
         o = await ownerCallOf(found.intent, found.approval, chain);
       } catch (err) {
         app.log.warn(err);
-        throw new HttpError(502, "Could not read the token of this request from Base Sepolia just now. Try again.");
+        throw new HttpError(502, "Could not read the stock of this request from Base Sepolia just now. Try again.");
       }
       const tx = await readTx(txId);
       if (!tx) throw new HttpError(409, "Base Sepolia does not show that transaction yet. If you sent it, try again in a few seconds.");

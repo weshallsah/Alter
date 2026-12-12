@@ -10,7 +10,7 @@ import { z } from "zod";
 export const BASE_TOKEN = "ETH";
 
 /** A token address: lowercase EVM address ("0x" + 40 hex). The token ID of a Trade, Card, Charter and so on. */
-export const TokenIdSchema = z.string().regex(/^0x[0-9a-f]{40}$/, "expected a lowercase token address like 0x4200000000000000000000000000000000000006");
+export const TokenIdSchema = z.string().regex(/^0x[0-9a-f]{40}$/, "expected a lowercase stock address like 0x4200000000000000000000000000000000000006");
 
 /** An address in any case becomes lowercase; anything that is not an address comes back unchanged (so "ETH" stays). Compare stored IDs through this. */
 export function normalizeTokenId(id: string): string {
@@ -83,7 +83,7 @@ export const CardConditionsSchema = z.object({
   maxExposurePct: z
     .number()
     .min(0)
-    .max(CARD_MAX_EXPOSURE_PCT, `A card must stop buying by the time the token is ${CARD_MAX_EXPOSURE_PCT}% of the wallet.`),
+    .max(CARD_MAX_EXPOSURE_PCT, `A card must stop buying by the time the stock is ${CARD_MAX_EXPOSURE_PCT}% of the wallet.`),
 });
 export type CardConditions = z.infer<typeof CardConditionsSchema>;
 

@@ -56,7 +56,7 @@ describe("schemas", () => {
     expect(fail({ conditions: { minMinutesSinceLastTrade: 4 } })).toBe("A card must wait at least 5 minutes between trades.");
     expect(fail({ conditions: { minMinutesSinceLastTrade: 0 } })).toMatch(/at least 5 minutes/);
     expect(fail({ action: { sizeAmount: 0.00004 } })).toBe("A card must spend at least 0.00005 ETH each time it buys.");
-    expect(fail({ conditions: { maxExposurePct: 51 } })).toBe("A card must stop buying by the time the token is 50% of the wallet.");
+    expect(fail({ conditions: { maxExposurePct: 51 } })).toBe("A card must stop buying by the time the stock is 50% of the wallet.");
     expect(fail({ conditions: { maxExposurePct: 100 } })).toMatch(/50%/);
   });
 });

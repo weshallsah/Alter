@@ -182,7 +182,7 @@ export function periodWords(fromIso: string, toIso: string, timeZone?: string): 
 /** The owner's real buys split into the ones the card matched and the ones it missed, as shares of a bar. */
 export function replayBar(r: Pick<ReplayReport, "coincided" | "missed">): { total: number; matchedPct: number; missedPct: number; label: string } {
   const total = r.coincided + r.missed;
-  if (total === 0) return { total, matchedPct: 0, missedPct: 0, label: "You made no buys of this token in the period." };
+  if (total === 0) return { total, matchedPct: 0, missedPct: 0, label: "You made no buys of this stock in the period." };
   const matchedPct = Math.round((r.coincided / total) * 100);
   return {
     total,

@@ -416,7 +416,7 @@ describe("approvals: the owner's wallet sends the call, the api checks it", () =
       ["reverted", { from: user.accountId, to, input: good, status: "reverted" }, /failed on chain/],
       ["not mined", { from: user.accountId, to, input: good, status: null }, /not confirmed yet/],
       ["wrong function", { from: user.accountId, to, input: ownerCallData("ownerSell", TOKEN, FIVE_MILLI, 99n) }, /not ownerSwap/],
-      ["other token", { from: user.accountId, to, input: ownerCallData("ownerSwap", OTHER_TOKEN, FIVE_MILLI, 99n) }, /different token/],
+      ["other token", { from: user.accountId, to, input: ownerCallData("ownerSwap", OTHER_TOKEN, FIVE_MILLI, 99n) }, /different stock/],
       ["other amount", { from: user.accountId, to, input: ownerCallData("ownerSwap", TOKEN, FIVE_MILLI * 2n, 99n) }, /different amount/],
       ["other minimum", { from: user.accountId, to, input: ownerCallData("ownerSwap", TOKEN, FIVE_MILLI, 1n) }, /different minimum/],
       ["not a vault call", { from: user.accountId, to, input: "0x1234" }, /not an ownerSwap or ownerSell/],

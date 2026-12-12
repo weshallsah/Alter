@@ -6,12 +6,25 @@ import { Skeleton, SkeletonText } from "@/components/skeleton";
 import { Tray, TrayTrigger, useTray, type TrayHandle, type TrayStep } from "@/components/tray";
 import { cx } from "@/lib/cx";
 import { useWallet, type SignInRequest } from "@/lib/wallet";
+import { CHOICE_KEY, discoverWallets, WALLETCONNECT_ID } from "@/lib/wallet/discovery";
+import { buildChoices, type Choice } from "@/lib/wallet/choices";
+import { wcProjectId } from "@/lib/wallet/walletconnect-provider";
 
-type WalletChoice = "any";
-
-const CHOICES: { id: WalletChoice; name: string; note: string }[] = [
-  { id: "any", name: "Your wallet", note: "MetaMask or Coinbase Wallet in this browser" },
-];
+/** Every wallet in this browser (EIP-6963), then WalletConnect. */
+function useChoices(open: boolean): Choice[] {
+  const [found, setFound] = useState<Awaited<ReturnType<typeof discoverWallets>>>([]);
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    void discoverWallets().then((list) => {
+      if (live) setFound(list);
+    });
+    return () => {
+      live = false;
+    };
+  }, [open]);
+  return buildChoices(found, wcProjectId());
+}
 
 const STEP = { choose: 0, connecting: 1, signIn: 2, done: 3 } as const;
 
@@ -66,7 +79,16 @@ export function ConnectTray({ place = "inline" }: { place?: "bar" | "tile" | "in
 function ConnectFlow({ tray }: { tray: TrayHandle }) {
   const wallet = useWallet();
   const [step, setStep] = useState<number>(STEP.choose);
-  const [choice, setChoice] = useState<WalletChoice>("any");
+  const choices = useChoices(tray.open);
+  const [picked, setPicked] = useState<string | null>(null);
+  // Until the owner picks: the wallet used last time, else the first one found, else WalletConnect when it can work.
+  const [remembered, setRemembered] = useState<string | null>(null);
+  useEffect(() => {
+    if (tray.open) setRemembered(localStorage.getItem(CHOICE_KEY));
+  }, [tray.open]);
+  const usable = choices.filter((c) => !c.disabled);
+  const choice = (picked && usable.some((c) => c.id === picked) ? picked : usable.find((c) => c.id === remembered)?.id ?? usable[0]?.id) ?? "";
+  const setChoice = setPicked;
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [request, setRequest] = useState<SignInRequest | null>(null);
@@ -134,13 +156,14 @@ function ConnectFlow({ tray }: { tray: TrayHandle }) {
     const d = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
     if (!d) return;
     e.preventDefault();
-    const i = CHOICES.findIndex((c) => c.id === choice);
-    const next = CHOICES[(i + d + CHOICES.length) % CHOICES.length].id;
+    if (!usable.length) return;
+    const i = usable.findIndex((c) => c.id === choice);
+    const next = usable[(i + d + usable.length) % usable.length].id;
     setChoice(next);
     e.currentTarget.querySelector<HTMLElement>(`[data-choice="${next}"]`)?.focus();
   }
 
-  const walletName = "your wallet";
+  const walletName = choice === WALLETCONNECT_ID ? "your wallet app (scan the QR code)" : (choices.find((c) => c.id === choice)?.name ?? "your wallet");
   const account = wallet.account ?? "";
 
   const steps: TrayStep[] = [
@@ -154,7 +177,7 @@ function ConnectFlow({ tray }: { tray: TrayHandle }) {
             Alter reads your account and asks your wallet to sign. It never holds your keys.
           </p>
           <div role="radiogroup" aria-label="Wallet" className="mt-4 flex flex-col" onKeyDown={moveChoice}>
-            {CHOICES.map((c) => {
+            {choices.map((c) => {
               const on = c.id === choice;
               return (
                 <button
@@ -162,14 +185,14 @@ function ConnectFlow({ tray }: { tray: TrayHandle }) {
                   type="button"
                   role="radio"
                   aria-checked={on}
+                  aria-disabled={c.disabled ? true : undefined}
                   tabIndex={on ? 0 : -1}
                   data-choice={c.id}
-                  onClick={() => setChoice(c.id)}
-                  className={cx(
-                    "group flex h-[60px] items-center justify-between gap-3 text-left",
-                  )}
+                  onClick={() => (c.disabled ? undefined : setChoice(c.id))}
+                  className={cx("group flex min-h-[60px] items-center justify-between gap-3 text-left", c.disabled && "opacity-60")}
                 >
-                  <span className="flex flex-col">
+                  {c.icon ? <img src={c.icon} alt="" className="size-7 flex-none rounded-md" /> : null}
+                  <span className="flex min-w-0 flex-1 flex-col">
                     <span className="text-[15px] leading-5 font-medium tracking-[-0.01em] text-ink">{c.name}</span>
                     <span className="text-[13px] leading-[18px] text-sub">{c.note}</span>
                   </span>
@@ -192,7 +215,7 @@ function ConnectFlow({ tray }: { tray: TrayHandle }) {
           </div>
         </div>
       ),
-      primary: { label: "Continue", onClick: () => setStep(STEP.connecting) },
+      primary: { label: "Continue", onClick: () => setStep(STEP.connecting), disabled: !choice },
     },
     {
       key: "connecting",

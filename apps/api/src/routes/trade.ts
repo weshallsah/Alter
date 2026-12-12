@@ -82,7 +82,7 @@ export const tradeRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     }
 
     const token = await chain.getToken(tokenId).catch(() => {
-      throw new HttpError(400, `Token ${tokenId} was not found on Base Sepolia.`);
+      throw new HttpError(400, `Stock ${tokenId} was not found on Base Sepolia.`);
     });
     const symbol = safeTokenSymbol(token.symbol, tokenId);
     const address = vault.address as Address;

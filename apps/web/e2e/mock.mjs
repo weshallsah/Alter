@@ -291,7 +291,7 @@ export async function mock(page, state, base) {
     const token = new URL(route.request().url()).searchParams.get("token") ?? "";
     if (token === F.NO_POOL) return route.fulfill({ status: 404, json: { error: "no pool", symbol: "NOPE", noPool: true } });
     const pool = F.POOLS[token];
-    if (!pool) return route.fulfill({ status: 404, json: { error: `Base Sepolia has no token at ${token}.` } });
+    if (!pool) return route.fulfill({ status: 404, json: { error: `Base Sepolia has no stock at ${token}.` } });
     return route.fulfill({ json: { token, decimals: 6, ...pool, at: new Date().toISOString() } });
   });
 }

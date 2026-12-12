@@ -18,10 +18,10 @@ export function readPool(tokenId: string, status: number, body: { symbol?: strin
   if (status === 404) {
     return body.noPool
       ? { state: "none", tokenId, symbol, message: `Uniswap has no ETH pool for ${named}, so Alter can't trade it.` }
-      : { state: "none", tokenId, symbol: null, message: `Base Sepolia has no token at ${tokenId}.` };
+      : { state: "none", tokenId, symbol: null, message: `Base Sepolia has no stock at ${tokenId}.` };
   }
   const poolEth = body.poolEth;
-  if (status !== 200 || typeof poolEth !== "number") return { state: "error", message: body.error ?? "Couldn't read the token's pool just now." };
+  if (status !== 200 || typeof poolEth !== "number") return { state: "error", message: body.error ?? "Couldn't read the stock's pool just now." };
   const health = poolHealth(poolEth);
   if (health === "none") return { state: "none", tokenId, symbol, message: `The ${named} pool is empty, so Alter can't trade it.` };
   return { state: "ready", tokenId, symbol: symbol ?? tokenId, poolEth, health };
@@ -43,7 +43,7 @@ export function useTokenPool(raw: string): TokenPool {
         const res = await fetch(`/tokens/price?token=${encodeURIComponent(tokenId)}`, { cache: "no-store" });
         next = readPool(tokenId, res.status, (await res.json().catch(() => ({}))) as Parameters<typeof readPool>[2]);
       } catch {
-        next = { state: "error", message: "Couldn't read the token's pool just now." };
+        next = { state: "error", message: "Couldn't read the stock's pool just now." };
       }
       if (alive) setPool({ tokenId, pool: next });
     }, WAIT_MS);

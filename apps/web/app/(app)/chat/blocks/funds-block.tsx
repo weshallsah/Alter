@@ -20,7 +20,7 @@ type Setup = Extract<Block, { type: "vault_setup" }>;
 const SETUP_LEAD: Record<SetupReason, string> = {
   deposit: "Your ETH goes into a vault: a contract you own that the agent trades from.",
   limits: "Limits live in your vault: a contract you own that holds the ETH the agent trades with.",
-  token: "Tokens are allowed in your vault: a contract you own that holds the ETH the agent trades with.",
+  token: "Stocks are allowed in your vault: a contract you own that holds the ETH the agent trades with.",
   charter: "Your Charter is written with your vault: a contract you own that holds the ETH the agent trades with.",
   vault: "A vault is a contract you own that holds the ETH the agent trades with.",
 };

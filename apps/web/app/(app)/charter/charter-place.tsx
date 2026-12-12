@@ -90,10 +90,10 @@ function CharterBody({ view, charter, reload }: { view: VaultView; charter: Char
         <p className="mt-4 text-[13px] leading-[18px] text-sub">Resets at midnight UTC.</p>
       </EditTile>
       <PauseTile view={view} index={2} />
-      <EditTile {...tile} index={3} label="Allowed tokens" editor={(draft) => <TokenEditor draft={draft} field="allowedTokens" other="bannedTokens" symbols={symbols} />}>
-        <TokenLogos ids={charter.allowedTokens} symbols={symbols} none="No token yet, so Alter buys nothing." />
+      <EditTile {...tile} index={3} label="Allowed stocks" editor={(draft) => <TokenEditor draft={draft} field="allowedTokens" other="bannedTokens" symbols={symbols} />}>
+        <TokenLogos ids={charter.allowedTokens} symbols={symbols} none="No stock yet, so Alter buys nothing." />
       </EditTile>
-      <EditTile {...tile} index={4} label="Banned tokens" editor={(draft) => <TokenEditor draft={draft} field="bannedTokens" other="allowedTokens" symbols={symbols} />}>
+      <EditTile {...tile} index={4} label="Banned stocks" editor={(draft) => <TokenEditor draft={draft} field="bannedTokens" other="allowedTokens" symbols={symbols} />}>
         <TokenLogos ids={charter.bannedTokens} symbols={symbols} none="None. Only the allowed list counts." />
       </EditTile>
       <EditTile {...tile} index={5} label="Max slippage" editor={(draft) => <SlippageEditor draft={draft} />}>
@@ -135,7 +135,7 @@ export function TokenLogos({ ids, symbols, none }: { ids: string[]; symbols: Map
           <li key={id} className="flex items-center gap-3">
             <TokenMark symbol={symbol ?? ""} tokenId={id} />
             <span className="flex flex-col">
-              <span className="text-[16px] leading-5 font-medium text-ink">{symbol ?? "Token"}<TestStockTag symbol={symbol} className="text-[13px]" /></span>
+              <span className="text-[16px] leading-5 font-medium text-ink">{symbol ?? "Stock"}<TestStockTag symbol={symbol} className="text-[13px]" /></span>
               <span className="text-[13px] leading-[18px] text-sub tabular-nums">{id}</span>
             </span>
           </li>
@@ -150,7 +150,7 @@ export function charterWords(c: Pick<Charter, "maxTradeAmount" | "dailyCapAmount
   const name = (id: string) => symbols.get(id) ?? id;
   const list = (ids: string[]) => (ids.length < 2 ? ids.map(name).join("") : `${ids.slice(0, -1).map(name).join(", ")} and ${name(ids[ids.length - 1]!)}`);
   const per = ethText(c.maxTradeAmount);
-  const tokens = c.allowedTokens.length ? `, only ${list(c.allowedTokens)}` : ", but no token is allowed yet";
+  const tokens = c.allowedTokens.length ? `, only ${list(c.allowedTokens)}` : ", but no stock is allowed yet";
   const banned = c.bannedTokens.length ? ` Never ${list(c.bannedTokens)}.` : "";
   return `Alter buys up to ${per} ETH a trade and ${ethText(c.dailyCapAmount)} ETH a day${tokens}. Anything over ${per} ETH waits for you to sign.${banned}`;
 }
@@ -307,7 +307,7 @@ function readDraft(label: string, v: CharterInput, text: string): CharterInput |
     if (s.length > 2000) return "Keep it under 2,000 characters.";
     return { ...v, statement: s };
   }
-  if (text.trim()) return "Add the token you typed, or clear the field.";
+  if (text.trim()) return "Add the stock you typed, or clear the field.";
   return v;
 }
 
@@ -364,7 +364,7 @@ export function TokenEditor({
 
   function add() {
     const id = draft.text.trim();
-    if (!/^0x[0-9a-fA-F]{40}$/.test(id)) return setHint("A token address is 0x followed by 40 hex digits.");
+    if (!/^0x[0-9a-fA-F]{40}$/.test(id)) return setHint("A stock address is 0x followed by 40 hex digits.");
     if (list.includes(id)) return setHint("Already on the list.");
     if (draft.value[other].includes(id)) return setHint(`It is on the ${other === "allowedTokens" ? "allowed" : "banned"} list; remove it there first.`);
     draft.set({ [field]: [...list, id] });
@@ -419,7 +419,7 @@ export function TokenEditor({
             }
           }}
           placeholder="0x…"
-          aria-label="Token address to add"
+          aria-label="Stock address to add"
           spellCheck={false}
           autoComplete="off"
           className="h-11 min-w-0 flex-1 rounded-[12px] bg-field px-3.5 font-mono text-[14px] text-ink outline-none placeholder:text-grey focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"

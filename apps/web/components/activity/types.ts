@@ -97,8 +97,8 @@ export const VERDICTS: { id: Verdict; label: string; word: string }[] = [
 /** Plain words for the Charter rule a refusal names. */
 export const RULES: Record<string, string> = {
   paused: "Vault paused",
-  token_banned: "Token banned",
-  token_allowlisted: "Token not allowed",
+  token_banned: "Stock banned",
+  token_allowlisted: "Stock not allowed",
   slippage: "Price moved too much",
   daily_cap: "Daily cap reached",
   per_trade_limit: "Over per-trade limit",
@@ -187,8 +187,8 @@ export function plainLine(d: DecisionLike): string {
 /** The words after a refusal count, by rule: "1 by your vault", "2 at the daily cap". */
 export const RULE_COUNTS: Record<string, string> = {
   paused: "while paused",
-  token_banned: "banned token",
-  token_allowlisted: "token not allowed",
+  token_banned: "banned stock",
+  token_allowlisted: "stock not allowed",
   slippage: "price moved too much",
   daily_cap: "at the daily cap",
   per_trade_limit: "over the per-trade limit",

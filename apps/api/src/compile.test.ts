@@ -46,8 +46,8 @@ describe("cardFromExtraction", () => {
     ["window missing", { windowMinutes: null }, /time window/],
     ["percent missing", { percent: null }, /price move/],
     ["direction missing", { direction: null }, /price move/],
-    ["token missing", { token: null }, /Which token/],
-    ["unknown token", { token: "DOGE", quotes: { ...full.quotes, token: "When" } }, /don't know the token "DOGE"/],
+    ["token missing", { token: null }, /Which stock/],
+    ["unknown token", { token: "DOGE", quotes: { ...full.quotes, token: "When" } }, /don't know the stock "DOGE"/],
     ["sell rule without a share", { action: "sell" }, /What percent of the holding/],
     ["sell rule sized in ETH", { action: "sell", sizeInOtherUnit: "5 ETH" }, /you wrote "5 ETH"/],
     ["neither buy nor sell", { action: "other" }, /buy or sell/],
@@ -89,7 +89,7 @@ describe("cardFromExtraction", () => {
     const two = [...known, { tokenId: "0x00000000000000000000000000000000000a5449", symbol: "USDC" }, { tokenId: "0x0000000000000000000000000000000000a43850", symbol: "USDC" }, { tokenId: "0x00000000000000000000000000000000000a5449", symbol: "USDC" }];
     const text = TEXT.replace("tAAPL falls", "USDC falls");
     const r = cardFromExtraction(text, { ...full, token: "USDC", quotes: { ...full.quotes, token: "USDC" } }, two);
-    expect(r.status === "questions" && r.questions.join(" ")).toMatch(/More than one token is called USDC: 0x00000000000000000000000000000000000a5449 or 0x0000000000000000000000000000000000a43850/);
+    expect(r.status === "questions" && r.questions.join(" ")).toMatch(/More than one stock is called USDC: 0x00000000000000000000000000000000000a5449 or 0x0000000000000000000000000000000000a43850/);
     // The same token known twice (listed and in the Charter) is still one token.
     const once = cardFromExtraction(text, { ...full, token: "USDC", quotes: { ...full.quotes, token: "USDC" } }, [{ tokenId: "0x00000000000000000000000000000000000a5449", symbol: "USDC" }, { tokenId: "0x00000000000000000000000000000000000a5449", symbol: "USDC" }]);
     expect(once.status === "ok" && once.card.action.tokenOut).toBe("0x00000000000000000000000000000000000a5449");
@@ -130,7 +130,7 @@ describe("token IDs", () => {
     const text = "When 12345 falls 2% within 10 minutes, buy 1 ETH of it.";
     const q = { ...full.quotes, token: "12345", cooldown: null, exposure: null };
     const unknown = cardFromExtraction(text, { ...full, token: "12345", quotes: q }, known);
-    expect(unknown.status === "questions" && unknown.questions.join(" ")).toMatch(/don't know the token "12345"/);
+    expect(unknown.status === "questions" && unknown.questions.join(" ")).toMatch(/don't know the stock "12345"/);
   });
 });
 

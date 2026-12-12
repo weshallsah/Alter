@@ -18,7 +18,7 @@ const grouped = (n: number) => n.toLocaleString("en-US");
 export function describeCall(call: ReviewCall, notes: { token?: string; minOut?: string; sold?: string } = {}): { rows: CallRow[]; signature: string } {
   const a = call.args;
   const rows: CallRow[] = [];
-  const token = (v: unknown) => ({ label: "Token", value: notes.token ? `${String(v)} (${notes.token})` : String(v), mono: true });
+  const token = (v: unknown) => ({ label: "Stock", value: notes.token ? `${String(v)} (${notes.token})` : String(v), mono: true });
   switch (call.fn) {
     case "setPaused":
       rows.push({ label: "Paused", value: a[0] === true ? "Yes" : "No" });

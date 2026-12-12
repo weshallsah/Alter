@@ -132,10 +132,10 @@ export async function createConfirmedCard(
   const vault = await requireVault(db, accountId);
   const tokenId = input.action.tokenOut;
   const token = await chain.getToken(tokenId).catch(() => {
-    throw new HttpError(400, `Token ${tokenId} was not found on Base Sepolia.`);
+    throw new HttpError(400, `Stock ${tokenId} was not found on Base Sepolia.`);
   });
   if (charterBans(await latestCharter(db, accountId), tokenId)) {
-    throw new HttpError(409, "Your Charter bans this token. Take it off the banned list first.");
+    throw new HttpError(409, "Your Charter bans this stock. Take it off the banned list first.");
   }
   await requirePool(chain, tokenId, safeTokenSymbol(token.symbol, tokenId));
   const allowed = await chain.isTokenAllowed(vault.address as Address, tokenId as Address);
@@ -277,7 +277,7 @@ export const cardRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     const row = await requireDb(deps).transaction(async (tx) => {
       const current = await ownCard(tx, accountId, id);
       if (current.status === "rejected") throw new HttpError(409, "This habit was rejected. Arm it again from Habits.");
-      if (current.status === "pending_allow") throw new HttpError(409, "This card waits for its token to be allowed in your vault. Confirm that first.");
+      if (current.status === "pending_allow") throw new HttpError(409, "This card waits for its stock to be allowed in your vault. Confirm that first.");
       if (status === "armed") return armCard(tx, current, { replaceHabit: current.habit !== null });
       const [updated] = await tx.update(cards).set({ status, updatedAt: new Date() }).where(eq(cards.id, id)).returning();
       return updated!;
@@ -316,7 +316,7 @@ export const cardRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     const token = card.action.tokenOut as Address;
     const allowed = await eventually(deps, () => chain.isTokenAllowed(vault.address as Address, token));
     if (!allowed) {
-      throw new HttpError(409, "Your vault does not allow this token yet. If you just signed, wait a few seconds and confirm again.");
+      throw new HttpError(409, "Your vault does not allow this stock yet. If you just signed, wait a few seconds and confirm again.");
     }
     const row = await db.transaction(async (tx) => {
       const current = await ownCard(tx, accountId, id);

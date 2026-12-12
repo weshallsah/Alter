@@ -31,7 +31,7 @@ describe("make your own card", () => {
   });
 
   it("refuses what the core schema refuses, in plain words", () => {
-    expect(errorOf({ token: "acme" })).toBe("A token address is 0x followed by 40 hex digits.");
+    expect(errorOf({ token: "acme" })).toBe("A stock address is 0x followed by 40 hex digits.");
     expect(errorOf({ drop: "0" })).toBe("The drop must be a percent above 0, like 0.5.");
     expect(errorOf({ drop: "" })).toBe("The drop must be a percent above 0, like 0.5.");
     expect(errorOf({ window: "1.5" })).toBe("The window must be whole minutes, from 1 to 1440.");
@@ -93,6 +93,6 @@ describe("making a card on another token", () => {
     expect(madeTokenSymbol(other)).toBe(other);
   });
   it("asks for a token while none is picked", () => {
-    expect(parseMakeCard({ ...MAKE_CARD_DEFAULTS, token: "" })).toEqual({ ok: false, error: "A token address is 0x followed by 40 hex digits." });
+    expect(parseMakeCard({ ...MAKE_CARD_DEFAULTS, token: "" })).toEqual({ ok: false, error: "A stock address is 0x followed by 40 hex digits." });
   });
 });

@@ -37,7 +37,7 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString
 function initialStages(): Stage[] {
   return [
     { key: "history", label: "Finding the swaps", state: "active", detail: null },
-    { key: "prices", label: "Lining them up with token prices", state: "waiting", detail: null },
+    { key: "prices", label: "Lining them up with stock prices", state: "waiting", detail: null },
     { key: "replay", label: "Looking for a pattern", state: "waiting", detail: null },
   ];
 }
@@ -87,7 +87,7 @@ export function useHabitReading() {
     }
 
     const symbols = [...new Set(data.habits.map((h) => h.tokenSymbol))];
-    const label = `Lining them up with ${symbols.length === 1 ? symbols[0] : symbols.length === 2 ? symbols.join(" and ") : "token"} prices`;
+    const label = `Lining them up with ${symbols.length === 1 ? symbols[0] : symbols.length === 2 ? symbols.join(" and ") : "stock"} prices`;
     setReading({ phase: "reading", target, stages: set("prices", { state: "active", label }) });
     const prices: Record<string, PriceState> = {};
     let pointCount = 0;
@@ -111,7 +111,7 @@ export function useHabitReading() {
     const priceErrors = Object.values(prices).filter((p) => p.error).length;
     set("prices", {
       state: priceErrors === data.habits.length ? "error" : "done",
-      detail: `${plural(pointCount, "price point")} for ${plural(data.habits.length, "token")}`,
+      detail: `${plural(pointCount, "price point")} for ${plural(data.habits.length, "stock")}`,
     });
     setReading({ phase: "reading", target, stages: set("replay", { state: "active" }) });
 

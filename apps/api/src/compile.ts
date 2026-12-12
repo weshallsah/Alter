@@ -10,12 +10,12 @@ import { z } from "zod";
  * runs through matchCard() and evaluate() like every other card.
  */
 export const ExtractionSchema = z.object({
-  isTradingRule: z.boolean().describe("true if the text describes a rule for when to trade a token"),
+  isTradingRule: z.boolean().describe("true if the text describes a rule for when to trade a stock"),
   token: z
     .string()
     .nullable()
-    .describe("the token to trade, exactly as the owner wrote it (a symbol like tAAPL or an address like 0xabc...); null if not stated"),
-  action: z.enum(["buy", "sell", "other"]).nullable().describe("what the rule does with the token; null if not stated"),
+    .describe("the stock to trade, exactly as the owner wrote it (a symbol like tAAPL or an address like 0xabc...); null if not stated"),
+  action: z.enum(["buy", "sell", "other"]).nullable().describe("what the rule does with the stock; null if not stated"),
   direction: z.enum(["rise", "fall"]).nullable().describe("the price move that triggers the rule; null if not stated"),
   percent: z.number().nullable().describe("size of the price move in percent, as a positive number; null if not stated"),
   windowMinutes: z.number().nullable().describe("time window the move is measured over, converted to minutes; null if not stated"),
@@ -23,16 +23,16 @@ export const ExtractionSchema = z.object({
   sellPercent: z
     .number()
     .nullable()
-    .describe("sell rules: percent of the held token to sell per trade, only if stated as a percent of the holding; null otherwise"),
+    .describe("sell rules: percent of the held stock to sell per trade, only if stated as a percent of the holding; null otherwise"),
   sizeInOtherUnit: z
     .string()
     .nullable()
-    .describe("if the size was stated in another unit (dollars, percent of balance, token units), quote it here; null otherwise"),
+    .describe("if the size was stated in another unit (dollars, percent of balance, stock units), quote it here; null otherwise"),
   cooldownMinutes: z.number().nullable().describe("minimum minutes between trades of this rule; null if not stated"),
   maxExposurePercent: z
     .number()
     .nullable()
-    .describe("buy rules: stop buying once the token is this percent of the wallet; sell rules: keep at least this percent; null if not stated"),
+    .describe("buy rules: stop buying once the stock is this percent of the wallet; sell rules: keep at least this percent; null if not stated"),
   quotes: z
     .object({
       token: z.string().nullable(),
@@ -119,14 +119,14 @@ export function cardFromExtraction(sourceText: string, raw: Extraction, known: K
     };
   }
   if (x.action === "other") {
-    questions.push("Cards buy a token with the vault's ETH or sell it for ETH. Should this card buy or sell, and when?");
+    questions.push("Cards buy a stock with the vault's ETH or sell it for ETH. Should this card buy or sell, and when?");
   }
   // Not stated: a buy, as every card was before selling existed.
   const sell = x.action === "sell";
 
   let token: KnownToken | undefined;
   if (!x.token) {
-    questions.push(`Which token should this card watch and ${sell ? "sell" : "buy"}?`);
+    questions.push(`Which stock should this card watch and ${sell ? "sell" : "buy"}?`);
   } else {
     const wanted = x.token.trim().replace(/^\$/, "").toLowerCase();
     const byId = known.find((k) => sameTokenId(k.tokenId, wanted));
@@ -136,10 +136,10 @@ export function cardFromExtraction(sourceText: string, raw: Extraction, known: K
     if (!token && TokenIdSchema.safeParse(wanted).success) token = { tokenId: wanted, symbol: wanted };
     if (!token && bySymbol.length > 1) {
       const list = bySymbol.map((k) => k.tokenId).join(" or ");
-      questions.push(`More than one token is called ${bySymbol[0]!.symbol}: ${list}. Which one do you mean?`);
+      questions.push(`More than one stock is called ${bySymbol[0]!.symbol}: ${list}. Which one do you mean?`);
     } else if (!token) {
       const list = known.map((k) => `${k.symbol} (${k.tokenId})`).join(", ") || "none yet";
-      questions.push(`I don't know the token "${x.token}". Tokens I know: ${list}. Which token address (0x...) do you mean?`);
+      questions.push(`I don't know the stock "${x.token}". Stocks I know: ${list}. Which stock address (0x...) do you mean?`);
     }
   }
 
@@ -178,7 +178,7 @@ export function cardFromExtraction(sourceText: string, raw: Extraction, known: K
     if (exposure === null || exposure < 0) exposure = 0;
   } else if (exposure === null || exposure <= 0) {
     exposure = CARD_MAX_EXPOSURE_PCT;
-    assumptions.push(`You gave no exposure limit, so the card stops once the token is ${CARD_MAX_EXPOSURE_PCT}% of the wallet.`);
+    assumptions.push(`You gave no exposure limit, so the card stops once the stock is ${CARD_MAX_EXPOSURE_PCT}% of the wallet.`);
   }
 
   const parsed = CardInputSchema.safeParse({

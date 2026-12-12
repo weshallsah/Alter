@@ -15,15 +15,15 @@ Alter was first built on Hedera for ETHGlobal Agentic Markets and was ported to 
 
 ## the idea in one minute
 
-every trading bot makes you write rules. most people can't, but they already have habits, for example buying a token after it dips half a percent, usually the same size. alter finds that pattern in your past trades with plain code, no model guessing.
+every trading bot makes you write rules. most people can't, but they already have habits, for example buying a stock after it dips half a percent, usually the same size. alter finds that pattern in your past trades with plain code, no model guessing.
 
 the habit becomes a card. before you turn it on, alter replays it over your own history so you can see it would have fired when you actually traded. you arm it, and from then on the agent watches the pool and trades for you when the same thing happens again.
 
 ## what you do in the app
 
-1. connect an injected browser wallet (MetaMask or Coinbase Wallet). the app asks it to switch to Base Sepolia (84532) and refuses any other chain. sign-in is a signed message (EIP-191), no gas.
+1. connect your own wallet: any browser wallet found in the browser (MetaMask, Rainbow, Rabby, Coinbase Wallet, Trust and others) or WalletConnect (any other wallet, by QR code or on mobile). the app asks it to switch to Base Sepolia (84532) and refuses any other chain. sign-in is a signed message (EIP-191), no gas.
 2. habits shows what alter found in your trades.
-3. arm a card. you create your vault from your own wallet, allow the token and put ETH in. you can also make your own card and set every number yourself. several cards can be armed at once, including several on the same token (an exact copy of an armed card is refused, and at most 10 cards are armed per owner).
+3. arm a card. you create your vault from your own wallet, allow the stock and put ETH in. you can also make your own card and set every number yourself. several cards can be armed at once, including several on the same stock (an exact copy of an armed card is refused, and at most 10 cards are armed per owner).
 4. the dashboard shows the agent's trades as they happen.
 5. approvals is where a trade over your limit waits for your ok. nothing runs until you give it, and a request expires after 30 minutes.
 6. charter is your limits. change one any time, from your wallet.
@@ -85,9 +85,9 @@ contract calls the app sends carry gas caps (`CALL_GAS_CAPS` in `packages/core`)
 
 a buy is a swap of ETH for a token, and its dip is how much the pool price fell just before it. alter tries windows of 1, 5, 15, 60 and 240 minutes and keeps the shortest one that explains most of your buys. sells get the same treatment on the other side.
 
-a habit needs at least 5 trades of one token after a move of 0.2% or more. fewer and you get "0 habits found", never a forced one. a move you caused yourself doesn't count.
+a habit needs at least 5 trades of one stock after a move of 0.2% or more. fewer and you get "0 habits found", never a forced one. a move you caused yourself doesn't count.
 
-the card triggers at 0.8x your median move, trades your median size, and waits half your usual gap between trades. you can edit every number before arming. a card stops buying when the token reaches 50% of the wallet.
+the card triggers at 0.8x your median move, trades your median size, and waits half your usual gap between trades. you can edit every number before arming. a card stops buying when the stock reaches 50% of the wallet.
 
 the replay uses the same matching code as the live agent, over the same history, and shows matched, extra and missed counts. no profit or loss numbers anywhere.
 
@@ -101,7 +101,7 @@ the worker never sees text, only confirmed cards. without `LLM_API_KEY` the app 
 
 ## what's in the repo
 
-`apps/web` is the app (Next.js 16), with an injected wallet through the browser.
+`apps/web` is the app (Next.js 16), with the owner's own wallet (browser wallets, or WalletConnect).
 
 `apps/api` is the rest api: sign-in, habits, cards, charter, approvals, chat. every query is scoped to the logged in account.
 
@@ -119,7 +119,7 @@ architecture notes for the port are in `docs/base/`. the old docs from the first
 
 ## run it (local Docker Compose only)
 
-requirements: Docker with Compose, a Base Sepolia RPC (the public one works for reads), an injected wallet with a little Base Sepolia ETH, and for the agent a funded agent account.
+requirements: Docker with Compose, a Base Sepolia RPC (the public one works for reads), a wallet with a little Base Sepolia ETH, and for the agent a funded agent account.
 
 ```sh
 cp .env.example .env
@@ -142,7 +142,9 @@ this starts postgres, runs migrations once, then the api, worker and web app. th
 | `LLM_PROVIDER`, `LLM_MODEL`, `LLM_API_KEY` | optional, for chat and wording |
 | `TOKENIZED_STOCKS_API_URL` | optional override for the reference stock list used by the deploy script |
 
-there is no `OWNER_KEY`: the owner signs in the browser wallet. `.env` and `.env.base` are git ignored, never commit or print them.
+there is no `OWNER_KEY`: the owner signs in their own wallet.
+
+wallets: browser wallets (EIP-6963, or `window.ethereum`) always work. to also offer WalletConnect, get a free project id at dashboard.reown.com and set `NEXT_PUBLIC_WC_PROJECT_ID` (it is inlined at build time, so set it before `docker compose build`). without one, the WalletConnect option shows as disabled and only wallets installed in the browser work. the app still holds no owner key either way. `.env` and `.env.base` are git ignored, never commit or print them.
 
 without docker you need node 22.10+, pnpm and a postgres you can reach:
 

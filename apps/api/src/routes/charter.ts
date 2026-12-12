@@ -41,11 +41,11 @@ export const charterRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
 
   async function validate(input: CharterInput) {
     const overlap = input.allowedTokens.filter((t) => input.bannedTokens.includes(t));
-    if (overlap.length > 0) throw new HttpError(400, `A token cannot be both allowed and banned: ${overlap.join(", ")}`);
+    if (overlap.length > 0) throw new HttpError(400, `A stock cannot be both allowed and banned: ${overlap.join(", ")}`);
     if (input.maxTradeAmount > input.dailyCapAmount) throw new HttpError(400, "The per-trade limit cannot be larger than the daily cap.");
     for (const tokenId of [...input.allowedTokens, ...input.bannedTokens]) {
       await chain.getToken(tokenId).catch(() => {
-        throw new HttpError(400, `Token ${tokenId} was not found on Base Sepolia.`);
+        throw new HttpError(400, `Stock ${tokenId} was not found on Base Sepolia.`);
       });
     }
   }

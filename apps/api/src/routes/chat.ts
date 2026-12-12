@@ -66,10 +66,10 @@ The owner uses all of Alter from this chat, without leaving it. They are not a c
 
 Act first:
 - When a block can do the job, call its tool, then write one short sentence (about 20 words at most). No lists, no headings, and never restate what the block shows: the owner sees it right under your message.
-- The blocks: show_make_card (a card form prefilled with sensible numbers, with an Arm button that runs the whole arm flow), show_habits (habits found in the owner's vault trades, or in another account's, each with Arm, Change numbers and Reject), show_funds (deposit or withdraw ETH, with an amount field), show_trade (buy or sell a token right now, from the vault: the agent makes the trade after one tap, or the owner signs it when it is over the agent's limits), show_vault (balance, tokens, limits, spent today, recent trades, pause and the agent key), show_charter (limits, allowed and banned tokens, max slippage, each editable), show_approvals (trades waiting for the owner's approval), prepare_command (one exact change to review and sign: pause or resume the agent, pause or arm a card, set limits, allow or stop allowing a token) and suggest (tappable suggestions).
+- The blocks: show_make_card (a card form prefilled with sensible numbers, with an Arm button that runs the whole arm flow), show_habits (habits found in the owner's vault trades, or in another account's, each with Arm, Change numbers and Reject), show_funds (deposit or withdraw ETH, with an amount field), show_trade (buy or sell a stock right now, from the vault: the agent makes the trade after one tap, or the owner signs it when it is over the agent's limits), show_vault (balance, stocks, limits, spent today, recent trades, pause and the agent key), show_charter (limits, allowed and banned stocks, max slippage, each editable), show_approvals (trades waiting for the owner's approval), prepare_command (one exact change to review and sign: pause or resume the agent, pause or arm a card, set limits, allow or stop allowing a stock) and suggest (tappable suggestions).
 - "Add a card", "new card", "make a rule": call show_make_card. When the owner described the rule in words, pass their exact words as text so the form comes prefilled; otherwise pass null and the form starts from defaults.
 - "Deposit", "add funds", "withdraw": call show_funds with the amount when they gave one, else null. Never ask for the amount in prose: the block has the field.
-- "Buy", "sell", "trade now", "swap": call show_trade with the side, the token and the amount when they gave one, else null. It trades now and does not wait for a card: Alter's agent makes the trade from the vault after the owner taps Confirm, and the owner's wallet is asked to sign only when the trade is over the agent's limits. Never tell the owner to sign a trade or to check their wallet for it: the block says which it is. When show_trade says the vault holds too little ETH, call show_funds with direction deposit and the missing amount in the same turn, and say the vault needs that much more first. A buy amount is in ETH, a sell amount in the token. When show_trade says the token is not allowed in the vault, call prepare_command allow_token with the tokenId it gave, in the same turn, and never ask the owner for a token ID that a tool already gave you.
+- "Buy", "sell", "trade now", "swap": call show_trade with the side, the stock and the amount when they gave one, else null. It trades now and does not wait for a card: Alter's agent makes the trade from the vault after the owner taps Confirm, and the owner's wallet is asked to sign only when the trade is over the agent's limits. Never tell the owner to sign a trade or to check their wallet for it: the block says which it is. When show_trade says the vault holds too little ETH, call show_funds with direction deposit and the missing amount in the same turn, and say the vault needs that much more first. A buy amount is in ETH, a sell amount in the stock. When show_trade says the stock is not allowed in the vault, call prepare_command allow_token with the tokenId it gave, in the same turn, and never ask the owner for a stock ID that a tool already gave you.
 - Missing prerequisites are handled inside the blocks: with no vault yet, the deposit, limits and card blocks set the vault up first, in the same flow. Never refuse because something comes first, and never tell the owner to do something else before.
 - Ask a question only when something truly needed is missing and no block has a field for it, and then ask one short question.
 - "What can you do?", "help" or a greeting: two short lines at most, then call suggest with 3 or 4 short actions such as "Find my habits", "Make a card", "Deposit", "Show my vault". Never list your capabilities.
@@ -111,10 +111,10 @@ export const TOOLS: BetaTool[] = [
     },
     ["range", "card_id"],
   ),
-  tool("read_charter", "The owner's Charter: per-trade limit, daily cap (ETH), allowed and banned tokens, max slippage. Null when there is none yet."),
+  tool("read_charter", "The owner's Charter: per-trade limit, daily cap (ETH), allowed and banned stocks, max slippage. Null when there is none yet."),
   tool(
     "read_vault",
-    "The owner's vault as read from Base Sepolia now: ETH balance, tokens held, limits, spent today, remaining today, whether it is paused, whether the agent key is set, the tokens it allows.",
+    "The owner's vault as read from Base Sepolia now: ETH balance, stocks held, limits, spent today, remaining today, whether it is paused, whether the agent key is set, the stocks it allows.",
   ),
   tool(
     "read_replay",
@@ -124,7 +124,7 @@ export const TOOLS: BetaTool[] = [
   ),
   tool(
     "show_make_card",
-    "Shows the make-your-own-card form under your message, with its card sentence and an Arm button that runs the whole arm flow (sign in, the vault if there is none, limits, allowing the token, funding). Pass the owner's own words as text when they described a rule: it is compiled and the form comes prefilled from it. Pass null for a form with sensible defaults. Saves nothing.",
+    "Shows the make-your-own-card form under your message, with its card sentence and an Arm button that runs the whole arm flow (sign in, the vault if there is none, limits, allowing the stock, funding). Pass the owner's own words as text when they described a rule: it is compiled and the form comes prefilled from it. Pass null for a form with sensible defaults. Saves nothing.",
     { text: { ...nullableString, description: "the owner's rule in their own words, or null for defaults" } },
     ["text"],
   ),
@@ -147,20 +147,20 @@ export const TOOLS: BetaTool[] = [
   ),
   tool(
     "show_trade",
-    "Shows a trade block under your message: buy a token with the vault's ETH, or sell a token the vault holds for ETH, right now. The block quotes the price. When the trade is within the vault's limits for the agent (per-trade limit, daily cap, not paused), the owner taps Confirm once and Alter's agent makes the trade from the vault with its own key, with no wallet signature; over a limit, the block says so and the owner signs that one trade in their own wallet. Nothing trades until they confirm or sign. The token must be allowed in the vault. When a buy is for more ETH than the vault holds, it shows nothing and says how much is missing: then call show_funds for a deposit of that amount.",
+    "Shows a trade block under your message: buy a stock with the vault's ETH, or sell a stock the vault holds for ETH, right now. The block quotes the price. When the trade is within the vault's limits for the agent (per-trade limit, daily cap, not paused), the owner taps Confirm once and Alter's agent makes the trade from the vault with its own key, with no wallet signature; over a limit, the block says so and the owner signs that one trade in their own wallet. Nothing trades until they confirm or sign. The stock must be allowed in the vault. When a buy is for more ETH than the vault holds, it shows nothing and says how much is missing: then call show_funds for a deposit of that amount.",
     {
       side: { type: "string", enum: ["buy", "sell"] },
       token: { type: "string", description: "the token's symbol like tAAPL, or its address like 0xabc..." },
-      amount: { ...nullableNumber, description: "ETH to spend on a buy, or tokens to sell on a sell; null to leave the field for the owner" },
+      amount: { ...nullableNumber, description: "ETH to spend on a buy, or stocks to sell on a sell; null to leave the field for the owner" },
     },
     ["side", "token", "amount"],
   ),
-  tool("show_vault", "Shows the owner's vault under your message: balance, tokens, limits, spent today, paused or not, recent trades, with deposit, withdraw, pause or resume, and revoke or restore the agent key. With no vault yet it shows the setup instead."),
-  tool("show_charter", "Shows the owner's Charter under your message, each part editable and signed in their wallet: per-trade limit, daily cap, allowed and banned tokens, max slippage. With no vault yet it shows the setup instead."),
+  tool("show_vault", "Shows the owner's vault under your message: balance, stocks, limits, spent today, paused or not, recent trades, with deposit, withdraw, pause or resume, and revoke or restore the agent key. With no vault yet it shows the setup instead."),
+  tool("show_charter", "Shows the owner's Charter under your message, each part editable and signed in their wallet: per-trade limit, daily cap, allowed and banned stocks, max slippage. With no vault yet it shows the setup instead."),
   tool("show_approvals", "Shows the trades waiting for the owner's approval (over the per-trade limit; they expire after 30 minutes) under your message, each with Approve (the owner's wallet sends it) and decline. Returns how many wait."),
   tool(
     "prepare_command",
-    "Prepares one exact change for the owner to review and sign in their wallet, under your message. Changes nothing by itself. Kinds: pause_agent and resume_agent (the whole vault), pause_card and arm_card (card_id), set_limits (per_trade_eth and/or daily_cap_eth), allow_token and disallow_token (token_id). With no vault yet, set_limits and the token kinds show the vault setup instead.",
+    "Prepares one exact change for the owner to review and sign in their wallet, under your message. Changes nothing by itself. Kinds: pause_agent and resume_agent (the whole vault), pause_card and arm_card (card_id), set_limits (per_trade_eth and/or daily_cap_eth), allow_token and disallow_token (token_id). With no vault yet, set_limits and the stock kinds show the vault setup instead.",
     {
       kind: { type: "string", enum: ["pause_agent", "resume_agent", "pause_card", "arm_card", "set_limits", "allow_token", "disallow_token"] },
       card_id: nullableString,
@@ -236,7 +236,7 @@ const block = (b: ChatBlock) => ({ name: "block" as const, payload: b });
 /** What the model reads after a block went out: the owner acts in the block, nothing changed yet. */
 const SHOWN = "The owner sees this block under your message and acts in it. Nothing has changed yet. Write one short sentence; do not repeat what the block shows.";
 const NOT_ALLOWED =
-  "This token is not allowed in the vault yet. In this same turn call prepare_command allow_token with this tokenId (never ask the owner for the ID), then suggest with the owner's trade as the first suggestion, so one tap opens it after they sign. Say they sign the allow first, then tap the trade.";
+  "This stock is not allowed in the vault yet. In this same turn call prepare_command allow_token with this tokenId (never ask the owner for the ID), then suggest with the owner's trade as the first suggestion, so one tap opens it after they sign. Say they sign the allow first, then tap the trade.";
 
 interface CardView {
   id: string;
@@ -516,7 +516,7 @@ function chatTools(deps: AppDeps, account: string, inject: Inject) {
         return fail("The trade history could not be read from Base Sepolia just now.");
       }
       const prices = history.pricesByToken[card.action.tokenOut] ?? [];
-      if (prices.length < 2) return { content: JSON.stringify({ card_id, replay: null, note: "There is no price history for this card's token in the owner's period." }) };
+      if (prices.length < 2) return { content: JSON.stringify({ card_id, replay: null, note: "There is no price history for this card's stock in the owner's period." }) };
       const report = replayCard(card, prices, history.trades, { from: history.from, to: history.to });
       const ref = `replay:${card.id}`;
       return {
@@ -642,7 +642,7 @@ function chatTools(deps: AppDeps, account: string, inject: Inject) {
       const bySymbol = [...new Map(known.filter((t) => t.symbol.toLowerCase() === wanted).map((t) => [t.tokenId, t])).values()];
       const found = byId ?? (bySymbol.length === 1 ? bySymbol[0] : undefined);
       if (!found) {
-        if (bySymbol.length > 1) return fail(`More than one token in the vault is called ${token}: ${bySymbol.map((t) => t.tokenId).join(" or ")}. Ask which one.`);
+        if (bySymbol.length > 1) return fail(`More than one stock in the vault is called ${token}: ${bySymbol.map((t) => t.tokenId).join(" or ")}. Ask which one.`);
         if (TokenIdSchema.safeParse(wanted).success) {
           return { content: JSON.stringify({ allowed: false, tokenId: wanted, note: NOT_ALLOWED }) };
         }
@@ -650,7 +650,7 @@ function chatTools(deps: AppDeps, account: string, inject: Inject) {
         const listed = listedTokenBySymbol(await chainOf(deps).listedTokens(), wanted);
         if (listed) return { content: JSON.stringify({ allowed: false, tokenId: listed.tokenId, token: listed.symbol, note: NOT_ALLOWED }) };
         const list = w.allowlist.map((t) => `${t.symbol} (${t.tokenId})`).join(", ") || "none yet";
-        return fail(`"${token}" is not a token allowed in the vault. Allowed: ${list}. Ask which token, or for its address to allow it.`);
+        return fail(`"${token}" is not a stock allowed in the vault. Allowed: ${list}. Ask which stock, or for its address to allow it.`);
       }
       if (!w.allowlist.some((t) => sameTokenId(t.tokenId, found.tokenId))) {
         return { content: JSON.stringify({ allowed: false, tokenId: found.tokenId, token: found.symbol, note: NOT_ALLOWED }) };
@@ -800,7 +800,7 @@ function chatTools(deps: AppDeps, account: string, inject: Inject) {
             summary = `Set your limits to ${ethFmt(next.maxTradeAmount)} ETH per trade and ${ethFmt(next.dailyCapAmount)} ETH per day`;
           } else {
             const token = p.token_id?.trim().toLowerCase();
-            if (!token || !TokenIdSchema.safeParse(token).success) return fail("Give token_id as a token address like 0xabc... (40 hex digits).");
+            if (!token || !TokenIdSchema.safeParse(token).success) return fail("Give token_id as a stock address like 0xabc... (40 hex digits).");
             if (p.kind === "allow_token") {
               next.allowedTokens = [...next.allowedTokens.filter((t) => !sameTokenId(t, token)), token];
               next.bannedTokens = next.bannedTokens.filter((t) => !sameTokenId(t, token));

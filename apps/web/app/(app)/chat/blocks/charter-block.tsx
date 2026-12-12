@@ -56,14 +56,14 @@ export function CharterBlock({ id }: { id: string }) {
         />
         <Fact label="Daily cap" value={`${ethText(charter.dailyCapAmount)} ETH`} action={edit("Daily cap", (d) => <AmountEditor draft={d} field="dailyCapAmount" label="Daily cap" />)} />
         <Fact
-          label="Allowed tokens"
+          label="Allowed stocks"
           value={names(charter.allowedTokens)}
-          action={edit("Allowed tokens", (d) => <TokenEditor draft={d} field="allowedTokens" other="bannedTokens" symbols={symbols} />)}
+          action={edit("Allowed stocks", (d) => <TokenEditor draft={d} field="allowedTokens" other="bannedTokens" symbols={symbols} />)}
         />
         <Fact
-          label="Banned tokens"
+          label="Banned stocks"
           value={names(charter.bannedTokens)}
-          action={edit("Banned tokens", (d) => <TokenEditor draft={d} field="bannedTokens" other="allowedTokens" symbols={symbols} />)}
+          action={edit("Banned stocks", (d) => <TokenEditor draft={d} field="bannedTokens" other="allowedTokens" symbols={symbols} />)}
         />
         <Fact label="Max slippage" value={`${charter.maxSlippageBps / 100}%`} action={edit("Max slippage", (d) => <SlippageEditor draft={d} />)} />
       </div>

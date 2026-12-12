@@ -160,7 +160,7 @@ describe("POST /chat", () => {
     const preview = shown.prefill;
     expect(preview.card.action).toEqual({ tokenOut: TOKEN, sizeAmount: 2 });
     expect(preview.card.conditions).toMatchObject({ priceChangePct: -8, windowMin: 1440, minMinutesSinceLastTrade: 5040, maxExposurePct: 50 });
-    expect(preview.assumptions).toEqual(["You gave no exposure limit, so the card stops once the token is 50% of the wallet."]);
+    expect(preview.assumptions).toEqual(["You gave no exposure limit, so the card stops once the stock is 50% of the wallet."]);
     expect(textOf(events)).toBe("Here is the card. Nothing is saved until you arm it.");
     expect(events.at(-1)).toEqual({ event: "done", data: { stopReason: "end_turn" } });
     expect(await h.db.db.select().from(schema.cards)).toHaveLength(before.length);

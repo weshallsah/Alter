@@ -89,7 +89,7 @@ describe("chat-taught cards", () => {
       expect(mine.assumptions).toHaveLength(2);
       const theirs = (await post("bob", "/cards/compile", { text })).json();
       expect(theirs.status).toBe("questions");
-      expect(theirs.questions.join(" ")).toMatch(/don't know the token "BOBA"/);
+      expect(theirs.questions.join(" ")).toMatch(/don't know the stock "BOBA"/);
       // A listed token is known to everyone, by its symbol.
       const usdc = (await post("bob", "/cards/compile", { text: listed })).json();
       expect(usdc).toMatchObject({ status: "ok", card: { action: { tokenOut: USDC } } });
@@ -183,7 +183,7 @@ describe("chat-taught cards", () => {
   it.each([
     ["a wait under 5 minutes", { conditions: { ...chatCard.conditions, minMinutesSinceLastTrade: 0 } }, "A card must wait at least 5 minutes between trades."],
     ["a size under 0.00005 ETH", { action: { tokenOut: TOKEN, sizeAmount: 0.00001 } }, "A card must spend at least 0.00005 ETH each time it buys."],
-    ["an exposure over 50%", { conditions: { ...chatCard.conditions, maxExposurePct: 100 } }, "A card must stop buying by the time the token is 50% of the wallet."],
+    ["an exposure over 50%", { conditions: { ...chatCard.conditions, maxExposurePct: 100 } }, "A card must stop buying by the time the stock is 50% of the wallet."],
   ])("refuses %s in plain words and saves nothing", async (_name, patch, error) => {
     await giveVault(h, alice);
     const res = await post("alice", "/cards", { ...chatCard, ...patch, confirmed: true });

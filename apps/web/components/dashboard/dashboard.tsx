@@ -145,7 +145,7 @@ function ValueTile({
   return (
     <Tile index={index} label="Vault value" className={className}>
       <TileHead title="Vault value">
-        <Chip>{tokens === 1 ? "1 token" : `${tokens} tokens`}</Chip>
+        <Chip>{tokens === 1 ? "1 stock" : `${tokens} stocks`}</Chip>
       </TileHead>
       <Money
         className="mt-5"
@@ -156,7 +156,7 @@ function ValueTile({
             ? totalEth === 0
               ? `${unpriced.map((h) => h.symbol).join(", ")} price unavailable`
               : `${ethBig(totalEth)} ETH, without ${unpriced.map((h) => h.symbol).join(", ")} (price unavailable)`
-            : `Worth ${ethBig(totalEth)} ETH in all, tokens included`
+            : `Worth ${ethBig(totalEth)} ETH in all, stocks included`
         }
       />
       <div className="mt-6">
@@ -371,7 +371,7 @@ function VaultCardTile({
             <p className="text-[13px] leading-[18px] tabular-nums opacity-70">
               {known
                 ? totalEth - view.balanceEth > 0.00005
-                  ? `${ethBig(view.balanceEth)} ETH + tokens worth ${ethBig(totalEth - view.balanceEth)} ETH${unpriced.length ? `, without ${unpriced.join(", ")}` : ""}`
+                  ? `${ethBig(view.balanceEth)} ETH + stocks worth ${ethBig(totalEth - view.balanceEth)} ETH${unpriced.length ? `, without ${unpriced.join(", ")}` : ""}`
                   : `${ethBig(view.balanceEth)} ETH${unpriced.length ? `, without ${unpriced.join(", ")}` : ""}`
                 : `${ethBig(view.balanceEth)} ETH · ${unpriced.join(", ")} price unavailable`}
             </p>
@@ -528,7 +528,7 @@ function KeysTile({ index, view, className }: { index: number; view: VaultView; 
         />
       </ul>
       {advanced ? (
-        <p className="mt-4 text-[13px] leading-[18px] text-sub">Allowed tokens: {view.allowlist.length ? view.allowlist.map((t) => t.symbol).join(", ") : "none yet"}</p>
+        <p className="mt-4 text-[13px] leading-[18px] text-sub">Allowed stocks: {view.allowlist.length ? view.allowlist.map((t) => t.symbol).join(", ") : "none yet"}</p>
       ) : null}
       <div className="mt-5 flex flex-col gap-2">
         <RevokeTray agentSet={view.agent !== null} />

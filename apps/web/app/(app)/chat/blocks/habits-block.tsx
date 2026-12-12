@@ -48,7 +48,7 @@ export function HabitsBlock({ block, update }: { block: Habits; update: Update<H
         <BlockHead
           art="habits-read"
           title={block.tradeCount === 0 ? "No vault trades found" : `No habit in ${whose} ${block.tradeCount} trades yet`}
-          sub="Alter looks for a token bought at least 5 times after a drop of 0.2% or more."
+          sub="Alter looks for a stock bought at least 5 times after a drop of 0.2% or more."
         />
       </article>
     );

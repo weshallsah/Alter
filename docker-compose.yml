@@ -111,6 +111,7 @@ services:
         NEXT_PUBLIC_WETH: ${WETH:-0x4200000000000000000000000000000000000006}
         NEXT_PUBLIC_BASESCAN_URL: ${BASESCAN_URL:-https://sepolia.basescan.org}
         NEXT_PUBLIC_BUILDER_CODE: ${NEXT_PUBLIC_BUILDER_CODE:-${BUILDER_CODE:-}}
+        NEXT_PUBLIC_WC_PROJECT_ID: ${NEXT_PUBLIC_WC_PROJECT_ID:-}
     init: true
     restart: unless-stopped
     environment:

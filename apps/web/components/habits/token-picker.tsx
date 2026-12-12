@@ -88,7 +88,7 @@ export function TokenPicker({
   return (
     <div className={className}>
       {tokens.length > 0 ? (
-        <div role={multi ? "group" : "radiogroup"} aria-label={multi ? "Tokens (pick one or more)" : "Token"} className="flex flex-wrap gap-2">
+        <div role={multi ? "group" : "radiogroup"} aria-label={multi ? "Stocks (pick one or more)" : "Stock"} className="flex flex-wrap gap-2">
           {tokens.map((t) => (
             <button
               key={t.address}
@@ -113,13 +113,13 @@ export function TokenPicker({
             </button>
           ))}
           <button type="button" onClick={() => setOther((o) => !o)} className="h-[44px] rounded-full px-3 text-[13px] text-sub underline">
-            {other ? "Hide address" : "Another token"}
+            {other ? "Hide address" : "Another stock"}
           </button>
         </div>
       ) : null}
       {chosen ? <p className="px-1 pt-2 text-[13px] leading-[18px] text-sub">{chosen.name}</p> : null}
       {showAddress ? <label className="flex h-[64px] items-center gap-3 rounded-[16px] bg-field px-4 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink">
-        <span className="w-[112px] flex-none text-[13px] leading-[1.3] text-sub">Token address</span>
+        <span className="w-[112px] flex-none text-[13px] leading-[1.3] text-sub">Stock address</span>
           <input
             name="token"
             value={value}

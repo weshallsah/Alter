@@ -68,7 +68,7 @@ export function parseMakeCard(f: MakeCardForm, readSymbol?: string): { ok: true;
   const windowMin = num(f.window);
   const size = num(f.size);
   const wait = num(f.wait);
-  if (!TokenIdSchema.safeParse(token).success) return { ok: false, error: "A token address is 0x followed by 40 hex digits." };
+  if (!TokenIdSchema.safeParse(token).success) return { ok: false, error: "A stock address is 0x followed by 40 hex digits." };
   const sell = f.side === "sell";
   const rise = f.rise ?? sell;
   const move = rise ? "rise" : "drop";

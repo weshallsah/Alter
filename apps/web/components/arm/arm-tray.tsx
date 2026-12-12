@@ -350,7 +350,7 @@ export function ArmTray({
             payer={me?.accountId ?? null}
             notes={{ token: `${request.draft.action.tokenOut}, ${tokenSymbol}` }}
             txIds={allowTxs}
-            note={allowDone ? "Signed. Your vault allows this token." : `Your vault only trades tokens you allow. Your wallet signs this call and pays its fee. ${DISCLAIMER_TEST_TOKENS} ${DISCLAIMER_NO_ADVICE}`}
+            note={allowDone ? "Signed. Your vault allows this stock." : `Your vault only trades stocks you allow. Your wallet signs this call and pays its fee. ${DISCLAIMER_TEST_TOKENS} ${DISCLAIMER_NO_ADVICE}`}
           />
         )))
       ) : (

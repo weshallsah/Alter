@@ -28,8 +28,8 @@ export const KIND_LABEL: Record<AgentEventKind, string> = {
 
 export const CHECK_LABEL: Record<CheckName, string> = {
   paused: "Paused",
-  token_banned: "Banned tokens",
-  token_allowlisted: "Allowed tokens",
+  token_banned: "Banned stocks",
+  token_allowlisted: "Allowed stocks",
   slippage: "Slippage",
   daily_cap: "Daily cap",
   per_trade_limit: "Per-trade limit",

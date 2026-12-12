@@ -11,14 +11,14 @@ const cache = new Map<string, { at: number; body: unknown }>();
 
 export async function GET(req: Request) {
   const token = (new URL(req.url).searchParams.get("token") ?? "").toLowerCase();
-  if (!TOKEN.test(token)) return Response.json({ error: "token must be a token address like 0x4200000000000000000000000000000000000006" }, { status: 400 });
+  if (!TOKEN.test(token)) return Response.json({ error: "token must be a stock address like 0x4200000000000000000000000000000000000006" }, { status: 400 });
   const hit = cache.get(token);
   if (hit && Date.now() - hit.at < CACHE_MS) return Response.json(hit.body);
   let info;
   try {
     info = await getToken(token);
   } catch {
-    return Response.json({ error: `Base Sepolia has no token at ${token}.` }, { status: 404 });
+    return Response.json({ error: `Base Sepolia has no stock at ${token}.` }, { status: 404 });
   }
   try {
     const pool = await getPool(token);

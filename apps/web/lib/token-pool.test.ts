@@ -15,7 +15,7 @@ describe("token pools", () => {
 
   it("says plainly when there is no pool, no token, or an empty pool", () => {
     expect(readPool(TIE, 404, { symbol: "TIE", noPool: true })).toMatchObject({ state: "none", message: `Uniswap has no ETH pool for TIE (${TIE}), so Alter can't trade it.` });
-    expect(readPool(TIE, 404, {})).toMatchObject({ state: "none", message: `Base Sepolia has no token at ${TIE}.` });
+    expect(readPool(TIE, 404, {})).toMatchObject({ state: "none", message: `Base Sepolia has no stock at ${TIE}.` });
     expect(readPool(TIE, 200, { symbol: "TIE", poolEth: 0 })).toMatchObject({ state: "none" });
     expect(readPool(TIE, 502, { error: "boom" })).toEqual({ state: "error", message: "boom" });
   });

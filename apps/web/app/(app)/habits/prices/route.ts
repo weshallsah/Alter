@@ -16,7 +16,7 @@ export async function GET(req: Request) {
   const token = (q.get("token") ?? "").toLowerCase();
   const from = Date.parse(q.get("from") ?? "");
   const to = Date.parse(q.get("to") ?? "");
-  if (!TOKEN.test(token)) return Response.json({ error: "token must be a token address like 0x4200000000000000000000000000000000000006" }, { status: 400 });
+  if (!TOKEN.test(token)) return Response.json({ error: "token must be a stock address like 0x4200000000000000000000000000000000000006" }, { status: 400 });
   if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) {
     return Response.json({ error: "from and to must be ISO times, from before to" }, { status: 400 });
   }

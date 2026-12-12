@@ -342,7 +342,7 @@ export const CHAT_TEACH = say(
         },
         sentence: "When ACME falls 8% or more within 1 day, buy ACME with 2 ETH, at most once every 3.5 days.",
         tokenSymbol: "ACME",
-        assumptions: ["You gave no exposure limit, so the card stops once the token is 50% of the wallet."],
+        assumptions: ["You gave no exposure limit, so the card stops once the stock is 50% of the wallet."],
       },
       questions: [],
     },

@@ -47,7 +47,7 @@ export function PricePanel({
           ))}
         </Loading>
       ) : series.length === 0 ? (
-        <Empty className="mt-6">No prices read yet. The agent reads the price of each token you have a card on every 5 s.</Empty>
+        <Empty className="mt-6">No prices read yet. The agent reads the price of each stock you have a card on every 5 s.</Empty>
       ) : (
         <ul className="mt-6 flex flex-col gap-7">
           {series.map((s) => {

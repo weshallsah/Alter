@@ -471,5 +471,5 @@ function sameConditions(a: CardRow["conditions"], b: CardRow["conditions"]): boo
 
 function emptyReason(tradeCount: number, mine: boolean, sample: boolean): string {
   if (tradeCount === 0) return `${mine ? "You made" : "This account made"} no vault trades yet.${sample ? "" : " A sample account shows what Alter finds."}`;
-  return "Alter looks for a token bought at least 5 times after a drop of 0.2% or more, or sold as often after a rise. None was, so there is no card to make yet.";
+  return "Alter looks for a stock bought at least 5 times after a drop of 0.2% or more, or sold as often after a rise. None was, so there is no card to make yet.";
 }
