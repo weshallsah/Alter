@@ -1,4 +1,4 @@
-import type { AgentEventKind, AgentEventStatus, Call, CardAction, CardConditions, CardEvidence, Check, DecisionEventName, Habit, SuggestionEvidence } from "@alter/core";
+import type { AgentEventKind, AgentEventStatus, Call, CardAction, CardConditions, CardEvidence, Check, CoachFinding, DecisionEventName, Habit, SuggestionEvidence } from "@alter/core";
 import {
   bigint,
   bigserial,
@@ -10,6 +10,7 @@ import {
   numeric,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -322,6 +323,25 @@ export const suggestions = pgTable(
     // One pending row per rule per owner.
     uniqueIndex("suggestions_owner_rule_pending").on(t.ownerAccountId, t.ruleKey).where(sql`${t.status} = 'pending'`),
   ],
+);
+
+/** "open": shown to the owner. "dismissed": hidden until a newer refusal for the same key. "applied": the owner took the fix. */
+export const coachStatus = pgEnum("coach_status", ["open", "dismissed", "applied"]);
+
+/**
+ * What the coach found the owner doing wrong (docs/coach/contract.md): one row per owner per finding key
+ * (`<cardId>:<check>` or `owner:<check>`). The worker writes it from diagnose(); the api lists, applies, dismisses.
+ */
+export const coachFindings = pgTable(
+  "coach_findings",
+  {
+    ownerAccountId: text("owner_account_id").notNull(),
+    key: text("key").notNull(),
+    finding: jsonb("finding").$type<CoachFinding>().notNull(),
+    status: coachStatus("status").notNull().default("open"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.ownerAccountId, t.key] })],
 );
 
 /** When the worker last looked for suggestions for an owner, and what it found. One row per owner. */

@@ -213,7 +213,22 @@ function EditTile({
 }
 
 /** The pencil for one Charter field and the dialog it opens: edit → review the calls → sign → saved. The chat's Charter block uses it too. */
-export function CharterEdit({ label, charter, reload, editor }: { label: string; charter: Charter; reload: () => Promise<void>; editor: Editor }) {
+export function CharterEdit({
+  label,
+  charter,
+  reload,
+  editor,
+  start,
+  onSaved,
+}: {
+  label: string;
+  charter: Charter;
+  reload: () => Promise<void>;
+  editor: Editor;
+  /** A proposed change to open the form with (the coach's fix), instead of the saved Charter. */
+  start?: Partial<CharterInput>;
+  onSaved?: () => void;
+}) {
   const tray = useTray();
   const vault = useVaultState();
   const [value, setValue] = useState<CharterInput>(() => inputOf(charter));
@@ -228,8 +243,9 @@ export function CharterEdit({ label, charter, reload, editor }: { label: string;
   if (tray.open !== wasOpen) {
     setWasOpen(tray.open);
     if (tray.open) {
-      setValue(inputOf(charter));
-      setText(initialText(label, charter));
+      const opened = { ...charter, ...start };
+      setValue(inputOf(opened));
+      setText(initialText(label, opened));
       setError(null);
     }
   }
@@ -287,6 +303,7 @@ export function CharterEdit({ label, charter, reload, editor }: { label: string;
           await api("/charter", "POST", { ...draftRef.current, txIds });
           await api("/wallet/refresh", "POST");
           await Promise.all([reload(), vault.refresh()]);
+          onSaved?.();
         }}
         done={{ title: "Charter saved", text: `Your ${field} is updated.`, toast: `Charter saved: ${field} updated.` }}
       />

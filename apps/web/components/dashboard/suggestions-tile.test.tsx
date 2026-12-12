@@ -11,6 +11,14 @@ const api = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/client", async (orig) => ({ ...(await orig<object>()), api }));
 const w = vi.hoisted(() => ({ wallet: null as unknown as Wallet }));
 vi.mock("@/lib/wallet", async (orig) => ({ ...(await orig<object>()), useWallet: () => w.wallet }));
+// The Charter editor (tested with the chat blocks) needs the app's vault state; here it only has to open.
+vi.mock("@/app/(app)/chat/blocks/charter-block", () => ({
+  CharterBlock: ({ propose, onSaved }: { propose?: { dailyCapEth?: number }; onSaved?: () => void }) => (
+    <button type="button" data-testid="charter-editor" data-cap={propose?.dailyCapEth} onClick={() => onSaved?.()}>
+      Sign
+    </button>
+  ),
+}));
 
 const ACME = "0x0000000000000000000000000000000000120f46";
 const suggestion = (id: string, over: Partial<Suggestion> = {}): Suggestion => ({
@@ -123,5 +131,57 @@ describe("SuggestionsTile", () => {
     expect(screen.getByTestId("arm-trigger").textContent).toContain("Sign to finish");
     expect(screen.getByText(/It still needs your signature to allow ACME/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Dismiss suggestion/ })).toBeNull();
+  });
+
+  it("shows what the coach found under Fix this, and Apply calls the coach and refreshes the cards", async () => {
+    const CARD = "8d4f9ea6-1b4a-4e3b-a6db-1a590e04a023";
+    const key = `${CARD}:slippage`;
+    const finding = {
+      key,
+      check: "slippage",
+      cardId: CARD,
+      tokenSymbol: "tAAPL",
+      refusals: 2,
+      lastAt: "2026-12-12T15:50:23.000Z",
+      mistake: "Your tAAPL buys of 0.01 ETH are too big for tAAPL's market, which holds only 0.0207 ETH: each buy would push the price about 32.8% against you, and your Charter allows 1%.",
+      fixText: "Apply sets this card to 0.00013 ETH a trade, which fits your limit.",
+      fix: { kind: "resize", cardId: CARD, fromEth: 0.01, toEth: 0.00013 },
+      numbers: {},
+    };
+    api.mockImplementation(async (path: string) => (path === "/coach" ? { findings: [finding] } : {}));
+    const onAccepted = vi.fn();
+    show(data(), { onAccepted });
+    const row = await screen.findByTestId("coach-finding");
+    expect(screen.getByText("Fix this")).toBeTruthy();
+    expect(within(row).getByText(finding.mistake)).toBeTruthy();
+    expect(within(row).getByText("Refused 2 times in the last 7 days.")).toBeTruthy();
+    // With something to fix, the tile does not also say there is nothing to suggest.
+    expect(screen.queryByTestId("suggestions-empty")).toBeNull();
+    fireEvent.click(within(row).getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(within(row).getByText("Applied.")).toBeTruthy());
+    expect(api).toHaveBeenCalledWith(`/coach/${encodeURIComponent(key)}/apply`, "POST");
+    expect(onAccepted).toHaveBeenCalledWith(CARD);
+  });
+
+  it("a fix signed in the wallet opens the Charter editor under the row with what to set", async () => {
+    const finding = { key: "owner:daily_cap", check: "daily_cap", cardId: null, tokenSymbol: null, refusals: 3, lastAt: "2026-12-12T12:00:00.000Z", mistake: "Your cards spent 0.02 ETH today.", fixText: "Apply opens your Charter to raise the daily cap to 0.03 ETH.", fix: { kind: "raise_daily_cap", toEth: 0.03 }, numbers: {} };
+    api.mockImplementation(async (path: string) => {
+      if (path === "/coach") return { findings: [finding] };
+      if (path.endsWith("/apply")) return { applied: null, sign: { what: "daily_cap", toEth: 0.03, hint: "Set your daily cap to 0.03 ETH, then sign in your wallet." } };
+      return {};
+    });
+    show(data());
+    const row = await screen.findByTestId("coach-finding");
+    expect(within(row).getByText("Refused 3 times today.")).toBeTruthy();
+    fireEvent.click(within(row).getByRole("button", { name: "Apply" }));
+    const sign = await within(row).findByTestId("coach-sign");
+    expect(within(sign).getByText("Set your daily cap to 0.03 ETH, then sign in your wallet.")).toBeTruthy();
+    // The editor opens with the proposed cap filled in.
+    expect(within(sign).getByTestId("charter-editor").getAttribute("data-cap")).toBe("0.03");
+    expect(within(row).queryByText("Applied.")).toBeNull();
+    // Once signed and saved, the row settles.
+    fireEvent.click(within(sign).getByTestId("charter-editor"));
+    expect(await within(row).findByText("Applied.")).toBeTruthy();
+    expect(within(row).queryByTestId("coach-sign")).toBeNull();
   });
 });

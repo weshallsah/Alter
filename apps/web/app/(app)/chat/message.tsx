@@ -9,6 +9,7 @@ import { CopyId, InlineIds } from "@/components/tx";
 import { cx } from "@/lib/cx";
 import { exitFast, spring } from "@/lib/motion";
 import { ApprovalsBlock } from "./blocks/approvals-block";
+import { CoachBlock } from "./blocks/coach-block";
 import type { Update } from "./blocks/bits";
 import { CharterBlock } from "./blocks/charter-block";
 import { FundsBlock } from "./blocks/funds-block";
@@ -102,6 +103,8 @@ function BlockView({ block: b, update, onSend, canSend }: { block: Block; update
       return <VaultBlock id={b.id} />;
     case "suggestions":
       return <SuggestionsBlock block={b} update={update as Update<typeof b>} onSend={onSend} disabled={!canSend} />;
+    case "coach":
+      return <CoachBlock block={b} update={update as Update<typeof b>} />;
   }
 }
 

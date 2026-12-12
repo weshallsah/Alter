@@ -11,7 +11,16 @@ import { BlockHead, Fact } from "./bits";
 import { SetupFallback } from "./setup-fallback";
 
 /** Your Charter in the chat: each part with the same pencil, review and signature as the Charter place. */
-export function CharterBlock({ id }: { id: string }) {
+export function CharterBlock({
+  id,
+  propose,
+  onSaved,
+}: {
+  id: string;
+  /** A fix the coach proposed: the matching field opens with it filled in. */
+  propose?: { dailyCapEth?: number; allowTokenId?: string };
+  onSaved?: () => void;
+}) {
   const vault = useVaultState();
   const [charter, setCharter] = useState<Charter | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
@@ -43,7 +52,15 @@ export function CharterBlock({ id }: { id: string }) {
 
   const view = vault.view;
   const names = (ids: string[]) => (ids.length ? ids.map((t) => symbols.get(t) ?? t).join(", ") : "None");
-  const edit = (label: string, editor: Parameters<typeof CharterEdit>[0]["editor"]) => <CharterEdit label={label} charter={charter} reload={load} editor={editor} />;
+  const start = (label: string) =>
+    label === "Daily cap" && propose?.dailyCapEth !== undefined
+      ? { dailyCapAmount: propose.dailyCapEth }
+      : label === "Allowed stocks" && propose?.allowTokenId && !charter.allowedTokens.some((t) => t.toLowerCase() === propose.allowTokenId!.toLowerCase())
+        ? { allowedTokens: [...charter.allowedTokens, propose.allowTokenId], bannedTokens: charter.bannedTokens.filter((t) => t.toLowerCase() !== propose.allowTokenId!.toLowerCase()) }
+        : undefined;
+  const edit = (label: string, editor: Parameters<typeof CharterEdit>[0]["editor"]) => (
+    <CharterEdit label={label} charter={charter} reload={load} editor={editor} start={start(label)} onSaved={onSaved} />
+  );
 
   return (
     <article className="tile p-5 md:p-5" aria-label="Your Charter" data-testid="chat-charter">

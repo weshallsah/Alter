@@ -535,6 +535,32 @@ describe("POST /chat", () => {
     expect(refs).toEqual(expect.arrayContaining([`vault:${a.vault}`, "charter:v1"]));
   });
 
+  it("show_coach shows the owner's findings as a block, with a ref per finding; none means no block", async () => {
+    const a = seeded.alice!;
+    const key = `${a.card}:slippage`;
+    await h.db.db.insert(schema.coachFindings).values({
+      ownerAccountId: alice.accountId,
+      key,
+      finding: { key, check: "slippage", cardId: a.card, tokenSymbol: "tAAPL", refusals: 2, lastAt: "2026-12-12T15:50:23.000Z", mistake: "Your tAAPL buys of 2 ETH are 48% of its pool.", fixText: "Apply sets this card to 0.00013 ETH a trade.", fix: { kind: "resize", cardId: a.card, fromEth: 2, toEth: 0.00013 }, numbers: {} },
+    });
+    model.script = [
+      { content: [use("c1", "show_coach", {})], stop_reason: "tool_use" },
+      { content: [text("Your tAAPL card is too big for its pool [[coach:" + key.replace(":", ".") + "]].")], stop_reason: "end_turn" },
+    ];
+    const events = await chat("alice", "what am I doing wrong?");
+    expect(tools(events, "block")).toEqual([expect.objectContaining({ kind: "coach", findings: [expect.objectContaining({ key })] })]);
+    const [result] = (toolResults(model) as any[]).map((r) => JSON.parse(r.content));
+    expect(result).toMatchObject({ shown: "coach", findings: [{ ref: `coach:${key.replace(":", ".")}`, refused: 2 }] });
+    expect(tools(events, "answer_sources").flat().map((s: any) => s.ref)).toContain(`coach:${key.replace(":", ".")}`);
+
+    model.script = [
+      { content: [use("c2", "show_coach", {})], stop_reason: "tool_use" },
+      { content: [text("Nothing to fix.")], stop_reason: "end_turn" },
+    ];
+    const none = await chat("bob", "what am I doing wrong?");
+    expect(tools(none, "block")).toEqual([]);
+  });
+
   it("arming a card that waits for its token asks for the allow call, then confirms the card", async () => {
     const a = seeded.alice!;
     const [pending] = await h.db.db
@@ -582,7 +608,7 @@ describe("POST /chat", () => {
     expect(prompt).not.toMatch(/Habits first|Go to/);
     const names = model.requests[0]!.tools.map((t) => t.name);
     expect(names).toEqual(
-      expect.arrayContaining(["show_make_card", "show_habits", "show_funds", "show_vault", "show_charter", "show_approvals", "prepare_command", "suggest"]),
+      expect.arrayContaining(["show_make_card", "show_habits", "show_funds", "show_vault", "show_charter", "show_approvals", "show_coach", "prepare_command", "suggest"]),
     );
     expect(names).not.toContain("compile_card");
   });

@@ -115,7 +115,7 @@ export type ShownVerdict = Verdict | "pending";
  */
 export function shownVerdict(d: { event: string; verdict: Verdict; failedCheck: string | null; txStatus: string | null }): { verdict: ShownVerdict; rule: string | null } {
   if (d.event === "evaluated" && d.verdict === "allow" && d.txStatus === "UNKNOWN") return { verdict: "pending", rule: null };
-  if (d.event === "evaluated" && d.verdict === "allow" && d.txStatus !== "SUCCESS") return { verdict: "refuse", rule: "onchain_rejected" };
+  if (d.event === "evaluated" && d.verdict === "allow" && d.txStatus?.toLowerCase() !== "success") return { verdict: "refuse", rule: "onchain_rejected" };
   return { verdict: d.verdict, rule: d.verdict === "refuse" ? d.failedCheck : null };
 }
 

@@ -1,5 +1,5 @@
 import type { Address } from "@alter/chain";
-import { CALL_GAS_CAPS, TokenIdSchema, listedTokenBySymbol, replayCard, sameTokenId, type Call, type CharterInput } from "@alter/core";
+import { CALL_GAS_CAPS, TokenIdSchema, listedTokenBySymbol, replayCard, sameTokenId, type Call, type CharterInput, type CoachFinding } from "@alter/core";
 import type { FastifyInstance, FastifyPluginAsync, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { chainOf } from "../chain.js";
@@ -22,7 +22,7 @@ const ChatBodySchema = z.object({
     .refine((m) => m.at(-1)?.role === "user", { message: "the last message must be the owner's" }),
 });
 
-export type SourceKind = "card" | "decision" | "charter" | "vault" | "replay";
+export type SourceKind = "card" | "decision" | "charter" | "vault" | "replay" | "coach";
 /** Something an answer can cite: `ref` is what the model writes as [[ref]]; `facts` open inline under the answer, never a link. */
 export interface Source {
   ref: string;
@@ -49,7 +49,8 @@ export type ChatBlock =
   | { kind: "approvals" }
   | { kind: "charter" }
   | { kind: "vault" }
-  | { kind: "suggestions"; items: string[] };
+  | { kind: "suggestions"; items: string[] }
+  | { kind: "coach"; findings: CoachFinding[] };
 
 /** What the review tray shows and does: `calls` are signed in the wallet; `action` is a plain api request; `confirm` is posted after signing with `{...body, txIds}`. */
 export interface Command {
@@ -66,7 +67,7 @@ The owner uses all of Alter from this chat, without leaving it. They are not a c
 
 Act first:
 - When a block can do the job, call its tool, then write one short sentence (about 20 words at most). No lists, no headings, and never restate what the block shows: the owner sees it right under your message.
-- The blocks: show_make_card (a card form prefilled with sensible numbers, with an Arm button that runs the whole arm flow), show_habits (habits found in the owner's vault trades, or in another account's, each with Arm, Change numbers and Reject), show_funds (deposit or withdraw ETH, with an amount field), show_trade (buy or sell a stock right now, from the vault: the agent makes the trade after one tap, or the owner signs it when it is over the agent's limits), show_vault (balance, stocks, limits, spent today, recent trades, pause and the agent key), show_charter (limits, allowed and banned stocks, max slippage, each editable), show_approvals (trades waiting for the owner's approval), prepare_command (one exact change to review and sign: pause or resume the agent, pause or arm a card, set limits, allow or stop allowing a stock) and suggest (tappable suggestions).
+- The blocks: show_make_card (a card form prefilled with sensible numbers, with an Arm button that runs the whole arm flow), show_habits (habits found in the owner's vault trades, or in another account's, each with Arm, Change numbers and Reject), show_funds (deposit or withdraw ETH, with an amount field), show_trade (buy or sell a stock right now, from the vault: the agent makes the trade after one tap, or the owner signs it when it is over the agent's limits), show_vault (balance, stocks, limits, spent today, recent trades, pause and the agent key), show_charter (limits, allowed and banned stocks, max slippage, each editable), show_approvals (trades waiting for the owner's approval), show_coach (what the owner is doing wrong, each with the fix and Apply), prepare_command (one exact change to review and sign: pause or resume the agent, pause or arm a card, set limits, allow or stop allowing a stock) and suggest (tappable suggestions).
 - "Add a card", "new card", "make a rule": call show_make_card. When the owner described the rule in words, pass their exact words as text so the form comes prefilled; otherwise pass null and the form starts from defaults.
 - "Deposit", "add funds", "withdraw": call show_funds with the amount when they gave one, else null. Never ask for the amount in prose: the block has the field.
 - "Buy", "sell", "trade now", "swap": call show_trade with the side, the stock and the amount when they gave one, else null. It trades now and does not wait for a card: Alter's agent makes the trade from the vault after the owner taps Confirm, and the owner's wallet is asked to sign only when the trade is over the agent's limits. Never tell the owner to sign a trade or to check their wallet for it: the block says which it is. When show_trade says the vault holds too little ETH, call show_funds with direction deposit and the missing amount in the same turn, and say the vault needs that much more first. A buy amount is in ETH, a sell amount in the stock. When show_trade says the stock is not allowed in the vault, call prepare_command allow_token with the tokenId it gave, in the same turn, and never ask the owner for a stock ID that a tool already gave you.
@@ -80,6 +81,7 @@ Facts come only from tools:
 - Every fact about the owner's cards, decisions, Charter, vault, habits or replay must come from a tool result in this conversation. Call the tool first, even if an earlier message mentions the answer.
 - Make all your tool calls first (together when you can), with no text beside them, then write the reply once. The owner sees every word as you write it, so never say something you may need to correct.
 - Right after each number or fact taken from a tool result, cite where it came from by writing that item's ref in double brackets exactly as the tool gave it, for example: "It refused two buys [[decision:41]] [[decision:44]] because they were over your per-trade limit [[charter:v3]]." Never write a ref a tool did not give you.
+- "What am I doing wrong?", "why are my trades refused?", "how do I improve?", "why isn't my agent buying?": call show_coach. Explain the biggest finding in at most two short sentences using only its numbers and its ref, and say Apply fixes it. With no findings, call read_cards and read_decisions and answer from them.
 - Questions such as "why didn't you buy yesterday's dip?" are answered with read_decisions, read_cards, read_charter, read_vault and read_replay, in at most three short sentences. No decision at that time means no card fired: compare the card's numbers and its replay before you say why.
 - When the tools do not answer the question, say so plainly ("I have no record of that"). Never guess a price, a reason, a time or an amount.
 - Never talk about profit, loss, returns or gains. Alter reports counts and decisions only.
@@ -157,6 +159,10 @@ export const TOOLS: BetaTool[] = [
   ),
   tool("show_vault", "Shows the owner's vault under your message: balance, stocks, limits, spent today, paused or not, recent trades, with deposit, withdraw, pause or resume, and revoke or restore the agent key. With no vault yet it shows the setup instead."),
   tool("show_charter", "Shows the owner's Charter under your message, each part editable and signed in their wallet: per-trade limit, daily cap, allowed and banned stocks, max slippage. With no vault yet it shows the setup instead."),
+  tool(
+    "show_coach",
+    "Shows what the owner is doing wrong under your message: trades of the last 7 days the Charter refused for a reason they can fix (a card too big for its pool, a daily cap used up, a stock their Charter bans or does not allow, a paused or revoked agent), each with the exact fix and an Apply button. Returns the findings, each with a ref.",
+  ),
   tool("show_approvals", "Shows the trades waiting for the owner's approval (over the per-trade limit; they expire after 30 minutes) under your message, each with Approve (the owner's wallet sends it) and decline. Returns how many wait."),
   tool(
     "prepare_command",
@@ -295,6 +301,22 @@ interface HabitsView {
 }
 
 const STATUS_WORD: Record<string, string> = { armed: "Armed", paused: "Paused", draft: "Draft", pending_allow: "Waiting for your signature", rejected: "Rejected" };
+
+/** A finding's ref: the key with "." for its colon, since a ref allows one colon only ([[kind:id]]). */
+const coachRef = (key: string) => `coach:${key.replace(":", ".")}`;
+
+const coachSource = (f: CoachFinding): Source => ({
+  ref: coachRef(f.key),
+  kind: "coach",
+  id: f.key,
+  label: f.tokenSymbol ? `${f.tokenSymbol}: what to fix` : "What to fix",
+  facts: [
+    { label: "What's wrong", value: f.mistake },
+    ...(f.fixText ? [{ label: "Fix", value: f.fixText }] : []),
+    { label: "Refused", value: `${f.refusals} ${f.refusals === 1 ? "time" : "times"} ${f.check === "daily_cap" ? "today" : "in 7 days"}` },
+  ],
+  txId: null,
+});
 
 const cardSource = (c: CardView): Source => ({
   ref: `card:${c.id}`,
@@ -711,6 +733,23 @@ function chatTools(deps: AppDeps, account: string, inject: Inject) {
       return { ...out, content: JSON.stringify({ ...JSON.parse(out.content), shown: "charter", note: SHOWN }), events: [block({ kind: "charter" })] };
     },
 
+    async show_coach() {
+      const r = await inject<{ findings: CoachFinding[] }>("GET", "/coach");
+      if (!r.ok) return fail(r.error);
+      const list = r.data.findings;
+      return {
+        content: JSON.stringify({
+          shown: "coach",
+          findings: list.map((f) => ({ ref: coachRef(f.key), mistake: f.mistake, fix: f.fixText || null, refused: f.refusals })),
+          note: list.length
+            ? "The owner sees each finding with its Apply button under your message. In at most two short sentences, explain the first one in plain words with its ref; use only its numbers."
+            : "Nothing to fix: no trade in the last 7 days was refused for a reason the owner can change. In this same turn call read_cards and read_decisions, then answer from them in at most two short sentences.",
+        }),
+        sources: list.map(coachSource),
+        events: list.length ? [block({ kind: "coach", findings: list })] : [],
+      };
+    },
+
     async show_approvals() {
       const r = await inject<{ approvals: { id: string; intent: { amountIn: number; tokenOutSymbol: string | null } }[] }>("GET", "/approvals?status=pending");
       if (!r.ok) return fail(r.error);
@@ -846,6 +885,7 @@ const STEP_LABEL: Record<string, string> = {
   show_vault: "Reading your vault",
   show_charter: "Reading your Charter",
   show_approvals: "Reading what waits for you",
+  show_coach: "Checking what to improve",
   suggest: "Thinking",
   prepare_command: "Preparing it for your wallet",
 };

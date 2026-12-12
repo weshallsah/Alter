@@ -46,6 +46,8 @@ import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne
 import { backingOff, inTradeGap, refusalBackoff, TRADED_STATUSES } from "./backoff.js";
 import { runOrders } from "./orders.js";
 import { revertWords } from "./revert-words.js";
+import { GAS_CAP_EXPLANATION, REVOKED_DETAIL } from "./refusal-words.js";
+import { coachDue, refreshCoach, startOfUtcDay } from "./coach.js";
 import { DEFAULT_MAX_GAS_ETH_PER_OWNER_DAY, type WorkerConfig } from "./config.js";
 import { buildIntent, ethToWei, expectedSlippageBps, exposurePct, minOutFor, sellUnits, spotEthOut, spotOut, weiToEth } from "./intent.js";
 import type { TickSummary } from "./ticks.js";
@@ -258,7 +260,6 @@ async function act(deps: AgentDeps, ctx: VaultCtx, decision: Decision, intent: I
 
 
 const ZERO_ADDRESS = /^0x0{40}$/i;
-const REVOKED_DETAIL = "You revoked the agent's key on your vault, so it no longer trades or asks.";
 
 /** The owner revoked the agent: the vault's agent is the zero address. */
 export const agentRevoked = (wallet: WalletState) => ZERO_ADDRESS.test(wallet.agent);
@@ -332,6 +333,7 @@ async function runCard(
 
   // A card refused again and again for the same reason backs off (doubling, at most 30 minutes),
   // so a banned token or a revoked agent key does not cost an intent and a decision every cooldown.
+  // Only decisions since the card last changed count: a card the owner fixed (say, a coach resize) starts fresh.
   const recent = await db
     .select({
       verdict: decisions.verdict,
@@ -342,7 +344,7 @@ async function runCard(
     })
     .from(decisions)
     .innerJoin(intents, eq(decisions.intentId, intents.id))
-    .where(and(eq(intents.cardId, card.id), eq(decisions.event, "evaluated")))
+    .where(and(eq(intents.cardId, card.id), eq(decisions.event, "evaluated"), gte(decisions.createdAt, card.updatedAt)))
     .orderBy(desc(decisions.id))
     .limit(12);
   if (backingOff(refusalBackoff(recent, card.conditions.minMinutesSinceLastTrade), now)) return skip("backing_off");
@@ -742,9 +744,7 @@ export interface GasBudget {
   refused: boolean;
 }
 
-const GAS_CAP_EXPLANATION = "Refused. Alter has used up today's fee allowance for your vault, so it waits until tomorrow (UTC) to trade or ask again.";
 
-const startOfUtcDay = (now: Date) => new Date(Math.floor(now.getTime() / 86_400_000) * 86_400_000);
 
 /** Estimated ETH the agent spent on fees for this owner since the start of the UTC day. */
 export async function agentFeesToday(db: Db, owner: string, now: Date): Promise<number> {
@@ -908,6 +908,8 @@ export function byTrigger<C extends { action: { tokenOut: string }; conditions: 
     .map((x) => x.card);
 }
 
+const refusalsTraced = (deps: AgentDeps) => deps.trace?.count("decision", (d) => d.verdict === "refuse") ?? 0;
+
 /** Every owner with an armed card is run against its own vault and Charter. */
 async function runTick(deps: AgentDeps): Promise<TickSummary> {
   const { db } = deps;
@@ -982,6 +984,7 @@ async function runTick(deps: AgentDeps): Promise<TickSummary> {
       // Several cards may watch one token. At most one of them makes an intent per tick, so one price move
       // never buys twice; the card with the deepest trigger is tried first.
       const acted = new Set<string>();
+      const refusedBefore = refusalsTraced(deps);
       for (const card of byTrigger(ownerCards)) {
         const tokenId = card.action.tokenOut;
         const pool = pools.get(tokenId);
@@ -1001,6 +1004,10 @@ async function runTick(deps: AgentDeps): Promise<TickSummary> {
           deps.log(`card ${card.id.slice(0, 8)} failed: ${lastError}`);
           evError(deps, "card", err, { owner: ownerId, vault: ctx.vault, cardId: card.id });
         }
+      }
+      // The coach looks again right after a refusal, otherwise every 10 minutes. It never stops the tick.
+      if (coachDue(ownerId, now, refusalsTraced(deps) > refusedBefore)) {
+        await refreshCoach(db, { ownerId, charter, spentTodayEth: state.spentTodayAmount, agent: { paused: wallet.paused, revoked: agentRevoked(wallet) }, pools, now }).catch((err) => deps.log(`coach for ${ownerId} failed: ${messageOf(err)}`));
       }
     } catch (err) {
       if (err instanceof LockLost) throw err;

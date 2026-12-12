@@ -380,6 +380,8 @@ describe("worker tick with per-user vaults", () => {
     await seedRise();
     // Card A was refused for the daily cap three times in a row, five minutes ago: it waits 2 x 2^3 = 16 minutes.
     const past = new Date(Date.now() - 5 * 60_000);
+    // The card is older than its refusals (only decisions since the card last changed count).
+    await db.db.update(schema.cards).set({ updatedAt: new Date(Date.now() - 60 * 60_000) }).where(eq(schema.cards.id, cardA.id));
     for (let n = 0; n < 3; n++) {
       const [intent] = await db.db
         .insert(schema.intents)
@@ -400,6 +402,27 @@ describe("worker tick with per-user vaults", () => {
     expect(rows.filter((r) => r.cardId === cardA.id)).toHaveLength(3);
     expect(rows.filter((r) => r.cardId === cardB.id)).toEqual([{ cardId: cardB.id, verdict: "allow" }]);
     expect(calls.swaps).toEqual([{ wallet: B.vault, amountIn: ETH / 1000n }]);
+  });
+
+  it("a card the owner changed after its refusals (a coach resize) is evaluated again at once, not backed off", async () => {
+    await addVault(A);
+    await addCharter(A.owner, 0.002);
+    const cardA = await addCard(A.owner);
+    await seedRise();
+    const past = new Date(Date.now() - 5 * 60_000);
+    for (let n = 0; n < 3; n++) {
+      const [intent] = await db.db
+        .insert(schema.intents)
+        .values({ cardId: cardA.id, tokenIn: "ETH", tokenOut: ACME, amountIn: 0.001, expectedSlippageBps: 1, hash: `old-${n}`, reason: "r", createdAt: past })
+        .returning();
+      await db.db.insert(schema.decisions).values({ intentId: intent!.id, verdict: "refuse", failedCheck: "slippage", checks: [], charterHash: "h", explanation: "e", createdAt: past });
+    }
+    // addCard stamps updatedAt now: the card changed after those three refusals.
+    const { ops, calls } = fakeChain(new Map([[A.vault, wallet(A.vault)]]));
+
+    await tick(deps(ops));
+
+    expect(calls.swaps).toEqual([{ wallet: A.vault, amountIn: ETH / 1000n }]);
   });
 
   it("keeps going when one owner's vault read fails", async () => {
@@ -578,6 +601,8 @@ describe("worker tick with per-user vaults", () => {
           conditions: { priceChangePct: 0.5, windowMin: 5, minMinutesSinceLastTrade: 0, maxExposurePct: 60 },
           action: { tokenOut: ACME, sizeAmount: 0.001 },
           status: "armed",
+          // Older than its refusal: only decisions since the card last changed count.
+          updatedAt: new Date(Date.now() - 60 * 60_000),
         })
         .returning();
       const at = new Date(Date.now() - minutesAgo * 60_000);

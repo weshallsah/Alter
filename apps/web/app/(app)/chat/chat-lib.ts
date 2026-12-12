@@ -1,3 +1,4 @@
+import type { CoachFinding } from "@alter/core";
 import type { Call, CardRow, CompileResult, FoundHabit } from "../../../lib/types";
 
 export type CompiledCard = Extract<CompileResult, { status: "ok" }>;
@@ -5,7 +6,7 @@ export type CompiledCard = Extract<CompileResult, { status: "ok" }>;
 /** Something an answer cites. The model writes [[ref]]; its facts open right under the answer, never a link. */
 export interface Source {
   ref: string;
-  kind: "card" | "decision" | "charter" | "vault" | "replay";
+  kind: "card" | "decision" | "charter" | "vault" | "replay" | "coach";
   id: string;
   label: string;
   facts?: { label: string; value: string }[];
@@ -47,7 +48,8 @@ export type BlockPayload =
   | { kind: "approvals" }
   | { kind: "charter" }
   | { kind: "vault" }
-  | { kind: "suggestions"; items: string[] };
+  | { kind: "suggestions"; items: string[] }
+  | { kind: "coach"; findings: CoachFinding[] };
 
 /** What sits under an answer. Each block keeps what the owner did in it, so a reload shows it the same. */
 export type Block =
@@ -80,7 +82,8 @@ export type Block =
   | { type: "approvals"; id: string }
   | { type: "charter"; id: string }
   | { type: "vault"; id: string }
-  | { type: "suggestions"; id: string; items: string[]; picked?: string };
+  | { type: "suggestions"; id: string; items: string[]; picked?: string }
+  | { type: "coach"; id: string; findings: CoachFinding[]; done?: Record<string, "applied" | "dismissed"> };
 
 /** The block a `block` event opens. */
 export function blockFromPayload(p: BlockPayload, id: string): Block {
@@ -97,6 +100,8 @@ export function blockFromPayload(p: BlockPayload, id: string): Block {
       return { type: "vault_setup", id, reason: p.reason, amount: p.amountEth, perTrade: p.perTradeEth, daily: p.dailyCapEth };
     case "suggestions":
       return { type: "suggestions", id, items: p.items.slice(0, 4) };
+    case "coach":
+      return { type: "coach", id, findings: p.findings };
     default:
       return { type: p.kind, id };
   }
@@ -203,6 +208,10 @@ export function blockNote(b: Block): string {
       return "(Showed the vault.)";
     case "suggestions":
       return `(Offered: ${b.items.join(" · ")}.${b.picked ? ` The owner picked "${b.picked}".` : ""})`;
+    case "coach": {
+      const answered = Object.entries(b.done ?? {}).map(([k, v]) => `${v} ${b.findings.find((f) => f.key === k)?.tokenSymbol ?? "one"}`);
+      return `(Showed what to fix: ${b.findings.map((f) => f.mistake).join(" ")}${answered.length ? ` The owner ${answered.join(", ")}.` : ""})`;
+    }
   }
 }
 
@@ -280,6 +289,8 @@ export function refPhrase(s: Source, lead = true): { lead: string; link: string 
       return { lead: on("on"), link: `your ${s.label}` };
     case "replay":
       return { lead: on("in"), link: `the ${s.label}` };
+    case "coach":
+      return { lead: on("in"), link: "what to fix" };
   }
 }
 

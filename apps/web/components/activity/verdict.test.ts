@@ -6,6 +6,9 @@ const row = (verdict: "allow" | "ask" | "refuse", txStatus: string | null, faile
 describe("shownVerdict", () => {
   it("keeps an allowed trade that went through", () => {
     expect(shownVerdict(row("allow", "SUCCESS"))).toEqual({ verdict: "allow", rule: null });
+    // The Base worker stores the receipt status in lowercase.
+    expect(shownVerdict(row("allow", "success"))).toEqual({ verdict: "allow", rule: null });
+    expect(shownVerdict(row("allow", "reverted"))).toEqual({ verdict: "refuse", rule: "onchain_rejected" });
   });
   it("shows an allowed trade the vault rejected as refused by the vault", () => {
     expect(shownVerdict(row("allow", "CONTRACT_REVERT_EXECUTED"))).toEqual({ verdict: "refuse", rule: "onchain_rejected" });
