@@ -58,7 +58,23 @@ export interface PriceReadOptions extends ChunkOptions {
 
 /** Sync logs already read, per pair, as one block interval: a repeat read, or one that only reaches a little further, asks the node for the new tail only. */
 const syncCache = new Map<string, { lo: bigint; hi: bigint; logs: SyncLog[] }>();
-export const clearSyncCache = () => syncCache.clear();
+export const clearSyncCache = () => {
+  syncCache.clear();
+  startBlocks.clear();
+};
+
+/** Start blocks by 10-minute bucket: the bucket's own start, a little earlier than asked (extra logs are harmless), found once instead of on every read (each lookup is ~15 slow RPC calls). */
+const startBlocks = new Map<string, bigint>();
+export async function startBlockCached(client: ChainClient, unixSeconds: number): Promise<bigint> {
+  const bucket = Math.floor(unixSeconds / 600) * 600;
+  const key = `${client.chain?.id ?? 0}:${bucket}`;
+  const hit = startBlocks.get(key);
+  if (hit !== undefined) return hit;
+  const block = await blockAtOrBefore(client, bucket);
+  if (startBlocks.size > 200) startBlocks.clear();
+  startBlocks.set(key, block);
+  return block;
+}
 
 export async function syncLogsCached(pair: string, from: bigint, to: bigint, fetch: (a: bigint, b: bigint) => Promise<SyncLog[]>): Promise<SyncLog[]> {
   if (to < from) return [];
@@ -96,7 +112,7 @@ export async function readPoolPriceSeries(
   let truncated = startSec > wantedSec;
   const latest = await client.getBlockNumber();
   const toBlock = await blockAtOrBefore(client, toSec);
-  const fromBlock = (await blockAtOrBefore(client, startSec)) + 1n;
+  const fromBlock = (await startBlockCached(client, startSec)) + 1n;
   // The clamp keeps a `to` in the future from asking for blocks that do not exist.
   const hi = toBlock > latest ? latest : toBlock;
   const logs = await syncLogsCached(pair.toLowerCase(), fromBlock, hi, (a, b) =>
@@ -111,7 +127,7 @@ export async function readPoolPriceSeries(
     ),
   );
   const times = await blockTimestamps(client, logs.map((l) => l.blockNumber));
-  let points = syncLogsToPrices(logs, ethIsToken0, token.decimals, (b) => times.get(b)!).map((p) => PricePointSchema.parse(p));
+  let points = syncLogsToPrices(logs, ethIsToken0, token.decimals, (b) => times.get(b)!).map((p) => PricePointSchema.parse(p)).filter((p) => Date.parse(p.at) / 1000 >= startSec);
   if (points.length > maxPoints) {
     points = points.slice(-maxPoints);
     truncated = true;

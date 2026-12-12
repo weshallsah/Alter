@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { clearPairCache } from "./market.js";
-import { PRICE_MAX_POINTS, readPoolPriceSeries, readPoolPrices, syncLogsToPrices, syncToPrice, type SyncLog } from "./prices.js";
+import { PRICE_MAX_POINTS, clearSyncCache, readPoolPriceSeries, readPoolPrices, syncLogsToPrices, syncToPrice, type SyncLog } from "./prices.js";
 import { clearTokenCache } from "./tokens.js";
 import { blockTime, fakeClient, GENESIS, PAIR, setEnv, TOKEN, type FakeLog } from "./__testing__/fake-client.js";
 
@@ -49,6 +49,7 @@ const dateAt = (block: number) => new Date(blockTime(block) * 1000);
 describe("reading a pool's price series", () => {
   beforeEach(() => {
     setEnv();
+    clearSyncCache();
     clearPairCache();
     clearTokenCache();
   });
@@ -92,7 +93,7 @@ describe("reading a pool's price series", () => {
   });
 });
 
-import { clearSyncCache, syncLogsCached } from "./prices.js";
+import { syncLogsCached } from "./prices.js";
 
 describe("syncLogsCached", () => {
   it("reads a range once, then only the new tail", async () => {

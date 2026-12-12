@@ -75,7 +75,7 @@ const explorerTx = (txId: string) => basescanTx(txId);
 export const WORDED_CACHE_MAX = 500;
 
 // History reads cost many RPC calls (event logs and pool syncs); the same account is not re-read within a minute.
-const CACHE_MS = 60_000;
+const CACHE_MS = 300_000;
 const historyCache = new Map<string, { at: number; value: HistoryResult }>();
 const inflight = new Map<string, Promise<HistoryResult>>();
 export const clearHabitCache = () => historyCache.clear();
