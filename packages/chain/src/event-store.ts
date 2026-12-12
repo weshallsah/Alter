@@ -54,24 +54,30 @@ export async function syncVaultEvents(vault: Address, o: SyncOptions): Promise<V
   let start = last === null ? deployBlock : last + 1n - SCAN_OVERLAP_BLOCKS;
   if (start < deployBlock) start = deployBlock;
   if (start > head) return o.store.load(key);
-  const logs = await getLogsChunked(
-    (fromBlock, toBlock) => client.getLogs({ address: key, events: [swappedEvent, soldEvent, tokenAllowedSetEvent], fromBlock, toBlock }),
-    start,
-    head,
-    o,
-  );
-  const events: VaultEvent[] = [];
-  for (const l of logs) {
-    const base = { vault: key, blockNumber: l.blockNumber, logIndex: l.logIndex, txHash: l.transactionHash };
-    const a = l.args as Record<string, unknown>;
-    if (l.eventName === "Swapped") {
-      events.push({ ...base, kind: "swapped", args: { caller: a.caller as string, tokenOut: a.tokenOut as string, amountIn: String(a.amountIn), amountOut: String(a.amountOut), byOwner: Boolean(a.byOwner) } });
-    } else if (l.eventName === "Sold") {
-      events.push({ ...base, kind: "sold", args: { caller: a.caller as string, tokenIn: a.tokenIn as string, amountIn: String(a.amountIn), ethOut: String(a.ethOut), byOwner: Boolean(a.byOwner) } });
-    } else if (l.eventName === "TokenAllowedSet") {
-      events.push({ ...base, kind: "allowed", args: { token: a.token as string, allowed: Boolean(a.allowed) } });
+  // Scan in slices and save after each, so a long first scan (a vault many thousands of blocks old, 200 blocks a request)
+  // keeps its progress when the caller gives up or the provider hiccups; the next read resumes where this stopped.
+  const SLICE = 10_000n;
+  for (let from = start; from <= head; from += SLICE) {
+    const to = from + SLICE - 1n > head ? head : from + SLICE - 1n;
+    const logs = await getLogsChunked(
+      (fromBlock, toBlock) => client.getLogs({ address: key, events: [swappedEvent, soldEvent, tokenAllowedSetEvent], fromBlock, toBlock }),
+      from,
+      to,
+      o,
+    );
+    const events: VaultEvent[] = [];
+    for (const l of logs) {
+      const base = { vault: key, blockNumber: l.blockNumber, logIndex: l.logIndex, txHash: l.transactionHash };
+      const a = l.args as Record<string, unknown>;
+      if (l.eventName === "Swapped") {
+        events.push({ ...base, kind: "swapped", args: { caller: a.caller as string, tokenOut: a.tokenOut as string, amountIn: String(a.amountIn), amountOut: String(a.amountOut), byOwner: Boolean(a.byOwner) } });
+      } else if (l.eventName === "Sold") {
+        events.push({ ...base, kind: "sold", args: { caller: a.caller as string, tokenIn: a.tokenIn as string, amountIn: String(a.amountIn), ethOut: String(a.ethOut), byOwner: Boolean(a.byOwner) } });
+      } else if (l.eventName === "TokenAllowedSet") {
+        events.push({ ...base, kind: "allowed", args: { token: a.token as string, allowed: Boolean(a.allowed) } });
+      }
     }
+    await o.store.save(key, events, to, from);
   }
-  await o.store.save(key, events, head, start);
   return o.store.load(key);
 }

@@ -77,6 +77,7 @@ export const WORDED_CACHE_MAX = 500;
 // History reads cost many RPC calls (event logs and pool syncs); the same account is not re-read within a minute.
 const CACHE_MS = 60_000;
 const historyCache = new Map<string, { at: number; value: HistoryResult }>();
+const inflight = new Map<string, Promise<HistoryResult>>();
 export const clearHabitCache = () => historyCache.clear();
 
 export interface FoundHabit {
@@ -163,7 +164,14 @@ export const habitRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
     if (!fresh && hit && Date.now() - hit.at < CACHE_MS) return hit.value;
     let value: HistoryResult;
     try {
-      value = await deps.history(vault.address as Address);
+      // One scan per vault at a time: the page re-asks while a long first scan runs, and each extra scan would only hit the RPC again.
+      const running = inflight.get(key) ?? deps.history(vault.address as Address);
+      inflight.set(key, running);
+      try {
+        value = await running;
+      } finally {
+        if (inflight.get(key) === running) inflight.delete(key);
+      }
     } catch (err) {
       app.log.warn(err);
       const why = err instanceof Error ? err.message : String(err);
