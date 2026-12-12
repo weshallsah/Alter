@@ -79,7 +79,7 @@ function GateDialog({ onConfirm }: { onConfirm: () => void }) {
         >
           <p>
             Alter is a Base Sepolia testnet app. The tAAPL, tNVDA and tTSLA
-            tokens are labelled test tokens, not real stocks, and have no value.
+            are practice stocks, not real shares, and have no value.
           </p>
           <p>
             Real tokenized stocks are only for eligible people outside the U.S.

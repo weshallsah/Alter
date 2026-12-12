@@ -9,7 +9,7 @@ afterEach(cleanup);
 describe("disclaimers", () => {
   it("the footer shows all three disclaimers", () => {
     render(<DisclaimerFooter />);
-    expect(screen.getByRole("contentinfo").textContent).toContain("tAAPL, tNVDA and tTSLA are test tokens on Base Sepolia. They are not real stocks");
+    expect(screen.getByRole("contentinfo").textContent).toContain("tAAPL, tNVDA and tTSLA are practice stocks on Base Sepolia. They are not real shares");
     expect(screen.getByText(/only for eligible people outside the United States/)).toBeTruthy();
     expect(screen.getByText("Alter gives no investment advice.")).toBeTruthy();
     expect(screen.getByText("Base Sepolia test network only.")).toBeTruthy();

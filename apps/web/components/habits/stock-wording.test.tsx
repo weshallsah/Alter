@@ -8,7 +8,7 @@ import { readPool } from "@/lib/token-pool";
 import { resetDemoTokens, TokenPicker } from "./token-picker";
 
 /** The owner is trading stocks. The word "token" may only appear in the compliance sentences, never in the app's own copy. */
-const ALLOWED = [/tAAPL, tNVDA and tTSLA are test tokens[^.]*\./g, /Coinbase tokenized stocks[^.]*\./g, /Tokenized stocks are only[^.]*\.[^.]*test tokens[^.]*\./g];
+const ALLOWED = [/tAAPL, tNVDA and tTSLA are practice stocks[^.]*\./g, /Coinbase tokenized stocks[^.]*\./g, /Tokenized stocks are only[^.]*\.[^.]*practice stocks[^.]*\./g];
 const standalone = (text: string) => ALLOWED.reduce((t, re) => t.replace(re, ""), text).match(/\btokens?\b/gi) ?? [];
 
 const A = "0x" + "a".repeat(40);
