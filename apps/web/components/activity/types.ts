@@ -155,7 +155,7 @@ export function plainLine(d: DecisionLike): string {
   const sym = d.intent.tokenOutSymbol ?? d.intent.tokenOut;
   const amt = num(d.intent.amountIn);
   const sell = d.intent.side === "sell";
-  // A sale is sized in tokens and measured, like a buy, in ETH: "sold 5 SAUCE for about 2 ETH".
+  // A sale is sized in tokens and measured, like a buy, in ETH: "sold 5 tAAPL for about 0.0002 ETH".
   const did = sell ? `sold ${d.intent.tokenAmount != null ? `${tokensText(d.intent.tokenAmount)} ` : ""}${sym} for about ${amt} ETH` : `bought ${amt} ETH of ${sym}`;
   if (d.event === "approved") return `You signed. Alter ${did}.`;
   if (d.event === "rejected") return `You declined. Alter didn't ${sell ? "sell" : "buy"} ${sym}.`;

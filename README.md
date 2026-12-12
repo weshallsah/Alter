@@ -2,6 +2,8 @@
 
 alter learns the habits in how you trade, turns each one into a card you can replay and arm, and runs it for you from a vault you own, inside limits you set. it checks with you first when a trade is bigger than you allowed. it runs on **Base Sepolia** (chain id 84532), a test network.
 
+Alter was first built on Hedera for ETHGlobal Agentic Markets and was ported to Base for this quest.
+
 ## read this first
 
 - **the test tokens are not real stocks.** `tAAPL`, `tNVDA` and `tTSLA` are play tokens we deploy on Base Sepolia for the demo. they are named "Test AAPL (testnet, not a real stock)" and so on. they carry no claim on any company's shares and have no value.
@@ -111,7 +113,7 @@ the worker never sees text, only confirmed cards. without `LLM_API_KEY` the app 
 
 `contracts` is `AlterVault.sol`, `TestStock.sol` and the tests. `scripts` is the Base deploy and check scripts.
 
-architecture notes for the port are in `docs/base/`. the earlier Hedera version of the project, its docs and demo notes are kept under `docs/hedera/` and are not maintained.
+architecture notes for the port are in `docs/base/`. the old docs from the first version are kept under `docs/hedera/` as an archive and are not maintained.
 
 ## run it (local Docker Compose only)
 
@@ -124,7 +126,7 @@ docker compose up --build
 
 this starts postgres, runs migrations once, then the api, worker and web app. the app is on http://localhost:3000 and the api health check on http://localhost:3001/health. nothing is hosted anywhere.
 
-**status of the config files (unverified, 2026-12-12):** `docker-compose.yml` and `.env.example` in this branch still carry the Hedera-era variable names (`HEDERA_*`, `SAUCERSWAP_ROUTER`, `HCS_TOPIC_ID`, `OWNER_KEY`). the Base code reads these instead, see `packages/chain/src/env.ts`, and `docs/base/handover.md`:
+**environment variables the Base code reads** (see `packages/chain/src/env.ts` and `.env.example`):
 
 | variable | meaning |
 |---|---|
@@ -162,7 +164,7 @@ sh contracts/docker.sh test                       # solidity tests in a containe
 pnpm --filter @alter/web e2e                      # playwright specs against a mock api
 ```
 
-last verified in the handover on 2026-12-12: core 149, chain 94, db 30, web 292, api 271, worker 88 tests green; solidity 40 passing. the `scripts` package did not build at that time because of Hedera-era scripts (see handover). `contracts/docker.sh` bumps `contracts/package.json`, revert it with `git checkout -- contracts/package.json`.
+last verified in the handover on 2026-12-12: core 149, chain 117, db 30, web 320, api 277, worker 88 tests green; solidity 40 passing. `contracts/docker.sh` bumps `contracts/package.json`, revert it with `git checkout -- contracts/package.json`.
 
 ## disclosures
 

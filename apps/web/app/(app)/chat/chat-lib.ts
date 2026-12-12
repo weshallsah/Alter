@@ -304,7 +304,7 @@ export function starterPrompts(cards: Pick<CardRow, "status" | "tokenSymbol">[])
     const s = any.tokenSymbol;
     return [`What would the ${s} card have done in my history?`, `Arm the ${s} card`, "What are my limits?"];
   }
-  return ["Buy SAUCE when it drops 8% in a day, 2 ETH, at most twice a week", "What can you do for me?", "What's in my vault?"];
+  return ["Buy tAAPL when it drops 8% in a day, 0.0001 ETH, at most twice a week", "What can you do for me?", "What's in my vault?"];
 }
 
 export { describeCall } from "../../../lib/describe-call";
