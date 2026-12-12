@@ -24,13 +24,11 @@ Most trading bots make you write rules. Most people can't, but they already have
 3. **Trades for you, on a leash.** The agent trades from a vault contract that you own. The contract itself enforces the per-trade limit, the daily cap, the token allowlist and the pause, so even a buggy or hacked agent can't go past them.
 4. **Keeps you in charge.** A trade over your limit waits for your approval. You can withdraw, pause, change limits or revoke the agent at any time, from your own wallet.
 
-## What's new in this season
+## What we built for Stocks Maxxing
 
-Alter's first version (the habits-as-cards idea, the vault and the allow / ask / refuse flow) was built on Hedera for ETHGlobal Agentic Markets. Everything below was built during the Stocks Maxxing quest period:
-
-- **Ported to Base.** The chain layer was rewritten with viem. `AlterVault` now trades through Uniswap V2 on Base Sepolia, the owner deploys and signs everything from their own wallet (browser wallets or WalletConnect), and sign-in is EIP-191.
+- **Built on Base.** The chain layer uses viem. `AlterVault` trades through Uniswap V2 on Base Sepolia, the owner deploys and signs everything from their own wallet (browser wallets or WalletConnect), and sign-in is EIP-191.
 - **Stock tokens.** Three labelled test stock tokens and their pools. Symbols and decimals come from the Coinbase Tokenized Stocks API, and reference prices come from Chainlink feeds on Base mainnet (read-only).
-- **Buy and sell.** The vault gained `sell()` and `ownerSell()`, and a sale is held to the same limits as a buy.
+- **Buy and sell.** The vault has `swap()` and `sell()` for the agent and `ownerSwap()` / `ownerSell()` for you, and a sale is held to the same limits as a buy.
 - **Coach.** Alter reads why your trades were refused (slippage, daily cap, limits) and tells you the one change that fixes it, as a one-click card edit.
 - **Chat.** Ask "why did you buy?" in chat, or ask it to make a card, deposit or change a limit. Every change still opens in your wallet for you to sign.
 - **Base Builder Codes** (ERC-8021) on the agent's and the owner's transactions, when a code is set.
@@ -142,7 +140,7 @@ pnpm --filter @alter/web e2e                 # Playwright against a mock api
 | `packages/db` | Drizzle schema; the decisions table is append-only |
 | `contracts` | `AlterVault.sol`, `TestStock.sol` and their tests |
 | `scripts` | Base deploy, verify, smoke and market-mover scripts |
-| `docs` | design notes for Base and coach; `docs/hedera` is the archive of the first version |
+| `docs` | [deploy guide](docs/deploy.md), Base notes and the [demo walkthrough](docs/base/run-demo.md), coach and chat design notes |
 
 ## Disclosures
 

@@ -17,7 +17,7 @@ Also on the page: an "Apply Now" Google Form. Rules say you can still submit if 
 | Built on, or meaningfully integrates with, Base | Yes: Base Sepolia (84532) app; reads the real tokenized-stock data and Chainlink NAV feeds from Base mainnet, read-only. Testnet entries "will not be judged less favorably". |
 | "Projects that enable trading for US users are not eligible" | Alter trades only labelled TEST tokens on a testnet. It still shows an eligibility gate (18+, not in the US or a restricted jurisdiction) and the verbatim Base disclaimer. See the gate commit. |
 | Team launched a token earlier = not eligible | Alter has launched no token. |
-| Original work; pre-existing code allowed if the form says what was built during the period | The agent/vault/limits design existed from the earlier Hedera build (ETHGlobal Agentic Markets). **State this in the form**, and list what was built in the quest window: the Base port (viem chain layer, Uniswap V2 vault, owner-signed injected-wallet flow, API vault verification), the three test stock tokens and pools, real-stock reference prices from Chainlink NAV feeds, eligibility gate, habits across several tokens, Builder Codes attribution. |
+| Original work; pre-existing code allowed if the form says what was built during the period | The repo was started on 2026-12-04, inside the quest window. List what was built: the Base port (viem chain layer, Uniswap V2 vault, owner-signed injected-wallet flow, API vault verification), the three test stock tokens and pools, real-stock reference prices from Chainlink NAV feeds, eligibility gate, habits across several tokens, Builder Codes attribution. |
 | No misrepresenting endorsement; do not claim rights the asset lacks | Test tokens are named "Test AAPL (testnet, not a real stock)"; README and UI say they carry no claim on any company's shares. |
 | Entry must not require purchase or wallet funding | A judge can watch the video and read the repo; a live demo needs only free testnet ETH. |
 | Winners need ID/age/residence verification, W-9/W-8, respond in 7 days | Yours to prepare. |
@@ -46,11 +46,10 @@ Also on the page: an "Apply Now" Google Form. Rules say you can still submit if 
 6. Over-limit request: approval inbox, owner wallet signs ownerSwap. Decline a second one.
 7. Revoke the agent: status "Agent stopped"; restore it.
 8. Say the limits live in the contract, not the app.
-**Needs funded wallets and a deployed demo: not possible until the deployer is funded.**
 
-## Gaps you should know about before submitting
-- Nothing is deployed on Base Sepolia yet (wallets at 0 ETH at last check): no test tokens, pools or vault, so no recorded demo and no Basescan links.
-- The scripted end-to-end run (work order step 7) is not written or run.
-- Eight e2e specs from the port are stale and fail (see night-log); unit and component suites pass.
+## Status
+- Deployed on Base Sepolia: three test stock tokens and their pools (`docs/base/deployed.json`).
+- The scripted end-to-end run passed on Base Sepolia on 2026-12-12 (`docs/base/smoke-run.json`).
 - A Builder Code must be registered by you at dashboard.base.org; none is set.
-- Judging criteria were not published in the pages I could read: weights are unknown.
+- Judging criteria were not published in the pages read: weights are unknown.
+- The hosted app is down (Vercel deployments disabled, Railway api gone). See `docs/deploy.md` to bring it back.

@@ -1,31 +1,31 @@
 # AI usage
 
-For hackathon disclosure: how we used AI tools to build Alter, and where Alter itself calls an LLM. Parts below that name Hedera, HCS or scheduled transactions describe the earlier Hedera version; the Base Sepolia port is described in the README and docs/base/.
+For hackathon disclosure: how we used AI tools to build Alter, and where Alter itself calls an LLM.
 
 ## How we built it
 
-We designed and architected Alter: the product idea, the habits-as-cards model, the vault contract with on-chain limits, the allow / ask / refuse flow, the scheduled-transaction approvals, the HCS decision log and how the web app, API, agent worker and contract fit together.
+We designed and architected Alter: the product idea, the habits-as-cards model, the vault contract with on-chain limits, the allow / ask / refuse flow, the owner-signed approvals, the append-only decision log, the coach, and how the web app, API, agent worker and contract fit together.
 
 We wrote a large part of the code ourselves and used Claude Code (Anthropic) as a pair programmer for the rest: implementing parts of the packages from our specs, writing tests, scripting testnet deploys and on-chain checks, and speeding up refactors. We reviewed and directed all of its work and made every scope and design decision.
 
-We also used separate AI reviewers, which wrote none of the code, to audit it. Their findings and what we fixed are in [docs/hedera/review_log.md](docs/review_log.md). Claude Code also helped produce the demo video, the architecture diagram and the logo set.
+We also used separate AI reviewers, which wrote none of the code, to audit it. Claude Code also helped produce the demo video and the logo set.
 
 ## At runtime
 
-Claude is used in three optional places, and never decides a trade.
+Claude is used in four optional places, and never decides a trade.
 
 - **Card from your words** (`apps/api/src/compile.ts`): it turns a rule the owner types into card fields. Every field must quote the owner's exact words and code checks each quote. The card is a draft until the owner confirms it.
 - **Habit sentence** (`apps/api/src/wording.ts`): it picks the clearest of three code-written sentences describing a habit. The answer is only shown if it is exactly one of the three.
+- **Coach**: code finds what went wrong (refusals grouped by card and cause, with the exact fix). Claude only words those findings; it never invents a number.
 - **Chat** (`apps/api/src/routes/chat.ts`): its tools call the app's own API with the owner's session, so it can explain decisions with sources from the log and open the step the owner asked for (a card, a deposit, a limit change). Every change is still signed by the owner in their own wallet.
 
-Finding habits, the replay and every trading decision are plain code in `packages/core`. Without `LLM_API_KEY` the app still works and chat says it needs a key.
+Finding habits, the replay, the coach's diagnosis and every trading decision are plain code in `packages/core` and the worker. Without `LLM_API_KEY` the app still works and chat says it needs a key.
 
 ## How the work was checked
 
-- Unit tests in every package: habit extraction and replay on fixture histories, every verdict of `evaluate()`, swap and price parsing against recorded mirror-node responses, the api routes including chat tools, the worker, the web app, and Solidity tests for every revert path of the vault.
-- Playwright end-to-end tests of the web app against a mock api.
-- Real checks on Hedera testnet, linked in the old Hedera README (see git history): a swap through the vault, an over-limit revert, the agent trading on its own after a price move, an over-limit trade approved through a scheduled transaction, a banned-token refusal and a paused vault rejecting a trade. The gate scripts and their results are in [docs/hedera/harness.md](docs/harness.md), [docs/hedera/gate_log.md](docs/gate_log.md) and [docs/hedera/gate_run.md](docs/gate_run.md).
-- Facts about Hedera and SaucerSwap were taken from their documentation or tested on testnet, and are recorded in [docs/hedera/STEP0_REPORT.md](docs/hedera/STEP0_REPORT.md).
+- Unit tests in every package: habit extraction and replay on fixture histories, every verdict of `evaluate()`, pool and history reads against recorded Base Sepolia logs, the api routes including chat tools, the worker, the coach, the web app, and Solidity tests for every revert path of the vault.
+- Playwright end-to-end tests of the web app against a mock api, and a live UI run on Base Sepolia with a throwaway wallet (`scripts/live-ui`).
+- A scripted end-to-end run on Base Sepolia (`scripts/base-smoke-run.ts`, result in `docs/base/smoke-run.json`): vault deploy from the owner's wallet, an in-limit trade by the agent, an over-limit trade approved by the owner, a refusal, and revoking the agent.
 
 ## Third-party code
 

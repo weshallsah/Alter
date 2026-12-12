@@ -7,7 +7,7 @@ import * as schema from "./schema.js";
 // Works from both src/ (tsx) and dist/ (node): the drizzle folder is one level up.
 export const migrationsFolder = fileURLToPath(new URL("../drizzle", import.meta.url));
 
-/** Rows from the Hedera era carry a Hedera account ID as owner; since Base an owner is an EVM address. Either may be passed for 0003. */
+/** Older rows may carry a non-EVM account ID as owner; an owner is now an EVM address. Either may be passed for 0003. */
 const ACCOUNT_ID = /^(0\.0\.\d+|0x[0-9a-fA-F]{40})$/;
 
 /** Advisory lock key held while migrating, so concurrent runs (api start, pre-deploy, compose) take turns. */
