@@ -3,12 +3,12 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import pg from "pg";
 import * as schema from "./schema.js";
-import type { Db } from "./client.js";
 
 // Works from both src/ (tsx) and dist/ (node): the drizzle folder is one level up.
 export const migrationsFolder = fileURLToPath(new URL("../drizzle", import.meta.url));
 
-const ACCOUNT_ID = /^0\.0\.\d+$/;
+/** Rows from the Hedera era carry a Hedera account ID as owner; since Base an owner is an EVM address. Either may be passed for 0003. */
+const ACCOUNT_ID = /^(0\.0\.\d+|0x[0-9a-fA-F]{40})$/;
 
 /** Advisory lock key held while migrating, so concurrent runs (api start, pre-deploy, compose) take turns. */
 export const MIGRATE_LOCK_KEY = 0x414c544d;
@@ -21,7 +21,7 @@ export interface MigrateOptions {
 
 export async function runMigrations(databaseUrl: string, opts: MigrateOptions = {}): Promise<void> {
   const owner = opts.legacyOwnerAccountId?.trim();
-  if (owner && !ACCOUNT_ID.test(owner)) throw new Error(`OWNER_ACCOUNT_ID "${owner}" is not a Hedera account ID`);
+  if (owner && !ACCOUNT_ID.test(owner)) throw new Error(`OWNER_ACCOUNT_ID "${owner}" is not an account ID or address`);
   const pool = new pg.Pool({
     connectionString: databaseUrl,
     max: 1,
@@ -48,36 +48,4 @@ export async function runMigrations(databaseUrl: string, opts: MigrateOptions = 
   } finally {
     await pool.end();
   }
-}
-
-export interface LegacyVaultOptions {
-  ownerAccountId: string;
-  /** EVM address or 0.0.x of the vault deployed before per-user vaults (SMART_WALLET_ADDRESS). */
-  vault: string;
-  mirrorUrl: string;
-  fetch?: typeof fetch;
-}
-
-/** Insert the vaults row for the pre-existing demo vault, read from the mirror node. Returns false when skipped. */
-export async function seedLegacyVault(db: Db, o: LegacyVaultOptions): Promise<boolean> {
-  const get = async <T>(path: string): Promise<T> => {
-    const res = await (o.fetch ?? fetch)(`${o.mirrorUrl.replace(/\/$/, "")}${path}`, { signal: AbortSignal.timeout(10_000) });
-    if (!res.ok) throw new Error(`mirror node GET ${path}: HTTP ${res.status}`);
-    return (await res.json()) as T;
-  };
-  const account = await get<{ evm_address: string }>(`/api/v1/accounts/${o.ownerAccountId}`);
-  const contract = await get<{ contract_id: string; evm_address: string; created_timestamp: string }>(`/api/v1/contracts/${o.vault}`);
-  const first = await get<{ results: { hash: string }[] }>(`/api/v1/contracts/${contract.contract_id}/results?order=asc&limit=1`);
-  const rows = await db
-    .insert(schema.vaults)
-    .values({
-      ownerAccountId: o.ownerAccountId,
-      ownerEvm: account.evm_address.toLowerCase(),
-      contractId: contract.contract_id,
-      address: contract.evm_address.toLowerCase(),
-      deployTx: first.results[0]?.hash ?? contract.created_timestamp,
-    })
-    .onConflictDoNothing()
-    .returning({ id: schema.vaults.id });
-  return rows.length > 0;
 }

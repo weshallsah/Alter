@@ -2,19 +2,27 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CardRow } from "@/lib/types";
+import type { Wallet } from "@/lib/wallet";
+import { fakeWallet } from "@/test/fake-wallet";
 import { cardSide, CardsTile, groupCards } from "./your-cards";
 
 const api = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/client", async (orig) => ({ ...(await orig<object>()), api }));
+// The edit tray reads the wallet, as every tray does.
+const w = vi.hoisted(() => ({ wallet: null as unknown as Wallet }));
+vi.mock("@/lib/wallet", async (orig) => ({ ...(await orig<object>()), useWallet: () => w.wallet }));
 
 const card = {
   id: "c1",
   status: "armed",
-  sentence: "When SAUCE falls 0.5% or more within 1 minute, buy SAUCE with 2 HBAR",
-  tokenSymbol: "SAUCE",
+  sentence: "When ACME falls 0.5% or more within 1 minute, buy ACME with 2 ETH",
+  tokenSymbol: "ACME",
 } as unknown as CardRow;
 
-beforeEach(() => api.mockReset());
+beforeEach(() => {
+  api.mockReset();
+  w.wallet = fakeWallet();
+});
 afterEach(cleanup);
 
 describe("deleting a card from Your cards", () => {
@@ -24,7 +32,7 @@ describe("deleting a card from Your cards", () => {
     expect(screen.getByText("Delete this card?")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Keep" }));
     expect(screen.queryByText("Delete this card?")).toBeNull();
-    expect(api).not.toHaveBeenCalled();
+    expect(api.mock.calls.filter(([path]) => path !== "/demo-tokens")).toEqual([]);
   });
 
   it("deletes on confirm and refreshes the list", async () => {
@@ -52,20 +60,20 @@ describe("deleting a card from Your cards", () => {
 });
 
 describe("telling buy cards from sell cards", () => {
-  const SAUCE = "0.0.1183558";
+  const ACME = "0x0000000000000000000000000000000000120f46";
   const make = (id: string, side: "buy" | "sell", status = "armed") =>
     ({
       id,
       status,
       sentence: `${side} card ${id}`,
-      tokenSymbol: "SAUCE",
-      action: side === "sell" ? { side: "sell", tokenOut: SAUCE, sellPct: 25 } : { tokenOut: SAUCE, sizeAmount: 1 },
+      tokenSymbol: "ACME",
+      action: side === "sell" ? { side: "sell", tokenOut: ACME, sellPct: 25 } : { tokenOut: ACME, sizeAmount: 1 },
     }) as unknown as CardRow;
 
   it("reads the side from the action; a card saved before selling existed is a buy", () => {
     expect(cardSide(make("a", "sell"))).toBe("sell");
     expect(cardSide(make("b", "buy"))).toBe("buy");
-    expect(cardSide({ action: { side: "buy", tokenOut: SAUCE, sizeAmount: 1 } })).toBe("buy");
+    expect(cardSide({ action: { side: "buy", tokenOut: ACME, sizeAmount: 1 } })).toBe("buy");
     expect(cardSide(card)).toBe("buy"); // no action at all
   });
 
@@ -102,5 +110,42 @@ describe("telling buy cards from sell cards", () => {
     render(<CardsTile cards={[make("b1", "buy"), make("s1", "sell", "pending_allow")]} refresh={() => {}} />);
     expect(screen.getAllByTestId("card-row")).toHaveLength(1);
     expect(screen.queryByTestId("cards-heading-buy")).toBeNull();
+  });
+});
+
+describe("editing a card from Your cards", () => {
+  const full = {
+    id: "c9",
+    status: "armed",
+    sentence: "When ACME falls 0.5% or more within 1 minute, buy ACME with 2 ETH",
+    tokenSymbol: "ACME",
+    sourceText: "Made by you: …",
+    conditions: { priceChangePct: -0.5, windowMin: 1, minMinutesSinceLastTrade: 5, maxExposurePct: 50 },
+    action: { tokenOut: "0xacme", sizeAmount: 2 },
+  } as unknown as CardRow;
+
+  it("the pencil opens Change numbers with the card's numbers; Save sends the new ones and refreshes", async () => {
+    api.mockResolvedValue({ card: full });
+    const refresh = vi.fn();
+    render(<CardsTile cards={[full]} refresh={refresh} />);
+    fireEvent.click(screen.getByRole("button", { name: `Edit card: ${full.sentence}` }));
+    const dip = (await screen.findByLabelText(/Buy after a dip of/)) as HTMLInputElement;
+    const size = screen.getByLabelText(/Spend on ACME/) as HTMLInputElement;
+    expect(dip.value).toBe("0.5");
+    expect(size.value).toBe("2");
+    fireEvent.change(dip, { target: { value: "1.5" } });
+    fireEvent.change(size, { target: { value: "0.001" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api).toHaveBeenCalledWith("/cards/c9/edit", "POST", { priceChangePct: -1.5, sizeAmount: 0.001, minMinutesSinceLastTrade: 5 }));
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+  });
+
+  it("shows the server's reason when the new numbers are refused", async () => {
+    api.mockRejectedValue(new Error("A card with exactly these numbers is already on. Change a number to add another one."));
+    render(<CardsTile cards={[full]} refresh={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: `Edit card: ${full.sentence}` }));
+    fireEvent.change(await screen.findByLabelText(/Spend on ACME/), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("A card with exactly these numbers is already on. Change a number to add another one.")).toBeTruthy();
   });
 });

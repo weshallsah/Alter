@@ -4,8 +4,8 @@ import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { giveVault, harness, signIn, testAccount, TOKEN, type Harness } from "./test/helpers.js";
 
-const alice = testAccount("0.0.8301", "ED25519");
-const bob = testAccount("0.0.8302", "ECDSA");
+const alice = testAccount("t8301");
+const bob = testAccount("t8302");
 const DAY = 86_400_000;
 
 const evidence = (winRate: number, medianMovePct = 2.5): SuggestionEvidence => ({
@@ -35,7 +35,7 @@ const send = (who: string | null, method: "GET" | "POST", url: string) =>
 /** One suggestion row as the worker writes it. */
 async function suggest(owner: string, o: { pick?: number; side?: "buy" | "sell"; winRate?: number; expiresInMs?: number; status?: "pending" | "dismissed" | "expired" } = {}) {
   const side = o.side ?? "buy";
-  const rule = candidateRules(TOKEN, side, { maxTradeAmount: 2 })[o.pick ?? 0]!;
+  const rule = candidateRules(TOKEN, side, { maxTradeAmount: 0.002 })[o.pick ?? 0]!;
   const [row] = await h.db.db
     .insert(schema.suggestions)
     .values({
@@ -70,8 +70,8 @@ describe("GET /suggestions", () => {
     expect(body.suggestions.map((s: { id: string }) => s.id)[0]).toBe(best.id);
     expect(body.suggestions).toHaveLength(2);
     const [s] = body.suggestions;
-    expect(s).toMatchObject({ tokenId: TOKEN, tokenSymbol: "SAUCE", side: "buy", waiting: null });
-    expect(s.sentence).toMatch(/^When SAUCE falls 3% or more within 60 minutes, buy SAUCE with 1 HBAR/);
+    expect(s).toMatchObject({ tokenId: TOKEN, tokenSymbol: "tAAPL", side: "buy", waiting: null });
+    expect(s.sentence).toMatch(/^When tAAPL falls 3% or more within 60 minutes, buy tAAPL with 0.001 ETH/);
     expect(s.evidenceSentence).toContain("Past prices, not a forecast.");
   });
 
@@ -94,7 +94,7 @@ describe("POST /suggestions/:id/accept", () => {
     const { card, calls } = res.json();
     expect(calls).toEqual([]);
     expect(card).toMatchObject({ status: "armed", conditions: s.conditions, action: s.action });
-    expect(card.sourceText).toMatch(/^Suggested by Alter: When SAUCE falls/);
+    expect(card.sourceText).toMatch(/^Suggested by Alter: When tAAPL falls/);
     expect(await status(s.id)).toMatchObject({ status: "accepted", cardId: card.id });
     // It is a normal card from here on.
     const cards = (await send("alice", "GET", "/cards")).json().cards;

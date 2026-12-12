@@ -4,8 +4,8 @@ import { depositCall, pausedCall, withdrawCall } from "./routes/chat.js";
 import { setAgentCall } from "./routes/wallet.js";
 import { setLimitsCall, setTokenAllowedCall, type VaultRow } from "./vaults.js";
 
-const vault = { contractId: "0.0.7001" } as VaultRow;
-const token = { tokenId: "0.0.1183558", symbol: "SAUCE" };
+const vault = { address: "0x00000000000000000000000000000000000a7001" } as VaultRow;
+const token = { tokenId: "0x00000000000000000000000000000000000a1001", symbol: "tAAPL" };
 
 describe("the api's own calls", () => {
   const calls: Call[] = [

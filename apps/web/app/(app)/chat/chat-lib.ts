@@ -1,11 +1,12 @@
-import type { Call, CardRow, CompileResult, FoundHabit, Network } from "../../../lib/types";
+import type { CoachFinding } from "@alter/core";
+import type { Call, CardRow, CompileResult, FoundHabit } from "../../../lib/types";
 
 export type CompiledCard = Extract<CompileResult, { status: "ok" }>;
 
 /** Something an answer cites. The model writes [[ref]]; its facts open right under the answer, never a link. */
 export interface Source {
   ref: string;
-  kind: "card" | "decision" | "charter" | "vault" | "replay";
+  kind: "card" | "decision" | "charter" | "vault" | "replay" | "coach";
   id: string;
   label: string;
   facts?: { label: string; value: string }[];
@@ -40,14 +41,15 @@ export type SetupReason = "deposit" | "limits" | "token" | "charter" | "vault";
 /** What the server sends to open a block (the `block` tool event). */
 export type BlockPayload =
   | { kind: "make_card"; prefill: Omit<CompiledCard, "status"> | null; questions: string[] }
-  | { kind: "habits"; account: string; network: Network; own: boolean; tradeCount: number; habits: FoundHabit[] }
-  | { kind: "funds"; direction: "deposit" | "withdraw"; amountHbar: number | null }
+  | { kind: "habits"; account: string; own: boolean; tradeCount: number; habits: FoundHabit[] }
+  | { kind: "funds"; direction: "deposit" | "withdraw"; amountEth: number | null }
   | { kind: "trade"; side: "buy" | "sell"; tokenId: string; tokenSymbol: string; amount: number | null }
-  | { kind: "vault_setup"; reason: SetupReason; amountHbar: number | null; perTradeHbar: number | null; dailyCapHbar: number | null }
+  | { kind: "vault_setup"; reason: SetupReason; amountEth: number | null; perTradeEth: number | null; dailyCapEth: number | null }
   | { kind: "approvals" }
   | { kind: "charter" }
   | { kind: "vault" }
-  | { kind: "suggestions"; items: string[] };
+  | { kind: "suggestions"; items: string[] }
+  | { kind: "coach"; findings: CoachFinding[] };
 
 /** What sits under an answer. Each block keeps what the owner did in it, so a reload shows it the same. */
 export type Block =
@@ -65,7 +67,6 @@ export type Block =
       type: "habits";
       id: string;
       account: string;
-      network: Network;
       own: boolean;
       tradeCount: number;
       habits: FoundHabit[];
@@ -76,12 +77,13 @@ export type Block =
       rejected?: string[];
     }
   | { type: "funds"; id: string; direction: "deposit" | "withdraw"; amount: number | null; done?: { txIds: string[]; amount: string } }
-  | { type: "trade"; id: string; side: "buy" | "sell"; tokenId: string; tokenSymbol: string; amount: number | null; done?: { txIds: string[]; amount: string } }
+  | { type: "trade"; id: string; side: "buy" | "sell"; tokenId: string; tokenSymbol: string; amount: number | null; done?: { txIds: string[]; amount: string; by?: "agent" } }
   | { type: "vault_setup"; id: string; reason: SetupReason; amount: number | null; perTrade: number | null; daily: number | null; done?: { txIds: string[]; amount: string } }
   | { type: "approvals"; id: string }
   | { type: "charter"; id: string }
   | { type: "vault"; id: string }
-  | { type: "suggestions"; id: string; items: string[]; picked?: string };
+  | { type: "suggestions"; id: string; items: string[]; picked?: string }
+  | { type: "coach"; id: string; findings: CoachFinding[]; done?: Record<string, "applied" | "dismissed"> };
 
 /** The block a `block` event opens. */
 export function blockFromPayload(p: BlockPayload, id: string): Block {
@@ -89,15 +91,17 @@ export function blockFromPayload(p: BlockPayload, id: string): Block {
     case "make_card":
       return { type: "make_card", id, prefill: p.prefill, questions: p.questions ?? [] };
     case "habits":
-      return { type: "habits", id, account: p.account, network: p.network, own: p.own, tradeCount: p.tradeCount, habits: p.habits };
+      return { type: "habits", id, account: p.account, own: p.own, tradeCount: p.tradeCount, habits: p.habits };
     case "funds":
-      return { type: "funds", id, direction: p.direction, amount: p.amountHbar };
+      return { type: "funds", id, direction: p.direction, amount: p.amountEth };
     case "trade":
       return { type: "trade", id, side: p.side, tokenId: p.tokenId, tokenSymbol: p.tokenSymbol, amount: p.amount };
     case "vault_setup":
-      return { type: "vault_setup", id, reason: p.reason, amount: p.amountHbar, perTrade: p.perTradeHbar, daily: p.dailyCapHbar };
+      return { type: "vault_setup", id, reason: p.reason, amount: p.amountEth, perTrade: p.perTradeEth, daily: p.dailyCapEth };
     case "suggestions":
       return { type: "suggestions", id, items: p.items.slice(0, 4) };
+    case "coach":
+      return { type: "coach", id, findings: p.findings };
     default:
       return { type: p.kind, id };
   }
@@ -187,14 +191,15 @@ export function blockNote(b: Block): string {
       return `(Showed ${b.habits.length} habit${b.habits.length === 1 ? "" : "s"} found in ${whose} trades${b.habits.length ? `: ${b.habits.map((h) => h.sentence).join(" ")}` : "."}${armed ? ` The owner armed ${armed}.` : ""})`;
     }
     case "funds":
-      return `(Showed a ${b.direction} block${b.amount ? ` for ${b.amount} HBAR` : ""}.${b.done ? ` The owner signed a ${b.direction} of ${b.done.amount} HBAR.` : ""})`;
+      return `(Showed a ${b.direction} block${b.amount ? ` for ${b.amount} ETH` : ""}.${b.done ? ` The owner signed a ${b.direction} of ${b.done.amount} ETH.` : ""})`;
     case "trade": {
-      const what = b.side === "buy" ? `buy ${b.tokenSymbol}${b.amount ? ` with ${b.amount} HBAR` : ""}` : `sell ${b.amount ? `${b.amount} ` : ""}${b.tokenSymbol}`;
-      const signed = b.done ? (b.side === "buy" ? ` The owner signed a buy with ${b.done.amount} HBAR.` : ` The owner signed a sale of ${b.done.amount} ${b.tokenSymbol}.`) : " Not signed yet.";
+      const what = b.side === "buy" ? `buy ${b.tokenSymbol}${b.amount ? ` with ${b.amount} ETH` : ""}` : `sell ${b.amount ? `${b.amount} ` : ""}${b.tokenSymbol}`;
+      const who = b.done?.by === "agent" ? "The agent made" : "The owner signed";
+      const signed = b.done ? (b.side === "buy" ? ` ${who} a buy with ${b.done.amount} ETH.` : ` ${who} a sale of ${b.done.amount} ${b.tokenSymbol}.`) : " Not signed yet.";
       return `(Showed a block to ${what} now.${signed})`;
     }
     case "vault_setup":
-      return `(Showed the vault setup${b.amount ? `, then a deposit of ${b.amount} HBAR` : ""}.${b.done ? " The owner set the vault up." : " Not set up yet."})`;
+      return `(Showed the vault setup${b.amount ? `, then a deposit of ${b.amount} ETH` : ""}.${b.done ? " The owner set the vault up." : " Not set up yet."})`;
     case "approvals":
       return "(Showed what waits for the owner's signature.)";
     case "charter":
@@ -203,6 +208,10 @@ export function blockNote(b: Block): string {
       return "(Showed the vault.)";
     case "suggestions":
       return `(Offered: ${b.items.join(" · ")}.${b.picked ? ` The owner picked "${b.picked}".` : ""})`;
+    case "coach": {
+      const answered = Object.entries(b.done ?? {}).map(([k, v]) => `${v} ${b.findings.find((f) => f.key === k)?.tokenSymbol ?? "one"}`);
+      return `(Showed what to fix: ${b.findings.map((f) => f.mistake).join(" ")}${answered.length ? ` The owner ${answered.join(", ")}.` : ""})`;
+    }
   }
 }
 
@@ -280,6 +289,8 @@ export function refPhrase(s: Source, lead = true): { lead: string; link: string 
       return { lead: on("on"), link: `your ${s.label}` };
     case "replay":
       return { lead: on("in"), link: `the ${s.label}` };
+    case "coach":
+      return { lead: on("in"), link: "what to fix" };
   }
 }
 
@@ -304,7 +315,7 @@ export function starterPrompts(cards: Pick<CardRow, "status" | "tokenSymbol">[])
     const s = any.tokenSymbol;
     return [`What would the ${s} card have done in my history?`, `Arm the ${s} card`, "What are my limits?"];
   }
-  return ["Buy SAUCE when it drops 8% in a day, 2 HBAR, at most twice a week", "What can you do for me?", "What's in my vault?"];
+  return ["Buy tAAPL when it drops 8% in a day, 0.0001 ETH, at most twice a week", "What can you do for me?", "What's in my vault?"];
 }
 
 export { describeCall } from "../../../lib/describe-call";

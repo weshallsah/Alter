@@ -15,7 +15,7 @@ export function evidenceLine(e: SuggestionEvidence, side: TradeSide): string {
 
 /** The line shown when there is nothing to suggest. */
 export function emptyLine(lastRunAt: string | null, now: number = Date.now()): string {
-  if (!lastRunAt) return "Alter has not looked yet. It checks the prices of your tokens every few hours.";
+  if (!lastRunAt) return "Alter has not looked yet. It checks the prices of your stocks every few hours.";
   return `Nothing to suggest right now. Alter last looked ${timeAgo(lastRunAt, now)} and found no rule that held up in past prices.`;
 }
 

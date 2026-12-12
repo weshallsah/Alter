@@ -1,5 +1,6 @@
 "use client";
 
+import { shortAddress } from "@/lib/address";
 import { Wallet as WalletIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import { useToast } from "@/components/toast";
@@ -8,7 +9,7 @@ import { claimFirst, TxError, TxSending, TxSuccess, TxWaiting } from "@/componen
 import { api } from "@/lib/client";
 import type { Vault } from "@/lib/types";
 import { useVaultState } from "@/lib/vault-state";
-import { hashscanTx, useWallet } from "@/lib/wallet";
+import { basescanTx, useWallet } from "@/lib/wallet";
 import { txIdOf } from "@/lib/wallet/errors";
 import { depositCall, parseAmount, parseLimits } from "./model";
 import { DeployContent, deployVault, ExplainContent, FundContent, limitsFor, LimitsContent, setupLimits, type Limits } from "./vault-steps";
@@ -97,11 +98,11 @@ export function VaultSetupTray({
 
   const deploy = () =>
     task("Deploying", async (alive) => {
-      const made = await deployVault(limits);
+      const made = await deployVault(wallet, limits);
       if (!alive()) return;
       setVault(made);
       setCelebrate(claimFirst(wallet.me?.accountId, "vault"));
-      toast({ title: `Vault ${made.contractId} deployed` });
+      toast({ title: `Vault ${shortAddress(made.contractId)} deployed` });
       void wallet.refresh();
     });
 
@@ -113,7 +114,7 @@ export function VaultSetupTray({
       const txId = await wallet.signCall(depositCall(vault.contractId, parsed.value), { vault: vault.contractId });
       if (!alive()) return;
       setFundTx(txId);
-      toast({ title: `${parsed.value} HBAR deposited in your vault`, view: { href: hashscanTx(txId) } });
+      toast({ title: `${parsed.value} ETH deposited in your vault`, view: { href: basescanTx(txId) } });
       setBusy("Confirming");
       await api("/wallet/refresh", "POST").catch(() => {});
       await vaultState.refresh().catch(() => {});
@@ -177,8 +178,8 @@ export function VaultSetupTray({
       content: (
         <TxSuccess
           illustration="vault-created"
-          hbar={funded}
-          text={funded ? "The HBAR is in your vault. Make a card and the agent trades it from here." : "Deposit any time. Make a card and the agent trades it from here."}
+          eth={funded}
+          text={funded ? "The ETH is in your vault. Make a card and the agent trades it from here." : "Deposit any time. Make a card and the agent trades it from here."}
           txIds={fundTx ? [fundTx] : []}
         />
       ),

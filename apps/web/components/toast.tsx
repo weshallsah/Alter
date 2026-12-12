@@ -8,7 +8,7 @@ import "@/components/tx/tx.css";
 
 export interface ToastInput {
   title: string;
-  /** Usually the HashScan link for the transaction the toast reports. */
+  /** Usually the Basescan link for the transaction the toast reports. */
   view?: { href: string; label?: string };
   tone?: "neutral" | "error";
   /** ms; 0 keeps it until dismissed. */

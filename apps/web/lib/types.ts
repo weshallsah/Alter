@@ -4,14 +4,14 @@ export interface WalletToken {
   tokenId: string;
   symbol: string;
   amount: number;
-  priceHbar: number | null;
-  valueHbar: number | null;
+  priceEth: number | null;
+  valueEth: number | null;
 }
 
 export interface Account {
   accountId: string;
   url: string;
-  balanceHbar: number;
+  balanceEth: number;
 }
 
 export interface Charter {
@@ -23,10 +23,9 @@ export interface Charter {
   maxTradeAmount: number;
   dailyCapAmount: number;
   maxSlippageBps: number;
-  hcsSequence: number | null;
 }
 
-/** GET /wallet: the signed-in user's vault (AlterVault), read from the contract and the mirror node. */
+/** GET /wallet: the signed-in user's vault (AlterVault), read from the contract on Base Sepolia. */
 export interface Party {
   address: string;
   accountId: string | null;
@@ -40,7 +39,7 @@ export interface VaultView {
   owner: Party;
   /** Null when the owner has revoked the agent. */
   agent: (Party & { isWorkerAgent: boolean }) | null;
-  balanceHbar: number;
+  balanceEth: number;
   tokens: { tokenId: string; symbol: string; amount: number }[];
   perTradeLimit: number;
   dailyCap: number;
@@ -61,7 +60,7 @@ export interface Status {
     address: string;
     contractId: string;
     url: string;
-    balanceHbar: number;
+    balanceEth: number;
     paused: boolean;
     perTradeLimit: number;
     dailyCap: number;
@@ -70,7 +69,8 @@ export interface Status {
     agentActive: boolean;
     tokens: WalletToken[];
   } | null;
-  agent: Account | null;
+  /** The api sends the agent's `address` (accountId is only there for older servers). */
+  agent: (Account & { address?: string }) | null;
   topic: { topicId: string; url: string } | null;
   worker: { lastTickAt: string; secondsAgo: number; configured?: boolean } | null;
   charter: Charter | null;
@@ -85,13 +85,13 @@ export interface CardConditions {
 
 export type TradeSide = "buy" | "sell";
 
-/** Buy: spend `sizeAmount` HBAR on the token. `side` is left out on buy cards. */
+/** Buy: spend `sizeAmount` ETH on the token. `side` is left out on buy cards. */
 export interface BuyAction {
   side?: "buy";
   tokenOut: string;
   sizeAmount: number;
 }
-/** Sell: sell `sellPct` percent of the vault's holding of the token for HBAR. */
+/** Sell: sell `sellPct` percent of the vault's holding of the token for ETH. */
 export interface SellAction {
   side: "sell";
   tokenOut: string;
@@ -160,12 +160,9 @@ export interface DecisionRow {
   explanation: string;
   txId: string | null;
   txStatus: string | null;
-  hcsSequence: number | null;
   createdAt: string;
   txUrl: string | null;
-  hcsUrl: string | null;
-  hcsMessageUrl: string | null;
-  /** `amountIn`: HBAR spent (buy) or expected to arrive (sell); `tokenAmount`: a sale's size in whole tokens. */
+  /** `amountIn`: ETH spent (buy) or expected to arrive (sell); `tokenAmount`: a sale's size in whole tokens. */
   intent: { side?: TradeSide; amountIn: number; tokenAmount?: number | null; tokenOut: string; tokenOutSymbol: string | null; reason: string };
   card: { id: string; sentence: string };
 }
@@ -173,27 +170,27 @@ export interface DecisionRow {
 export interface ApprovalRow {
   id: string;
   status: "pending" | "approved" | "rejected";
-  scheduleId: string | null;
-  scheduleUrl: string | null;
-  /** The ownerSwap's minimum output in the token's smallest units, as the worker scheduled it. */
+  /** The ownerSwap's or ownerSell's minimum output (token units for a buy, wei for a sale), fixed when the ask was made. */
   minAmountOut?: string;
-  /** The owner's ScheduleSign transaction, once signed. */
+  /** The exact owner call the agent proposed, when the api sends it; otherwise it is rebuilt from the intent and minAmountOut. */
+  call?: Call | null;
+  /** The owner's approval transaction hash, once sent. */
   txId?: string | null;
   txStatus?: string | null;
-  /** Set once the worker has written the answer to HCS and to the decisions. */
+  /** Set once the worker has written the answer to the decisions. */
   loggedAt?: string | null;
   decidedAt?: string | null;
+  /** After this time (30 minutes after the ask) the ask reads as expired and cannot be approved. */
+  expiresAt?: string;
   createdAt: string;
-  /** `amountIn`: HBAR spent (buy) or expected to arrive (sell); `tokenAmount`: a sale's size in whole tokens. */
+  /** `amountIn`: ETH spent (buy) or expected to arrive (sell); `tokenAmount`: a sale's size in whole tokens. */
   intent: { side?: TradeSide; amountIn: number; tokenAmount?: number | null; tokenOut: string; tokenOutSymbol: string | null; reason: string };
   card: { id: string; sentence: string };
 }
 
 // ---------- Habits (GET /habits, see apps/api/src/routes/habits.ts) ----------
 
-export type Network = "testnet" | "mainnet";
-
-/** One swap. HBAR is written "HBAR"; other tokens by Hedera ID. Amounts are whole units. */
+/** One swap. ETH is written "ETH"; other tokens by address. Amounts are whole units. */
 export interface Trade {
   ts: string;
   tokenIn: string;
@@ -203,7 +200,7 @@ export interface Trade {
   txId: string;
 }
 
-/** A trade a habit rests on, with its HashScan link. `seeded`: made by the seed-history script. */
+/** A trade a habit rests on, with its Basescan link. `seeded`: made by the seed-history script. */
 export interface EvidenceTrade extends Trade {
   url: string;
   seeded: boolean;
@@ -215,7 +212,7 @@ export interface Habit {
   token: string;
   /** Negative (a drop) for a buy habit, positive (a rise) for a sell habit. */
   medianDipPct: number;
-  /** HBAR per trade: spent on a buy, received for a sell. */
+  /** ETH per trade: spent on a buy, received for a sell. */
   medianSize: number;
   /** Sell habits: share of the holding sold, in percent, when the history shows it. */
   medianSellPct?: number;
@@ -268,8 +265,7 @@ export interface FoundHabit {
 
 export interface HabitsResponse {
   account: string;
-  network: Network;
-  /** Arming is offered only for the owner's own testnet account. */
+  /** Arming is offered only for the owner's own account. */
   isOwner: boolean;
   source: "live" | "sample";
   label: string | null;
@@ -280,7 +276,7 @@ export interface HabitsResponse {
   habits: FoundHabit[];
 }
 
-// ---------- Per-user vaults (mirrors packages/core/src/app.ts) ----------
+// ---------- Per-user vaults (matches packages/core/src/app.ts) ----------
 
 export interface Vault {
   contractId: string;
@@ -304,8 +300,8 @@ export interface Call {
   fn: CallFn;
   args: (string | boolean)[];
   gas: number;
-  /** HBAR sent with a payable call, as a decimal string. */
-  payableHbar?: string;
+  /** ETH sent with a payable call, as a decimal string. */
+  payableEth?: string;
   /** Plain words shown in the review tray before signing. */
   label: string;
 }

@@ -5,7 +5,7 @@ export const MAX_BACKOFF_MIN = 30;
 export const MIN_GAP_AFTER_TRADE_MIN = 5;
 
 /** Statuses of a trade that went through, or may have (its receipt was lost). */
-export const TRADED_STATUSES = ["SUCCESS", "UNKNOWN"] as const;
+export const TRADED_STATUSES = ["success", "UNKNOWN"] as const;
 
 /** True while a card is inside the minimum gap after its last trade. */
 export const inTradeGap = (lastTradeAt: Date | null | undefined, now: Date) =>
@@ -28,7 +28,7 @@ export interface PastDecision {
 export function refusalReason(d: PastDecision): string | null {
   if (d.verdict === "refuse") return d.failedCheck ?? "refused";
   // UNKNOWN is a trade still to be settled, not a refusal: the trade gap covers it.
-  if (d.verdict === "allow" && d.txStatus !== "SUCCESS" && d.txStatus !== "UNKNOWN") return "onchain_rejected";
+  if (d.verdict === "allow" && d.txStatus !== "success" && d.txStatus !== "UNKNOWN") return "onchain_rejected";
   return null;
 }
 

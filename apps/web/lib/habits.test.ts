@@ -17,7 +17,7 @@ import {
 
 const draft = {
   conditions: { priceChangePct: -1.2, windowMin: 5, minMinutesSinceLastTrade: 30, maxExposurePct: 100 },
-  action: { tokenOut: "0.0.1183558", sizeAmount: 2 },
+  action: { tokenOut: "0x0000000000000000000000000000000000120f46", sizeAmount: 2 },
 };
 
 describe("habits helpers", () => {
@@ -37,18 +37,18 @@ describe("habits helpers", () => {
     expect(line).not.toMatch(/profit|loss|gain|return/i);
   });
 
-  it("checks account IDs", () => {
-    expect(isAccountId("0.0.1234")).toBe(true);
-    expect(isAccountId(" 0.0.1234 ")).toBe(true);
-    expect(isAccountId("0.0.")).toBe(false);
+  it("checks account addresses", () => {
+    expect(isAccountId("0x00000000000000000000000000000000000004d2")).toBe(true);
+    expect(isAccountId(" 0x00000000000000000000000000000000000004d2 ")).toBe(true);
+    expect(isAccountId("0x")).toBe(false);
     expect(isAccountId("1234")).toBe(false);
-    expect(isAccountId("0.0.12a")).toBe(false);
-    expect(isAccountId("0x00000000000000000000000000000000000004d2")).toBe(false);
+    expect(isAccountId("0x00000000000000000000000000000000000004dz")).toBe(false);
+    expect(isAccountId("0x00000000000000000000000000000000000004d")).toBe(false);
   });
 
   it("builds the request path", () => {
     expect(habitsPath(null)).toBe("/habits");
-    expect(habitsPath({ account: " 0.0.99 ", network: "mainnet" })).toBe("/habits?account=0.0.99&network=mainnet");
+    expect(habitsPath({ account: " 0x0000000000000000000000000000000000000063 " })).toBe("/habits?account=0x0000000000000000000000000000000000000063");
   });
 
   it("sends nothing when the owner changed nothing", () => {
@@ -76,7 +76,7 @@ describe("habits helpers", () => {
 });
 
 describe("replayTimeline", () => {
-  const buy = (txId: string, ts: string) => ({ ts, tokenIn: "HBAR", tokenOut: "0.0.1", amountIn: 1, amountOut: 50, txId, url: "u", seeded: false });
+  const buy = (txId: string, ts: string) => ({ ts, tokenIn: "ETH", tokenOut: "0x0000000000000000000000000000000000000001", amountIn: 1, amountOut: 50, txId, url: "u", seeded: false });
   it("pairs fires with the buys they matched and keeps the rest on their own rows, oldest first", () => {
     const rows = replayTimeline(
       [

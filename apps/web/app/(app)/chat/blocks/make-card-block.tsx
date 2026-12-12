@@ -37,7 +37,7 @@ export function MakeCardBlock({ block, update }: { block: MakeCard; update: Upda
   return (
     <article className="tile p-5 md:p-5" aria-label={p ? `${p.tokenSymbol} card` : "Make a card"} data-testid="chat-make-card">
       <div className="flex items-center gap-3">
-        <TokenMark symbol={p?.tokenSymbol ?? "SAUCE"} />
+        <TokenMark symbol={p?.tokenSymbol ?? "tAAPL"} />
         <p className="min-w-0 flex-1 truncate text-[17px] leading-6 font-medium tracking-[-0.01em] text-ink">{p ? `${p.tokenSymbol} card` : "Make a card"}</p>
         <Chip>{block.armed ? "Armed" : "Draft"}</Chip>
       </div>

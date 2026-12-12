@@ -18,3 +18,5 @@ pgdata/
 # Playwright
 test-results/
 playwright-report/
+
+scripts/.base-deploy-state.json

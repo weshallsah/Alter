@@ -1,4 +1,4 @@
-import type { AgentEventKind, AgentEventStatus, Call, CardAction, CardConditions, CardEvidence, Check, DecisionEventName, Habit, SuggestionEvidence } from "@alter/core";
+import type { AgentEventKind, AgentEventStatus, Call, CardAction, CardConditions, CardEvidence, Check, CoachFinding, DecisionEventName, Habit, SuggestionEvidence } from "@alter/core";
 import {
   bigint,
   bigserial,
@@ -10,6 +10,7 @@ import {
   numeric,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -18,7 +19,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
-/** An amount of HBAR (the wallet's base token), to tinybar precision. */
+/** An amount of ETH (the wallet's base token), as whole ETH. numeric(20,8) holds 1e-8 ETH; on chain it is wei. */
 const amount = (name: string) => numeric(name, { precision: 20, scale: 8, mode: "number" });
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 
@@ -32,18 +33,42 @@ export const proposalStatus = pgEnum("proposal_status", ["pending", "accepted", 
 export const vaults = pgTable("vaults", {
   id: uuid("id").primaryKey().defaultRandom(),
   ownerAccountId: text("owner_account_id").notNull().unique(),
-  /** The owner's EVM address as the mirror node reports it; the vault's on-chain owner. */
+  /** The owner's EVM address (lowercase); the vault's on-chain owner. */
   ownerEvm: text("owner_evm").notNull(),
   contractId: text("contract_id").notNull(),
   address: text("address").notNull(),
   deployTx: text("deploy_tx").notNull(),
+  /** The block the vault was created in; log scans never start earlier. Null on rows saved before it was recorded. */
+  deployBlock: bigint("deploy_block", { mode: "bigint" }),
   createdAt: createdAt(),
   /** The vault this one replaced (one made before selling existed), kept so the owner can move funds out of it. */
   previousContractId: text("previous_contract_id"),
   previousAddress: text("previous_address"),
-  /** The calls that move HBAR and tokens from the previous vault into this one; null once the owner is done. */
+  /** The calls that move ETH and tokens from the previous vault into this one; null once the owner is done. */
   moveCalls: jsonb("move_calls").$type<Call[]>(),
 }, (t) => [uniqueIndex("vaults_owner_evm_unique").on(t.ownerEvm)]);
+
+/** How far each vault's events have been read: the last block already scanned. */
+export const vaultScans = pgTable("vault_scans", {
+  vault: text("vault").primaryKey(),
+  lastBlock: bigint("last_block", { mode: "bigint" }).notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** A vault's Swapped, Sold and TokenAllowedSet events as read from the chain. `args` holds bigints as decimal strings. */
+export const vaultEvents = pgTable(
+  "vault_events",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    vault: text("vault").notNull(),
+    blockNumber: bigint("block_number", { mode: "bigint" }).notNull(),
+    logIndex: integer("log_index").notNull(),
+    txHash: text("tx_hash").notNull(),
+    kind: text("kind", { enum: ["swapped", "sold", "allowed"] }).notNull(),
+    args: jsonb("args").$type<Record<string, string | boolean>>().notNull(),
+  },
+  (t) => [uniqueIndex("vault_events_position").on(t.vault, t.blockNumber, t.logIndex)],
+);
 
 /** A signed-in wallet. The cookie carries a random id plus an HMAC of it; this table keeps only sha256(id). */
 export const sessions = pgTable("sessions", {
@@ -75,8 +100,6 @@ export const charters = pgTable("charters", {
   maxTradeAmount: amount("max_trade_amount").notNull(),
   dailyCapAmount: amount("daily_cap_amount").notNull(),
   maxSlippageBps: integer("max_slippage_bps").notNull(),
-  /** Sequence number of the HCS message announcing this version. Null until the worker has written it. */
-  hcsSequence: bigint("hcs_sequence", { mode: "number" }),
   createdAt: createdAt(),
 }, (t) => [unique("charters_owner_version_unique").on(t.ownerAccountId, t.version)]);
 
@@ -89,7 +112,7 @@ export const cards = pgTable("cards", {
   status: cardStatus("status").notNull().default("draft"),
   /** The habit this card was drafted from, as found in the owner's history. Null for cards made another way. */
   habit: jsonb("habit").$type<Habit>(),
-  /** sha256 of the habit and its evidence trades; written to HCS with every decision of this card. */
+  /** sha256 of the habit and its evidence trades; kept with every decision of this card. */
   evidenceHash: text("evidence_hash"),
   /** True when the habit came from seeded demo history. */
   seeded: boolean("seeded").notNull().default(false),
@@ -112,14 +135,14 @@ export const intents = pgTable("intents", {
   tokenIn: text("token_in").notNull(),
   tokenOut: text("token_out").notNull(),
   tokenOutSymbol: text("token_out_symbol"),
-  /** "sell" for a sale of tokenOut for HBAR; null for a buy (every intent made before selling existed). */
+  /** "sell" for a sale of tokenOut for ETH; null for a buy (every intent made before selling existed). */
   side: text("side").$type<"sell">(),
-  /** HBAR spent (buy), or expected to arrive (sell). */
+  /** ETH spent (buy), or expected to arrive (sell). */
   amountIn: amount("amount_in").notNull(),
   /** A sale's size in whole tokens; null for a buy. */
   tokenAmount: amount("token_amount"),
   expectedSlippageBps: integer("expected_slippage_bps").notNull(),
-  /** sha256 of the canonical intent, as logged to HCS. */
+  /** sha256 of the canonical intent, as recorded with the decision. */
   hash: text("hash").notNull(),
   reason: text("reason").notNull(),
   createdAt: createdAt(),
@@ -137,7 +160,7 @@ export const decisions = pgTable("decisions", {
     .references(() => intents.id),
   /**
    * "evaluated" for the agent's own decision; "approved" / "rejected" for the owner's answer to an ask;
-   * "settled" for the result, read later from the mirror node, of a trade stored with txStatus UNKNOWN.
+   * "settled" for the result, read later from the transaction receipt, of a trade stored with txStatus UNKNOWN.
    */
   event: text("event").$type<DecisionEventName>().notNull().default("evaluated"),
   verdict: verdict("verdict").notNull(),
@@ -145,12 +168,10 @@ export const decisions = pgTable("decisions", {
   failedCheck: text("failed_check"),
   charterHash: text("charter_hash").notNull(),
   explanation: text("explanation").notNull(),
-  /** Hedera transaction ID of the trade, if one was sent. */
+  /** Transaction hash of the trade, if one was sent. */
   txId: text("tx_id"),
-  /** Receipt status of that transaction, e.g. SUCCESS or CONTRACT_REVERT_EXECUTED. */
+  /** Receipt status of that transaction, "success", "reverted" or "UNKNOWN". */
   txStatus: text("tx_status"),
-  /** Sequence number of the HCS message that logged this row. Null if the write failed. */
-  hcsSequence: bigint("hcs_sequence", { mode: "number" }),
   createdAt: createdAt(),
 });
 
@@ -164,29 +185,28 @@ export const approvals = pgTable("approvals", {
     .references(() => intents.id),
   status: approvalStatus("status").notNull().default("pending"),
   note: text("note"),
-  /** Hedera schedule ID when the agent created a scheduled ownerSwap for the owner to sign. */
-  scheduleId: text("schedule_id"),
   /** Smallest acceptable output of the swap, in the token's smallest unit, fixed when the ask was made. */
   minAmountOut: text("min_amount_out").notNull().default("1"),
   txId: text("tx_id"),
   txStatus: text("tx_status"),
-  /** Set once the worker has written the owner's answer to HCS and to `decisions`. */
+  /** Set once the owner's answer has been written to `decisions`. */
   loggedAt: timestamp("logged_at", { withTimezone: true }),
-  /** Set once a turned-down ask's schedule can no longer run: deleted, expired or seen executed. */
-  scheduleClosedAt: timestamp("schedule_closed_at", { withTimezone: true }),
+  /** A pending ask past this time reads as expired and cannot be approved. Set to the ask's time + 30 minutes. */
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull().default(sql`now() + interval '30 minutes'`),
   createdAt: createdAt(),
   decidedAt: timestamp("decided_at", { withTimezone: true }),
 });
 
-/** Short price history read from the SaucerSwap pool, one row per worker tick and token. */
+/** Short price history read from the Uniswap V2 pool, one row per worker tick and token. */
 export const pricePoints = pgTable(
   "price_points",
   {
     id: bigserial("id", { mode: "number" }).primaryKey(),
     tokenId: text("token_id").notNull(),
-    /** HBAR per one whole token, from the pool's reserves. */
+    /** ETH per one whole token, from the pool's reserves. */
     price: doublePrecision("price").notNull(),
-    reserveHbar: text("reserve_hbar").notNull(),
+    /** WETH reserve in wei. */
+    reserveEth: text("reserve_eth").notNull(),
     reserveToken: text("reserve_token").notNull(),
     at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -241,9 +261,7 @@ export const proposals = pgTable("proposals", {
   change: jsonb("change").$type<{ field: string; from: number; to: number }>().notNull(),
   reason: text("reason").notNull(),
   status: proposalStatus("status").notNull().default("pending"),
-  /** Sequence number of the HCS entry that logged the accepted change. */
-  hcsSequence: bigint("hcs_sequence", { mode: "number" }),
-  /** Set once the worker has written an accepted change to HCS. */
+  /** Set once the worker has recorded an accepted change. */
   loggedAt: timestamp("logged_at", { withTimezone: true }),
   createdAt: createdAt(),
   decidedAt: timestamp("decided_at", { withTimezone: true }),
@@ -307,9 +325,63 @@ export const suggestions = pgTable(
   ],
 );
 
+/** "open": shown to the owner. "dismissed": hidden until a newer refusal for the same key. "applied": the owner took the fix. */
+export const coachStatus = pgEnum("coach_status", ["open", "dismissed", "applied"]);
+
+/**
+ * What the coach found the owner doing wrong (docs/coach/contract.md): one row per owner per finding key
+ * (`<cardId>:<check>` or `owner:<check>`). The worker writes it from diagnose(); the api lists, applies, dismisses.
+ */
+export const coachFindings = pgTable(
+  "coach_findings",
+  {
+    ownerAccountId: text("owner_account_id").notNull(),
+    key: text("key").notNull(),
+    finding: jsonb("finding").$type<CoachFinding>().notNull(),
+    status: coachStatus("status").notNull().default("open"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.ownerAccountId, t.key] })],
+);
+
 /** When the worker last looked for suggestions for an owner, and what it found. One row per owner. */
 export const suggestionRuns = pgTable("suggestion_runs", {
   ownerAccountId: text("owner_account_id").primaryKey(),
   ranAt: timestamp("ran_at", { withTimezone: true }).notNull(),
   detail: jsonb("detail").$type<{ tokens: number; found: number; failed: string[] }>().notNull(),
 });
+
+/**
+ * A trade the owner asked for in the chat and confirmed with one tap, for the agent to send from their vault
+ * with its own key (no wallet signature). The api writes the row; the worker, the only process with the
+ * agent key, sends it on its next tick. The vault's own limits still bind it on chain.
+ * "pending": waiting for the worker. "sending": the worker is sending it (a crash here is settled from the
+ * chain by the order's memo or the vault's events). "done" / "failed": final. "unknown": sent, receipt not read yet.
+ */
+export const chatOrderStatus = pgEnum("chat_order_status", ["pending", "sending", "done", "failed", "unknown"]);
+
+export const chatOrders = pgTable(
+  "chat_orders",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerAccountId: text("owner_account_id").notNull(),
+    side: text("side", { enum: ["buy", "sell"] }).notNull(),
+    tokenId: text("token_id").notNull(),
+    tokenSymbol: text("token_symbol").notNull(),
+    /** ETH to spend (buy) or tokens to sell (sell): the decimal string the owner confirmed, never rounded. */
+    amount: text("amount").notNull(),
+    status: chatOrderStatus("status").notNull().default("pending"),
+    txId: text("tx_id"),
+    txStatus: text("tx_status"),
+    /** Why it did not trade, in words for the owner. */
+    error: text("error"),
+    createdAt: createdAt(),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    settledAt: timestamp("settled_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("chat_orders_owner_created").on(t.ownerAccountId, t.createdAt),
+    // One open order per owner: a second tap or a second tab cannot queue the same trade twice.
+    uniqueIndex("chat_orders_owner_open").on(t.ownerAccountId).where(sql`${t.status} in ('pending', 'sending', 'unknown')`),
+  ],
+);

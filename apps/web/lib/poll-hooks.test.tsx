@@ -2,7 +2,7 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLive } from "@/components/activity/use-live";
-import { usePoll } from "./client";
+import { api, usePoll } from "./client";
 
 /** A fetch whose answers the test releases by hand, in any order. */
 function controlledFetch() {
@@ -42,6 +42,43 @@ describe("usePoll", () => {
     expect(f.fn).toHaveBeenCalledTimes(1);
     await act(async () => f.pending[0]!.resolve({ n: 1 }));
     act(() => vi.advanceTimersByTime(3000));
+    expect(f.fn).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("a write anywhere", () => {
+  it("makes pollers read again at once, not at their next tick", async () => {
+    const f = controlledFetch();
+    const cards = renderHook(() => usePoll<{ n: number }>("/cards", 15_000));
+    const live = renderHook(() => useLive<{ n: number }>("/activity", 60_000));
+    await act(async () => {
+      f.pending[0]!.resolve({ n: 1 });
+      f.pending[1]!.resolve({ n: 1 });
+    });
+    expect(f.fn).toHaveBeenCalledTimes(2);
+
+    const write = api("/cards/c1/status", "PATCH", { status: "paused" });
+    await act(async () => f.pending[2]!.resolve({ ok: true }));
+    await write;
+
+    // the write itself plus one read for each poller
+    expect(f.fn.mock.calls.map((c) => `${c[0]}`)).toEqual(expect.arrayContaining(["/api/cards", "/api/activity"]));
+    expect(f.fn).toHaveBeenCalledTimes(5);
+    await act(async () => {
+      f.pending[3]!.resolve({ n: 2 });
+      f.pending[4]!.resolve({ n: 2 });
+    });
+    expect(cards.result.current.data).toEqual({ n: 2 });
+    expect(live.result.current.data).toEqual({ n: 2 });
+  });
+
+  it("does not read again after a failed write or a plain read", async () => {
+    const f = controlledFetch();
+    renderHook(() => usePoll<{ n: number }>("/cards", 15_000));
+    await act(async () => f.pending[0]!.resolve({ n: 1 }));
+    const read = api("/wallet");
+    await act(async () => f.pending[1]!.resolve({ n: 1 }));
+    await read;
     expect(f.fn).toHaveBeenCalledTimes(2);
   });
 });

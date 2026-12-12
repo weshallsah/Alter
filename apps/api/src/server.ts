@@ -3,13 +3,15 @@ import { getHistory } from "@alter/chain";
 import { exitIfMissingInProduction, loadRootEnv } from "@alter/chain/node-env";
 import { createDb, requireDatabaseUrl } from "@alter/db";
 import { buildApp } from "./app.js";
+import { vaultScanOptions } from "./chain.js";
+import { withRecordedPrices } from "./history.js";
 import { ExtractionSchema, compilePrompt } from "./compile.js";
 import { chatModelFromEnv } from "./llm/chat.js";
 import { completeJson } from "./llm/index.js";
 import { WordingSchema, wordingPrompt } from "./wording.js";
 
 loadRootEnv();
-// Production never falls back to a random secret, localhost:3000 or 127.0.0.1.
+// Production never falls back to a random secret, localhost:3000 or the loopback host.
 exitIfMissingInProduction(
   "api",
   ["SESSION_SECRET", "APP_ORIGIN", "DATABASE_URL", "API_HOST"],
@@ -17,7 +19,7 @@ exitIfMissingInProduction(
 );
 
 const port = Number(process.env.API_PORT ?? 3001);
-const host = process.env.API_HOST ?? "127.0.0.1";
+const host = process.env.API_HOST ?? "localhost";
 let sessionSecret = process.env.SESSION_SECRET;
 if (!sessionSecret || sessionSecret.length < 32) {
   sessionSecret = randomBytes(32).toString("hex");
@@ -25,11 +27,12 @@ if (!sessionSecret || sessionSecret.length < 32) {
 }
 
 const db = createDb(requireDatabaseUrl());
+const scan = vaultScanOptions(db.db);
 const app = buildApp({
   checkDb: db.ping,
   db: db.db,
   sessionSecret,
-  history: (accountId, network) => getHistory(accountId, network),
+  history: async (vault) => withRecordedPrices(db.db, await getHistory(vault, await scan(vault))),
   word: process.env.LLM_API_KEY
     ? async (habit, symbol, sentence) => (await completeJson(WordingSchema, wordingPrompt(habit, symbol, sentence))).sentence
     : undefined,

@@ -1,42 +1,38 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { deployEnv, deployEnvWarnings, liveChain, missingApiDeployEnv } from "./chain.js";
+import { describe, expect, it } from "vitest";
+import { vaultDeployConfig, vaultEnvWarnings } from "./chain.js";
 
-const base = { AGENT_ACCOUNT_ID: "0.0.10", SAUCERSWAP_ROUTER: "0x1", WHBAR_TOKEN_ID: "0.0.15058", HEDERA_RPC_URL: "http://rpc" };
-const deployer = { DEPLOYER_ACCOUNT_ID: "0.0.11", DEPLOYER_KEY: "deployer" };
+const env = { AGENT_ADDRESS: "0x00000000000000000000000000000000000000AA", V2_ROUTER: "0x0000000000000000000000000000000000000001", WETH: "0x0000000000000000000000000000000000000002" };
 
-describe("vault deploy keys", () => {
-  afterEach(() => vi.unstubAllEnvs());
-
-  it("never hands AGENT_KEY to the deploy in production", () => {
-    const env = deployEnv({ ...base, ...deployer, AGENT_KEY: "agent", NODE_ENV: "production" });
-    expect(env.AGENT_KEY).toBeUndefined();
-    expect(env.DEPLOYER_KEY).toBe("deployer");
+describe("vault deploy config", () => {
+  it("is public values only, lowercased, with the default limits in wei", () => {
+    const cfg = vaultDeployConfig({ ...env, AGENT_KEY: "secret", OWNER_KEY: "secret", DEPLOYER_KEY: "secret" });
+    expect(cfg).toEqual({
+      chainId: 84532,
+      agent: "0x00000000000000000000000000000000000000aa",
+      router: env.V2_ROUTER,
+      weth: env.WETH,
+      perTradeLimit: "200000000000000",
+      dailyCap: "2000000000000000",
+    });
+    expect(JSON.stringify(cfg)).not.toContain("secret");
   });
 
-  it("requires DEPLOYER_ACCOUNT_ID and DEPLOYER_KEY in production, even with AGENT_KEY", () => {
-    expect(missingApiDeployEnv({ ...base, AGENT_KEY: "agent", NODE_ENV: "production" })).toEqual(["DEPLOYER_ACCOUNT_ID", "DEPLOYER_KEY"]);
-    expect(missingApiDeployEnv({ ...base, DEPLOYER_KEY: "deployer", NODE_ENV: "production" })).toEqual(["DEPLOYER_ACCOUNT_ID"]);
-    expect(missingApiDeployEnv({ ...base, ...deployer, NODE_ENV: "production" })).toEqual([]);
+  it("takes the default limits from the env, and never lets the cap fall below the per-trade limit", () => {
+    expect(vaultDeployConfig({ ...env, VAULT_DEFAULT_PER_TRADE_ETH: "0.001", VAULT_DEFAULT_DAILY_CAP_ETH: "0.01" })).toMatchObject({ perTradeLimit: "1000000000000000", dailyCap: "10000000000000000" });
+    expect(vaultDeployConfig({ ...env, VAULT_DEFAULT_PER_TRADE_ETH: "0.5" })).toMatchObject({ perTradeLimit: "500000000000000000", dailyCap: "500000000000000000" });
   });
 
-  it("keeps the AGENT_KEY fallback for local development", () => {
-    expect(deployEnv({ ...base, AGENT_KEY: "agent", NODE_ENV: "development" }).AGENT_KEY).toBe("agent");
-    expect(missingApiDeployEnv({ ...base, AGENT_KEY: "agent" })).toEqual([]);
-    expect(missingApiDeployEnv({ ...base })).toEqual(["AGENT_KEY"]);
+  it("answers 503 naming each missing or malformed address, and refuses any chain but 84532", () => {
+    expect(() => vaultDeployConfig({ ...env, WETH: "nope", V2_ROUTER: "" })).toThrow(/V2_ROUTER, WETH/);
+    expect(() => vaultDeployConfig({ ...env, BASE_CHAIN_ID: "1" })).toThrow(/84532/);
   });
 
-  it("warns at boot in production, naming env vars and never their values", () => {
-    const warnings = deployEnvWarnings({ ...base, AGENT_KEY: "agent-secret-value", NODE_ENV: "production" });
-    expect(warnings).toHaveLength(2);
-    expect(warnings.join(" ")).toMatch(/DEPLOYER_ACCOUNT_ID, DEPLOYER_KEY/);
-    expect(warnings.join(" ")).not.toContain("agent-secret-value");
-    expect(deployEnvWarnings({ ...base, ...deployer, NODE_ENV: "production" })).toEqual([]);
-    expect(deployEnvWarnings({ ...base, AGENT_KEY: "agent" })).toEqual([]);
-  });
-
-  it("refuses a production deploy without the deployer, before touching the chain", async () => {
-    for (const [k, v] of Object.entries({ ...base, AGENT_KEY: "agent", NODE_ENV: "production", DEPLOYER_ACCOUNT_ID: "", DEPLOYER_KEY: "" })) vi.stubEnv(k, v);
-    const deploy = liveChain.deployVault({ owner: "0x0000000000000000000000000000000000000001", perTradeLimit: 1n, dailyCap: 1n });
-    await expect(deploy).rejects.toMatchObject({ statusCode: 503, message: "Vault deploys need DEPLOYER_ACCOUNT_ID, DEPLOYER_KEY on the server." });
+  it("warns at boot about keys the api must not hold, naming them and never their values", () => {
+    const w = vaultEnvWarnings({ ...env, OWNER_KEY: "owner-secret", DEPLOYER_KEY: "deployer-secret", AGENT_KEY: "agent-secret" });
+    expect(w).toHaveLength(1);
+    expect(w[0]).toMatch(/OWNER_KEY, DEPLOYER_KEY, AGENT_KEY/);
+    expect(w.join(" ")).not.toMatch(/-secret/);
+    expect(vaultEnvWarnings(env)).toEqual([]);
+    expect(vaultEnvWarnings({})[0]).toMatch(/registration is off/);
   });
 });

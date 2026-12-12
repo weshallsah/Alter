@@ -11,7 +11,7 @@ import { cx } from "@/lib/cx";
 import { usdOf } from "@/lib/money";
 import type { DecisionRow } from "@/lib/types";
 import { useUsdRate } from "@/lib/usd";
-import { hbarBig, hbarText } from "@/lib/vault-calls";
+import { ethBig, ethText } from "@/lib/vault-calls";
 import { useVaultState } from "@/lib/vault-state";
 import { PauseButton } from "../../charter/charter-place";
 import { Fact } from "./bits";
@@ -59,7 +59,7 @@ export function VaultBlock({ id }: { id: string }) {
           {word}
         </Chip>
       </div>
-      <Money className="mt-4" size={40} usd={usdOf(view.balanceHbar, rate)} hbar={`${hbarBig(view.balanceHbar)} HBAR`} />
+      <Money className="mt-4" size={40} usd={usdOf(view.balanceEth, rate)} hero={`${ethBig(view.balanceEth)} ETH`} sub="in your vault" eth={`${ethBig(view.balanceEth)} ETH`} />
       {view.tokens.filter((t) => t.amount > 0).length ? (
         <ul className="mt-4 flex flex-col gap-3">
           {view.tokens
@@ -68,16 +68,16 @@ export function VaultBlock({ id }: { id: string }) {
               <li key={t.tokenId} className="flex items-center gap-3">
                 <TokenMark symbol={t.symbol} tokenId={t.tokenId} size={32} />
                 <p className="min-w-0 flex-1 text-[15px] leading-5 font-medium text-ink">{t.symbol}</p>
-                <p className="text-[15px] leading-5 text-sub tabular-nums">{hbarBig(t.amount)}</p>
+                <p className="text-[15px] leading-5 text-sub tabular-nums">{ethBig(t.amount)}</p>
               </li>
             ))}
         </ul>
       ) : null}
       <div className="mt-5 grid grid-cols-2 gap-x-4 gap-y-3">
-        <Fact label="Per trade" value={`${hbarText(view.perTradeLimit)} HBAR`} />
-        <Fact label="Per day" value={`${hbarText(view.dailyCap)} HBAR`} />
-        <Fact label="Spent today" value={`${hbarText(view.spentToday)} HBAR`} />
-        <Fact label="Left today" value={`${hbarText(view.remainingToday)} HBAR`} />
+        <Fact label="Per trade" value={`${ethText(view.perTradeLimit)} ETH`} />
+        <Fact label="Per day" value={`${ethText(view.dailyCap)} ETH`} />
+        <Fact label="Spent today" value={`${ethText(view.spentToday)} ETH`} />
+        <Fact label="Left today" value={`${ethText(view.remainingToday)} ETH`} />
       </div>
       <div className="mt-5 grid grid-cols-2 gap-2">
         <DepositTray view={view} />

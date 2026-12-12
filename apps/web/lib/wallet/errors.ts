@@ -1,38 +1,22 @@
-import { NOT_CONFIGURED } from "./config";
-import { revertReason } from "./revert";
-
-const STATUS_WORDS: Record<string, string> = {
-  CONTRACT_REVERT_EXECUTED: "The vault refused the call.",
-  INSUFFICIENT_PAYER_BALANCE: "Your account does not have enough HBAR to pay the fee.",
-  INSUFFICIENT_GAS: "The call ran out of gas.",
-  INVALID_SIGNATURE: "The signature was not accepted.",
-  NO_NEW_VALID_SIGNATURES: "This schedule already has your signature.",
-  INVALID_SCHEDULE_ID: "That scheduled transaction no longer exists.",
-  SCHEDULE_ALREADY_EXECUTED: "That scheduled transaction already ran.",
-  SCHEDULE_ALREADY_DELETED: "That scheduled transaction was deleted.",
-};
+import { isRevert, revertReason } from "./revert";
 
 /** One line of plain words for the tray's reserved error line. A vault revert adds its reason when known. */
 export function plainWalletError(err: unknown): string {
   const raw = err instanceof Error ? err.message : typeof err === "string" ? err : "";
-  const status = (err as { status?: { toString(): string } } | null)?.status?.toString();
-  const code = status && STATUS_WORDS[status] ? status : Object.keys(STATUS_WORDS).find((c) => raw.includes(c));
-  if (code === "CONTRACT_REVERT_EXECUTED") {
+  if (isRevert(err)) {
     const reason = revertReason((err as { revert?: string | null } | null)?.revert, raw);
-    return reason ? `${STATUS_WORDS[code]} ${reason}` : STATUS_WORDS[code];
+    return reason ? `The vault refused the call. ${reason}` : "The vault refused the call.";
   }
-  if (code) return STATUS_WORDS[code]!;
-  if (/User rejected pairing/i.test(raw)) return "The wallet window closed before you approved.";
-  if (/reject|denied|declin|cancel/i.test(raw)) return "You declined in your wallet.";
-  if (/Project ID/i.test(raw)) return NOT_CONFIGURED;
-  if (/Signer (is )?not found|no active session|Session no longer exists|session.*expired/i.test(raw)) {
-    return "Your wallet session ended. Connect again.";
-  }
+  if (/insufficient funds|exceeds the balance|InsufficientFunds/i.test(raw)) return "Your account does not have enough ETH to pay the fee.";
+  if (/gas (limit|required) exceeded|out of gas/i.test(raw)) return "The call ran out of gas.";
+  if (/not been authorized|unauthorized/i.test(raw)) return "Your wallet has not authorized Alter for this account. Open the wallet, connect this site, select the account you signed in with, then try again.";
+  if (/user rejected|rejected|denied|declin|cancel/i.test(raw)) return "You declined in your wallet.";
+  if (/no active session|Session no longer exists|session.*expired|call connect\(\) before|session.*(disconnected|deleted)/i.test(raw)) return "Your wallet session ended. Connect again.";
   if (/Failed to fetch|NetworkError|Load failed/i.test(raw)) return "Alter could not be reached. Check your connection.";
   return raw.split("\n")[0] || "Something went wrong in the wallet.";
 }
 
-/** The ID of the transaction an error came from, when it reached Hedera. */
+/** The hash of the transaction an error came from, when it reached Base Sepolia. */
 export function txIdOf(err: unknown): string | undefined {
   const id = (err as { txId?: unknown } | null)?.txId;
   return typeof id === "string" && id ? id : undefined;

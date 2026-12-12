@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardMetrics, evidenceAtArm, evidenceFromHabit, shownVerdict, txIdTime, type DecisionEvent } from "./card-metrics.js";
+import { cardMetrics, evidenceAtArm, shownVerdict, type DecisionEvent } from "./card-metrics.js";
 
 const A = "card-a";
 const B = "card-b";
@@ -27,8 +27,8 @@ describe("cardMetrics", () => {
 
   it("counts an allowed trade the vault rejected as refused", () => {
     const rows: DecisionEvent[] = [
-      { cardId: A, event: "evaluated", verdict: "allow", txStatus: "SUCCESS", createdAt: "2026-12-05T10:00:00Z" },
-      { cardId: A, event: "evaluated", verdict: "allow", txStatus: "CONTRACT_REVERT_EXECUTED", createdAt: "2026-12-05T10:05:00Z" },
+      { cardId: A, event: "evaluated", verdict: "allow", txStatus: "success", createdAt: "2026-12-05T10:00:00Z" },
+      { cardId: A, event: "evaluated", verdict: "allow", txStatus: "reverted", createdAt: "2026-12-05T10:05:00Z" },
       { cardId: A, event: "evaluated", verdict: "allow", txStatus: null, createdAt: "2026-12-05T10:06:00Z" },
     ];
     const m = cardMetrics(rows).get(A)!;
@@ -41,7 +41,7 @@ describe("cardMetrics", () => {
     const rows: DecisionEvent[] = [
       { cardId: A, intentId: "i1", event: "evaluated", verdict: "allow", txStatus: "UNKNOWN", createdAt: "2026-12-05T10:00:00Z" },
       { cardId: A, intentId: "i2", event: "evaluated", verdict: "allow", txStatus: "UNKNOWN", createdAt: "2026-12-05T10:01:00Z" },
-      { cardId: A, intentId: "i2", event: "settled", verdict: "allow", txStatus: "CONTRACT_REVERT_EXECUTED", createdAt: "2026-12-05T10:09:00Z" },
+      { cardId: A, intentId: "i2", event: "settled", verdict: "allow", txStatus: "reverted", createdAt: "2026-12-05T10:09:00Z" },
     ];
     expect(shownVerdict(rows[0]!)).toBe("allow");
     expect(cardMetrics(rows).get(A)).toMatchObject({ fires: 2, allowed: 1, refused: 1, lastFiredAt: "2026-12-05T10:01:00.000Z" });
@@ -79,17 +79,5 @@ describe("evidence", () => {
       lastObserved: "2026-12-04T10:30:00.000Z",
       backtest: { fired: 18, matched: 16, extra: 2, missed: 4, realTrades: 20 },
     });
-  });
-
-  it("reads a transaction's time from both ID formats", () => {
-    expect(txIdTime("0.0.11722872@1796421973.074391137")).toBe(new Date(1796421973074).toISOString());
-    expect(txIdTime("0.0.11722872-1796421973-074391137")).toBe(new Date(1796421973074).toISOString());
-    expect(txIdTime("nonsense")).toBeNull();
-  });
-
-  it("falls back to the stored habit, with no backtest", () => {
-    const e = evidenceFromHabit({ evidenceTxIds: ["0.0.1@1796421973.0", "0.0.1@1796420000.0"] } as never);
-    expect(e?.supportingTrades).toBe(2);
-    expect(e?.backtest).toBeNull();
   });
 });

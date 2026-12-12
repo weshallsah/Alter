@@ -4,11 +4,11 @@ import { schema } from "@alter/db";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
-import { harness, RELAXED, SECRET, signIn, testAccount, TOKEN, type Harness } from "./test/helpers.js";
+import { harness, RELAXED, SECRET, signIn, testAccount, TOKEN, tokenAddr, txHash, type Harness } from "./test/helpers.js";
 
-const alice = testAccount("0.0.8201", "ED25519");
-const bob = testAccount("0.0.8202", "ECDSA");
-const BOB_TOKEN = "0.0.4343";
+const alice = testAccount("t8201");
+const bob = testAccount("t8202");
+const BOB_TOKEN = tokenAddr(0x4343);
 const ALICE_VAULT = "0x00000000000000000000000000000000000a8201";
 const BOB_VAULT = "0x00000000000000000000000000000000000b8202";
 
@@ -72,7 +72,7 @@ beforeAll(async () => {
   // Alice's card fired 3 minutes ago; its wait is 10 minutes.
   const [intent] = await h.db.db
     .insert(schema.intents)
-    .values({ cardId: aliceCard, tokenIn: "HBAR", tokenOut: TOKEN, amountIn: 1, expectedSlippageBps: 10, hash: "h", reason: "dip", createdAt: minsAgo(3) })
+    .values({ cardId: aliceCard, tokenIn: "ETH", tokenOut: TOKEN, amountIn: 0.001, expectedSlippageBps: 10, hash: "h", reason: "dip", createdAt: minsAgo(3) })
     .returning();
   await h.db.db.insert(schema.decisions).values({
     intentId: intent!.id,
@@ -80,8 +80,8 @@ beforeAll(async () => {
     checks: [],
     charterHash: "c",
     explanation: "allowed",
-    txId: "0.0.9@1.0",
-    txStatus: "SUCCESS",
+    txId: txHash(9),
+    txStatus: "success",
     createdAt: minsAgo(3),
   });
 
@@ -96,21 +96,19 @@ beforeAll(async () => {
     { tick: t0, at: minsAgo(120), kind: "tick_end", ms: 999, detail: { vaultsRead: 0, cardsEvaluated: 0, triggers: 0, decisions: 0, durationMs: 999, error: null } },
     { tick: t1, at: minsAgo(10), kind: "tick_start" },
     { tick: t1, at: minsAgo(10), kind: "lock", detail: { acquired: true } },
-    { tick: t1, at: minsAgo(10), kind: "price_read", ms: 50, detail: { tokenId: TOKEN, priceHbar: 0.02 } },
-    { tick: t1, at: minsAgo(10), kind: "price_read", ms: 70, detail: { tokenId: BOB_TOKEN, priceHbar: 0.5 } },
-    { tick: t1, at: minsAgo(10), kind: "vault_read", ...a, ms: 200, detail: { vault: ALICE_VAULT, balanceHbar: 15 } },
+    { tick: t1, at: minsAgo(10), kind: "price_read", ms: 50, detail: { tokenId: TOKEN, priceEth: 0.02 } },
+    { tick: t1, at: minsAgo(10), kind: "price_read", ms: 70, detail: { tokenId: BOB_TOKEN, priceEth: 0.5 } },
+    { tick: t1, at: minsAgo(10), kind: "vault_read", ...a, ms: 200, detail: { vault: ALICE_VAULT, balanceEth: 1.5 } },
     { tick: t1, at: minsAgo(10), kind: "card_eval", ...a, cardId: aliceCard, detail: { tokenId: TOKEN, outcome: "trigger" } },
     { tick: t1, at: minsAgo(10), kind: "charter_check", ...a, cardId: aliceCard, detail: { name: "per_trade_limit", pass: true, detail: "ok" } },
-    { tick: t1, at: minsAgo(10), kind: "decision", ...a, cardId: aliceCard, detail: { verdict: "allow", rule: null, intentId: intent!.id, tokenId: TOKEN, amountHbar: 1 } },
-    { tick: t1, at: minsAgo(10), kind: "swap_sent", ...a, cardId: aliceCard, ms: 900, detail: { intentId: intent!.id, txId: "0.0.9@1.0", txStatus: "SUCCESS", amountHbar: 1 } },
-    { tick: t1, at: minsAgo(10), kind: "hcs_write", ...a, cardId: aliceCard, ms: 300, detail: { type: "decision", sequence: 7 } },
-    { tick: t1, at: minsAgo(10), kind: "error", status: "fail", ...a, detail: { category: "mirror", where: "schedule_read", message: "HTTP 503" } },
-    { tick: t1, at: minsAgo(10), kind: "vault_read", ...b, ms: 400, detail: { vault: BOB_VAULT, balanceHbar: 99 } },
+    { tick: t1, at: minsAgo(10), kind: "decision", ...a, cardId: aliceCard, detail: { verdict: "allow", rule: null, intentId: intent!.id, tokenId: TOKEN, amountEth: 1 } },
+    { tick: t1, at: minsAgo(10), kind: "swap_sent", ...a, cardId: aliceCard, ms: 900, detail: { intentId: intent!.id, txId: txHash(9), txStatus: "success", amountEth: 1 } },
+    { tick: t1, at: minsAgo(10), kind: "error", status: "fail", ...a, detail: { category: "rpc", where: "vault_read", message: "HTTP 503" } },
+    { tick: t1, at: minsAgo(10), kind: "vault_read", ...b, ms: 400, detail: { vault: BOB_VAULT, balanceEth: 9.9 } },
     { tick: t1, at: minsAgo(10), kind: "card_eval", status: "skip", ...b, cardId: bobCard, detail: { tokenId: BOB_TOKEN, outcome: "no_trigger" } },
-    { tick: t1, at: minsAgo(10), kind: "decision", ...b, cardId: bobCard, detail: { verdict: "refuse", rule: "daily_cap", intentId: randomUUID(), tokenId: BOB_TOKEN, amountHbar: 2 } },
-    { tick: t1, at: minsAgo(10), kind: "hcs_write", status: "fail", ...b, cardId: bobCard, detail: { type: "decision", sequence: null, category: "hcs", error: "INVALID_TOPIC_ID" } },
-    { tick: t1, at: minsAgo(10), kind: "error", status: "fail", ...b, detail: { category: "hcs", where: "hcs_write", message: "INVALID_TOPIC_ID" } },
-    { tick: t1, at: minsAgo(10), kind: "tick_end", ms: 100, detail: { vaultsRead: 2, cardsEvaluated: 2, triggers: 1, decisions: 2, durationMs: 100, error: "hcs" } },
+    { tick: t1, at: minsAgo(10), kind: "decision", ...b, cardId: bobCard, detail: { verdict: "refuse", rule: "daily_cap", intentId: randomUUID(), tokenId: BOB_TOKEN, amountEth: 2 } },
+    { tick: t1, at: minsAgo(10), kind: "error", status: "fail", ...b, detail: { category: "swap", where: "swap_send", message: "execution reverted" } },
+    { tick: t1, at: minsAgo(10), kind: "tick_end", ms: 100, detail: { vaultsRead: 2, cardsEvaluated: 2, triggers: 1, decisions: 2, durationMs: 100, error: "swap" } },
     { tick: t2, at: minsAgo(5), kind: "tick_start" },
     { tick: t2, at: minsAgo(5), kind: "tick_end", ms: 300, detail: { vaultsRead: 0, cardsEvaluated: 0, triggers: 0, decisions: 0, durationMs: 300, error: null } },
     { tick: t3, at: minsAgo(5), kind: "lock", status: "skip", detail: { acquired: false } },
@@ -137,7 +135,6 @@ describe("GET /agent/events", () => {
     expect(body.cursor).toBe(ids[0]);
     expect(body.events.filter((e) => e.scope === "owner").map((e) => e.kind)).toEqual([
       "error",
-      "hcs_write",
       "swap_sent",
       "decision",
       "charter_check",
@@ -146,7 +143,7 @@ describe("GET /agent/events", () => {
     ]);
     expect(body.events.filter((e) => e.scope === "owner").every((e) => e.vault === ALICE_VAULT || e.vault === null)).toBe(true);
     // Bob's price read is global, but it would tell Alice which token Bob watches.
-    expect(body.events.filter((e) => e.kind === "price_read").map((e) => e.detail)).toEqual([{ tokenId: TOKEN, priceHbar: 0.02 }]);
+    expect(body.events.filter((e) => e.kind === "price_read").map((e) => e.detail)).toEqual([{ tokenId: TOKEN, priceEth: 0.02 }]);
     expect(res.body).not.toContain(bob.accountId);
     expect(res.body).not.toContain(BOB_VAULT);
     expect(res.body).not.toContain(bobCard);
@@ -156,7 +153,7 @@ describe("GET /agent/events", () => {
   it("scopes the other way too", async () => {
     const res = await get("/agent/events", cookie.bob);
     const body = AgentEventsResponseSchema.parse(res.json());
-    expect(body.events.filter((e) => e.scope === "owner").map((e) => e.kind)).toEqual(["error", "hcs_write", "decision", "card_eval", "vault_read"]);
+    expect(body.events.filter((e) => e.scope === "owner").map((e) => e.kind)).toEqual(["error", "decision", "card_eval", "vault_read"]);
     expect(res.body).not.toContain(alice.accountId);
     expect(res.body).not.toContain(ALICE_VAULT);
     expect(res.body).not.toContain(aliceCard);
@@ -209,15 +206,13 @@ describe("GET /agent/summary", () => {
     expect(s.ticks).toMatchObject({ count: 2, perMin: 0.2, p50Ms: 200, p95Ms: 290, skipped: 1 });
     expect(Date.parse(s.ticks.lastAt!)).toBeGreaterThan(Date.now() - 6 * 60_000);
     // Her vault read (200 ms) and the price read of her token (50 ms); p95 = 50 + 0.95 * 150.
-    expect(s.mirrorReads).toEqual({ count: 2, failed: 0, p95Ms: 193 });
+    expect(s.rpcReads).toEqual({ count: 2, failed: 0, p95Ms: 193 });
     expect(s.cardsEvaluated).toBe(1);
     expect(s.triggers).toBe(1);
     expect(s.decisions).toEqual({ allow: 1, ask: 0, refuse: 0 });
     expect(s.swaps).toEqual({ sent: 1, ok: 1, failed: 0, unknown: 0 });
-    expect(s.schedules).toEqual({ created: 0, deleted: 0, failed: 0 });
-    expect(s.hcs).toEqual({ writes: 1, failures: 0 });
-    expect(s.feesHbar).toBe(0.061);
-    expect(s.errors).toEqual({ mirror: 1, hcs: 0, swap: 0, other: 0 });
+    expect(s.feesEth).toBe(0.00002);
+    expect(s.errors).toEqual({ rpc: 1, swap: 0, other: 0 });
     expect(s.cards).toHaveLength(1);
     const card = s.cards[0]!;
     expect(card).toMatchObject({ id: aliceCard, tokenId: TOKEN, status: "armed", lastOutcome: "trigger", lastDecision: { verdict: "allow", rule: null } });
@@ -230,12 +225,11 @@ describe("GET /agent/summary", () => {
   it("gives bob only his numbers", async () => {
     const s = AgentSummarySchema.parse((await get("/agent/summary?range=1h", cookie.bob)).json());
     // His vault read (400 ms) and the price read of his token (70 ms): 70 + 0.95 * 330.
-    expect(s.mirrorReads).toEqual({ count: 2, failed: 0, p95Ms: 384 });
+    expect(s.rpcReads).toEqual({ count: 2, failed: 0, p95Ms: 384 });
     expect(s.decisions).toEqual({ allow: 0, ask: 0, refuse: 1 });
     expect(s.swaps.sent).toBe(0);
-    expect(s.hcs).toEqual({ writes: 0, failures: 1 });
-    expect(s.feesHbar).toBe(0.001);
-    expect(s.errors).toEqual({ mirror: 0, hcs: 1, swap: 0, other: 0 });
+    expect(s.feesEth).toBe(0);
+    expect(s.errors).toEqual({ rpc: 0, swap: 1, other: 0 });
     expect(s.cards.map((c) => [c.id, c.lastOutcome, c.lastTriggerAt, c.lastDecision, c.cooldownLeftMin])).toEqual([[bobCard, "no_trigger", null, null, 0]]);
   });
 

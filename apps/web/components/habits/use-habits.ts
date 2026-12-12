@@ -2,12 +2,11 @@
 
 import { useCallback, useRef, useState } from "react";
 import { api } from "@/lib/client";
-import type { HabitsResponse, Network, ReplayReport } from "@/lib/types";
+import type { HabitsResponse, ReplayReport } from "@/lib/types";
 import { priceRange, runReplay, sameReplay, type PricePoint } from "./model";
 
 export interface Target {
   account: string;
-  network: Network;
 }
 
 export type StageState = "waiting" | "active" | "done" | "skipped" | "error";
@@ -38,13 +37,13 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString
 function initialStages(): Stage[] {
   return [
     { key: "history", label: "Finding the swaps", state: "active", detail: null },
-    { key: "prices", label: "Lining them up with token prices", state: "waiting", detail: null },
+    { key: "prices", label: "Lining them up with stock prices", state: "waiting", detail: null },
     { key: "replay", label: "Looking for a pattern", state: "waiting", detail: null },
   ];
 }
 
-async function fetchPrices(token: string, network: Network, range: { from: string; to: string }): Promise<PricePoint[]> {
-  const q = new URLSearchParams({ token, network, from: range.from, to: range.to });
+async function fetchPrices(token: string, range: { from: string; to: string }): Promise<PricePoint[]> {
+  const q = new URLSearchParams({ token, from: range.from, to: range.to });
   const res = await fetch(`/habits/prices?${q}`, { cache: "no-store" });
   const body = (await res.json().catch(() => null)) as { points?: PricePoint[]; error?: string } | null;
   if (!res.ok || !body?.points) throw new Error(body?.error ?? `Could not read prices (HTTP ${res.status}).`);
@@ -68,7 +67,7 @@ export function useHabitReading() {
 
     let data: HabitsResponse;
     try {
-      const q = new URLSearchParams({ account: target.account, network: target.network, ...(fresh ? { refresh: "1" } : {}) });
+      const q = new URLSearchParams({ account: target.account, ...(fresh ? { refresh: "1" } : {}) });
       data = await api<HabitsResponse>(`/habits?${q}`);
     } catch (err) {
       if (!alive()) return;
@@ -88,7 +87,7 @@ export function useHabitReading() {
     }
 
     const symbols = [...new Set(data.habits.map((h) => h.tokenSymbol))];
-    const label = `Lining them up with ${symbols.length === 1 ? symbols[0] : symbols.length === 2 ? symbols.join(" and ") : "token"} prices`;
+    const label = `Lining them up with ${symbols.length === 1 ? symbols[0] : symbols.length === 2 ? symbols.join(" and ") : "stock"} prices`;
     setReading({ phase: "reading", target, stages: set("prices", { state: "active", label }) });
     const prices: Record<string, PriceState> = {};
     let pointCount = 0;
@@ -100,7 +99,7 @@ export function useHabitReading() {
           return;
         }
         try {
-          const points = await fetchPrices(h.habit.token, target.network, range);
+          const points = await fetchPrices(h.habit.token, range);
           pointCount += points.length;
           prices[h.evidenceHash] = { points, error: null, agrees: null, clientReplay: null };
         } catch (err) {
@@ -112,7 +111,7 @@ export function useHabitReading() {
     const priceErrors = Object.values(prices).filter((p) => p.error).length;
     set("prices", {
       state: priceErrors === data.habits.length ? "error" : "done",
-      detail: `${plural(pointCount, "price point")} for ${plural(data.habits.length, "token")}`,
+      detail: `${plural(pointCount, "price point")} for ${plural(data.habits.length, "stock")}`,
     });
     setReading({ phase: "reading", target, stages: set("replay", { state: "active" }) });
 

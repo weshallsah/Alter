@@ -7,8 +7,7 @@ try {
   // no .env file; compiling does not need one
 }
 
-// Testnet only. Values come from STEP0_REPORT.md section 4c.
-const HEDERA_TESTNET_CHAIN_ID = 296;
+const BASE_SEPOLIA_CHAIN_ID = 84532;
 
 export default defineConfig({
   solidity: {
@@ -18,16 +17,14 @@ export default defineConfig({
     },
   },
   networks: {
-    hederaTestnet: {
+    baseSepolia: {
       type: "http",
       chainType: "l1",
-      chainId: HEDERA_TESTNET_CHAIN_ID,
+      chainId: BASE_SEPOLIA_CHAIN_ID,
       // configVariable is resolved only when this network is used, so
       // `hardhat compile` works without any keys set.
-      url: configVariable("HEDERA_RPC_URL"),
-      // Demo-only shortcut: the owner key deploys the smart wallet. Must be an ECDSA
-      // key in 0x-prefixed hex for the JSON-RPC relay.
-      accounts: [configVariable("OWNER_KEY")],
+      url: configVariable("BASE_RPC_URL"),
+      // No accounts: there is no static owner key. Owners deploy their own vault from their browser wallet.
     },
   },
 });

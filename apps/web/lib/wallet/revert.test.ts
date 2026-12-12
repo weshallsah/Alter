@@ -1,8 +1,8 @@
 import { walletAbi } from "@alter/chain/abi";
-import { encodeErrorResult, toFunctionSelector } from "viem";
-import { describe, expect, it, vi } from "vitest";
+import { BaseError, encodeErrorResult, toFunctionSelector } from "viem";
+import { describe, expect, it } from "vitest";
 import { plainWalletError, txIdOf } from "./errors";
-import { failedTx, fetchRevertData, mirrorTxId, revertReason, VAULT_ERRORS } from "./revert";
+import { failedTx, revertDataOf, revertReason, VAULT_ERRORS } from "./revert";
 
 type AbiError = Extract<(typeof walletAbi)[number], { type: "error" }>;
 const errors = walletAbi.filter((x): x is AbiError => x.type === "error");
@@ -20,21 +20,24 @@ describe("vault revert reasons", () => {
     expect(revertReason("0xdeadbeef")).toBeNull();
   });
 
-  it("keeps the old wording and adds the reason", () => {
-    const status = { toString: () => "CONTRACT_REVERT_EXECUTED" };
-    const err = failedTx(Object.assign(new Error("receipt for transaction 0.0.5@1.2 contained error status CONTRACT_REVERT_EXECUTED"), { status }), "0.0.5@1.2", VAULT_ERRORS.WalletPaused!.selector);
+  it("keeps the vault-refused wording and adds the reason", () => {
+    const hash = "0xabc123";
+    const err = failedTx(new Error("The transaction reverted on Base Sepolia."), hash, VAULT_ERRORS.WalletPaused!.selector);
     expect(plainWalletError(err)).toBe("The vault refused the call. The vault is paused.");
-    expect(plainWalletError(new Error("CONTRACT_REVERT_EXECUTED"))).toBe("The vault refused the call.");
-    expect(txIdOf(err)).toBe("0.0.5@1.2");
+    expect(plainWalletError(failedTx(new Error("reverted"), hash))).toBe("The vault refused the call.");
+    expect(plainWalletError(new Error("execution reverted"))).toBe("The vault refused the call.");
+    expect(txIdOf(err)).toBe(hash);
   });
 
-  it("asks the mirror node for the revert data with the mirror's ID form", async () => {
-    expect(mirrorTxId("0.0.5@1700000000.000000001")).toBe("0.0.5-1700000000-000000001");
-    const get = vi
-      .fn()
-      .mockResolvedValueOnce(new Response("{}", { status: 404 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ error_message: "0x30cd7471" })));
-    expect(await fetchRevertData("0.0.5@1.2", get as unknown as typeof fetch, 3, 0)).toBe("0x30cd7471");
-    expect(get.mock.calls[0]![0]).toBe("https://testnet.mirrornode.hedera.com/api/v1/contracts/results/0.0.5-1-2");
+  it("finds revert data buried in a viem error", () => {
+    const inner = Object.assign(new BaseError("inner"), { data: "0x30cd7471" });
+    const outer = new BaseError("outer", { cause: inner });
+    expect(revertDataOf(outer)).toBe("0x30cd7471");
+    expect(revertDataOf(new Error("plain"))).toBeNull();
+  });
+
+  it("says plainly what the wallet or the network answered", () => {
+    expect(plainWalletError(new Error("User rejected the request."))).toBe("You declined in your wallet.");
+    expect(plainWalletError(new Error("insufficient funds for gas * price + value"))).toBe("Your account does not have enough ETH to pay the fee.");
   });
 });

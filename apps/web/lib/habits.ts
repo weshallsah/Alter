@@ -5,8 +5,11 @@ import { isSell, type CardConditions, type CardDraft, type EvidenceTrade, type R
 
 const plural = (n: number, one: string, many: string = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** Testnet account with real seeded SaucerSwap buys, offered when an account has nothing to learn from. */
-export const SAMPLE_ACCOUNT = "0.0.11722872";
+/**
+ * An account offered under "Try a sample" when an account has nothing to learn from. Set NEXT_PUBLIC_SAMPLE_ACCOUNT to the
+ * demo vault owner whose seeded trades the api should read; the placeholder falls back to whatever the api serves.
+ */
+export const SAMPLE_ACCOUNT = (process.env.NEXT_PUBLIC_SAMPLE_ACCOUNT || "0x00000000000000000000000000000000005a0c01").toLowerCase();
 
 /** "1 habit found", "2 habits found", "0 habits found in 14 trades". */
 export function habitsHeading(habitCount: number, tradeCount: number): string {
@@ -48,15 +51,15 @@ export function replayTimeline(fires: ReplayReport["fires"], buys: (EvidenceTrad
   return rows.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
 }
 
-/** A Hedera account ID in the form the API accepts: 0.0.1234. */
+/** An account address in the form the API accepts: 0x and 40 hex digits. */
 export function isAccountId(text: string): boolean {
-  return /^0\.0\.\d+$/.test(text.trim());
+  return /^0x[0-9a-fA-F]{40}$/.test(text.trim());
 }
 
-/** "/habits" for the owner's own account, or with the account and network to look at. */
-export function habitsPath(target: { account: string; network: "testnet" | "mainnet" } | null): string {
+/** "/habits" for the owner's own account, or with the account to look at. */
+export function habitsPath(target: { account: string } | null): string {
   if (!target) return "/habits";
-  return `/habits?account=${encodeURIComponent(target.account.trim())}&network=${target.network}`;
+  return `/habits?account=${encodeURIComponent(target.account.trim())}`;
 }
 
 /** The numbers of a draft card the owner may change before arming, as typed text. */
@@ -107,7 +110,7 @@ export function parseEdit(
   if (!Number.isInteger(wait) || wait < 0) return { ok: false, error: "Wait must be a whole number of minutes, 0 or more." };
   if (!Number.isFinite(exposure) || exposure < 0 || exposure > 100) return { ok: false, error: "Max exposure must be from 0 to 100 percent." };
   if (!Number.isFinite(size) || size <= 0 || (sell && size > 100)) {
-    return { ok: false, error: sell ? "Size must be a percent of the holding from 1 to 100." : "Size must be an amount of HBAR greater than 0." };
+    return { ok: false, error: sell ? "Size must be a percent of the holding from 1 to 100." : "Size must be an amount of ETH greater than 0." };
   }
 
   const c = draft.conditions;
@@ -179,7 +182,7 @@ export function periodWords(fromIso: string, toIso: string, timeZone?: string): 
 /** The owner's real buys split into the ones the card matched and the ones it missed, as shares of a bar. */
 export function replayBar(r: Pick<ReplayReport, "coincided" | "missed">): { total: number; matchedPct: number; missedPct: number; label: string } {
   const total = r.coincided + r.missed;
-  if (total === 0) return { total, matchedPct: 0, missedPct: 0, label: "You made no buys of this token in the period." };
+  if (total === 0) return { total, matchedPct: 0, missedPct: 0, label: "You made no buys of this stock in the period." };
   const matchedPct = Math.round((r.coincided / total) * 100);
   return {
     total,

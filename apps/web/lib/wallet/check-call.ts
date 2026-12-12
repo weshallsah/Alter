@@ -17,7 +17,7 @@ export function checkCall(input: unknown, vaultIds: VaultIds): Call {
   }
   const ids = (typeof vaultIds === "string" || vaultIds == null ? [vaultIds] : vaultIds).filter((x): x is string => Boolean(x));
   if (!ids.length) throw new Error("Your vault isn't ready yet, so nothing was signed.");
-  if (!ids.includes(parsed.data.contractId)) {
+  if (!ids.some((id) => id.toLowerCase() === parsed.data.contractId.toLowerCase())) {
     throw new Error(`This call is for ${parsed.data.contractId}, not your vault ${ids[0]}, so it wasn't signed.`);
   }
   return parsed.data;

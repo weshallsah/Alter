@@ -2,7 +2,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "@/components/toast";
-import { resetTokenIconCache } from "@/components/token-icon";
 import type { Suggestion, SuggestionsResponse } from "@/lib/types";
 import type { Wallet } from "@/lib/wallet";
 import { fakeWallet } from "@/test/fake-wallet";
@@ -12,16 +11,24 @@ const api = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/client", async (orig) => ({ ...(await orig<object>()), api }));
 const w = vi.hoisted(() => ({ wallet: null as unknown as Wallet }));
 vi.mock("@/lib/wallet", async (orig) => ({ ...(await orig<object>()), useWallet: () => w.wallet }));
+// The Charter editor (tested with the chat blocks) needs the app's vault state; here it only has to open.
+vi.mock("@/app/(app)/chat/blocks/charter-block", () => ({
+  CharterBlock: ({ propose, onSaved }: { propose?: { dailyCapEth?: number }; onSaved?: () => void }) => (
+    <button type="button" data-testid="charter-editor" data-cap={propose?.dailyCapEth} onClick={() => onSaved?.()}>
+      Sign
+    </button>
+  ),
+}));
 
-const SAUCE = "0.0.1183558";
+const ACME = "0x0000000000000000000000000000000000120f46";
 const suggestion = (id: string, over: Partial<Suggestion> = {}): Suggestion => ({
   id,
-  tokenId: SAUCE,
-  tokenSymbol: "SAUCE",
+  tokenId: ACME,
+  tokenSymbol: "ACME",
   side: "buy",
   conditions: { priceChangePct: -5, windowMin: 240, minMinutesSinceLastTrade: 240, maxExposurePct: 50 },
-  action: { tokenOut: SAUCE, sizeAmount: 1 },
-  sentence: `When SAUCE falls 5% or more within 240 minutes, buy SAUCE with 1 HBAR (${id})`,
+  action: { tokenOut: ACME, sizeAmount: 1 },
+  sentence: `When ACME falls 5% or more within 240 minutes, buy ACME with 1 ETH (${id})`,
   evidence: { fires: 9, scored: 8, wins: 7, winRate: 0.875, medianMovePct: 2.4, horizonMin: 1440, from: "2026-11-06T00:00:00.000Z", to: "2026-12-06T00:00:00.000Z", pricePoints: 640, examples: [] },
   evidenceSentence: "In the last 30 days…",
   waiting: null,
@@ -34,7 +41,6 @@ const data = (...suggestions: Suggestion[]): SuggestionsResponse => ({ suggestio
 
 let refresh: ReturnType<typeof vi.fn<() => void>>;
 beforeEach(() => {
-  resetTokenIconCache();
   api.mockReset();
   refresh = vi.fn<() => void>();
   w.wallet = fakeWallet();
@@ -73,7 +79,7 @@ describe("SuggestionsTile", () => {
     show(data(suggestion("s1"), suggestion("s2", { side: "sell" })));
     const rows = screen.getAllByTestId("suggestion");
     expect(rows).toHaveLength(2);
-    expect(within(rows[0]!).getByText(/buy SAUCE with 1 HBAR \(s1\)/)).toBeTruthy();
+    expect(within(rows[0]!).getByText(/buy ACME with 1 ETH \(s1\)/)).toBeTruthy();
     expect(within(rows[0]!).getByText("Right 7 of 8 times in 30 days · median 2.4% higher 24 h later")).toBeTruthy();
     expect(within(rows[1]!).getByText(/2\.4% lower 24 h later/)).toBeTruthy();
     expect(within(rows[0]!).getByTestId("arm-trigger").textContent).toContain("Accept");
@@ -120,10 +126,62 @@ describe("SuggestionsTile", () => {
   });
 
   it("keeps an accepted rule that still needs a signature, ready to finish", () => {
-    const call = { contractId: "0.0.7001", fn: "setTokenAllowed", args: ["0x01", true], gas: 100000, label: "Let your vault trade SAUCE" };
+    const call = { contractId: "0x0000000000000000000000000000000000001b59", fn: "setTokenAllowed", args: ["0x01", true], gas: 100000, label: "Let your vault trade ACME" };
     show(data(suggestion("s1", { waiting: { cardId: "card-1", calls: [call] } as Suggestion["waiting"] })));
     expect(screen.getByTestId("arm-trigger").textContent).toContain("Sign to finish");
-    expect(screen.getByText(/It still needs your signature to allow SAUCE/)).toBeTruthy();
+    expect(screen.getByText(/It still needs your signature to allow ACME/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Dismiss suggestion/ })).toBeNull();
+  });
+
+  it("shows what the coach found under Fix this, and Apply calls the coach and refreshes the cards", async () => {
+    const CARD = "8d4f9ea6-1b4a-4e3b-a6db-1a590e04a023";
+    const key = `${CARD}:slippage`;
+    const finding = {
+      key,
+      check: "slippage",
+      cardId: CARD,
+      tokenSymbol: "tAAPL",
+      refusals: 2,
+      lastAt: "2026-12-12T15:50:23.000Z",
+      mistake: "Your tAAPL buys of 0.01 ETH are too big for tAAPL's market, which holds only 0.0207 ETH: each buy would push the price about 32.8% against you, and your Charter allows 1%.",
+      fixText: "Apply sets this card to 0.00013 ETH a trade, which fits your limit.",
+      fix: { kind: "resize", cardId: CARD, fromEth: 0.01, toEth: 0.00013 },
+      numbers: {},
+    };
+    api.mockImplementation(async (path: string) => (path === "/coach" ? { findings: [finding] } : {}));
+    const onAccepted = vi.fn();
+    show(data(), { onAccepted });
+    const row = await screen.findByTestId("coach-finding");
+    expect(screen.getByText("Fix this")).toBeTruthy();
+    expect(within(row).getByText(finding.mistake)).toBeTruthy();
+    expect(within(row).getByText("Refused 2 times in the last 7 days.")).toBeTruthy();
+    // With something to fix, the tile does not also say there is nothing to suggest.
+    expect(screen.queryByTestId("suggestions-empty")).toBeNull();
+    fireEvent.click(within(row).getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(within(row).getByText("Applied.")).toBeTruthy());
+    expect(api).toHaveBeenCalledWith(`/coach/${encodeURIComponent(key)}/apply`, "POST");
+    expect(onAccepted).toHaveBeenCalledWith(CARD);
+  });
+
+  it("a fix signed in the wallet opens the Charter editor under the row with what to set", async () => {
+    const finding = { key: "owner:daily_cap", check: "daily_cap", cardId: null, tokenSymbol: null, refusals: 3, lastAt: "2026-12-12T12:00:00.000Z", mistake: "Your cards spent 0.02 ETH today.", fixText: "Apply opens your Charter to raise the daily cap to 0.03 ETH.", fix: { kind: "raise_daily_cap", toEth: 0.03 }, numbers: {} };
+    api.mockImplementation(async (path: string) => {
+      if (path === "/coach") return { findings: [finding] };
+      if (path.endsWith("/apply")) return { applied: null, sign: { what: "daily_cap", toEth: 0.03, hint: "Set your daily cap to 0.03 ETH, then sign in your wallet." } };
+      return {};
+    });
+    show(data());
+    const row = await screen.findByTestId("coach-finding");
+    expect(within(row).getByText("Refused 3 times today.")).toBeTruthy();
+    fireEvent.click(within(row).getByRole("button", { name: "Apply" }));
+    const sign = await within(row).findByTestId("coach-sign");
+    expect(within(sign).getByText("Set your daily cap to 0.03 ETH, then sign in your wallet.")).toBeTruthy();
+    // The editor opens with the proposed cap filled in.
+    expect(within(sign).getByTestId("charter-editor").getAttribute("data-cap")).toBe("0.03");
+    expect(within(row).queryByText("Applied.")).toBeNull();
+    // Once signed and saved, the row settles.
+    fireEvent.click(within(sign).getByTestId("charter-editor"));
+    expect(await within(row).findByText("Applied.")).toBeTruthy();
+    expect(within(row).queryByTestId("coach-sign")).toBeNull();
   });
 });

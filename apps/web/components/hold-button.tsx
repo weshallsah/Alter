@@ -15,7 +15,7 @@ interface HoldButtonProps {
   /** Runs once the pill is full. Throwing drains the pill so the owner can hold again. */
   onComplete: () => Promise<void>;
   disabled?: boolean;
-  /** What holding does, for screen readers ("Hold to sign the 2 HBAR SAUCE buy"). */
+  /** What holding does, for screen readers ("Hold to sign the 0.0001 ETH tAAPL buy"). */
   description: string;
   /** How long a full hold takes. */
   holdMs?: number;

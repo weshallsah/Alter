@@ -2,51 +2,27 @@
 
 import { Coin } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
+import { loadDemoTokens } from "@/lib/demo-tokens";
 import { cx } from "@/lib/cx";
-import { EMPTY_INDEX, type IconIndex, resolveTokenIcon } from "@/lib/token-icons";
+import { resolveTokenIcon } from "@/lib/token-icons";
 
-// One request per page load, shared by every logo on it.
-let pending: Promise<IconIndex> | null = null;
-let loaded: IconIndex | null = null;
-
-function loadIndex(): Promise<IconIndex> {
-  pending ??= fetch("/tokens/icons")
-    .then((r) => (r.ok ? (r.json() as Promise<IconIndex>) : EMPTY_INDEX))
-    .then((i) => (loaded = i && typeof i === "object" && i.byId && i.bySymbol ? i : EMPTY_INDEX))
-    .catch(() => {
-      pending = null; // let the next logo try again
-      return EMPTY_INDEX;
-    });
-  return pending;
-}
-
-/** The logo index, empty until /tokens/icons answers. */
-export function useTokenIconIndex(): IconIndex {
-  const [index, setIndex] = useState<IconIndex>(loaded ?? EMPTY_INDEX);
+/**
+ * A token's logo in a circle, looked up by symbol; a token with no logo, or one that fails to load,
+ * gets a black circle with a coin.
+ */
+export function TokenIcon({ symbol, src: given, size = 32, className }: { symbol?: string | null; /** A logo URL when the caller has one (the stock search); otherwise the symbol is looked up. */ src?: string | null; /** Accepted so callers can pass it; logos are matched by symbol. */ tokenId?: string | null; size?: number; className?: string }) {
+  const shipped = resolveTokenIcon({ symbol });
+  const [looked, setLooked] = useState<string | null>(null);
   useEffect(() => {
-    if (loaded) return setIndex(loaded);
+    if (shipped || given || !symbol) return;
     let live = true;
-    void loadIndex().then((i) => live && setIndex(i));
+    // The test stocks (tAAPL...) carry their real stock's logo from /demo-tokens.
+    loadDemoTokens().then((t) => live && setLooked(t.find((d) => d.symbol === symbol)?.iconUrl ?? null));
     return () => {
       live = false;
     };
-  }, []);
-  return index;
-}
-
-/** For tests: forget the fetched index. */
-export function resetTokenIconCache() {
-  pending = null;
-  loaded = null;
-}
-
-/**
- * A token's logo in a circle, looked up by ID or symbol; a token with no logo, or one that fails to load,
- * gets a black circle with a coin.
- */
-export function TokenIcon({ symbol, tokenId, size = 32, className }: { symbol?: string | null; tokenId?: string | null; size?: number; className?: string }) {
-  const index = useTokenIconIndex();
-  const src = resolveTokenIcon(index, { symbol, tokenId });
+  }, [shipped, given, symbol]);
+  const src = shipped ?? given ?? looked;
   const [broken, setBroken] = useState<string | null>(null);
   if (src && broken !== src) {
     return (

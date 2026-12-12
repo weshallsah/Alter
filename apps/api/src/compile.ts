@@ -10,29 +10,29 @@ import { z } from "zod";
  * runs through matchCard() and evaluate() like every other card.
  */
 export const ExtractionSchema = z.object({
-  isTradingRule: z.boolean().describe("true if the text describes a rule for when to trade a token"),
+  isTradingRule: z.boolean().describe("true if the text describes a rule for when to trade a stock"),
   token: z
     .string()
     .nullable()
-    .describe("the token to trade, exactly as the owner wrote it (a symbol like SAUCE or an ID like 0.0.123); null if not stated"),
-  action: z.enum(["buy", "sell", "other"]).nullable().describe("what the rule does with the token; null if not stated"),
+    .describe("the stock to trade, exactly as the owner wrote it (a symbol like tAAPL or an address like 0xabc...); null if not stated"),
+  action: z.enum(["buy", "sell", "other"]).nullable().describe("what the rule does with the stock; null if not stated"),
   direction: z.enum(["rise", "fall"]).nullable().describe("the price move that triggers the rule; null if not stated"),
   percent: z.number().nullable().describe("size of the price move in percent, as a positive number; null if not stated"),
   windowMinutes: z.number().nullable().describe("time window the move is measured over, converted to minutes; null if not stated"),
-  sizeHbar: z.number().nullable().describe("buy rules: amount to spend per trade, only if stated in HBAR; null otherwise"),
+  sizeEth: z.number().nullable().describe("buy rules: amount to spend per trade, only if stated in ETH; null otherwise"),
   sellPercent: z
     .number()
     .nullable()
-    .describe("sell rules: percent of the held token to sell per trade, only if stated as a percent of the holding; null otherwise"),
+    .describe("sell rules: percent of the held stock to sell per trade, only if stated as a percent of the holding; null otherwise"),
   sizeInOtherUnit: z
     .string()
     .nullable()
-    .describe("if the size was stated in another unit (dollars, percent of balance, token units), quote it here; null otherwise"),
+    .describe("if the size was stated in another unit (dollars, percent of balance, stock units), quote it here; null otherwise"),
   cooldownMinutes: z.number().nullable().describe("minimum minutes between trades of this rule; null if not stated"),
   maxExposurePercent: z
     .number()
     .nullable()
-    .describe("buy rules: stop buying once the token is this percent of the wallet; sell rules: keep at least this percent; null if not stated"),
+    .describe("buy rules: stop buying once the stock is this percent of the wallet; sell rules: keep at least this percent; null if not stated"),
   quotes: z
     .object({
       token: z.string().nullable(),
@@ -94,7 +94,7 @@ export function onlyQuoted(source: string, x: Extraction): Extraction {
     direction: quoted(source, q.move) ? x.direction : null,
     percent: quoted(source, q.move, x.percent) ? x.percent : null,
     windowMinutes: quoted(source, q.window) ? x.windowMinutes : null,
-    sizeHbar: quoted(source, q.size, x.sizeHbar) ? x.sizeHbar : null,
+    sizeEth: quoted(source, q.size, x.sizeEth) ? x.sizeEth : null,
     sellPercent: quoted(source, q.size, x.sellPercent) ? x.sellPercent : null,
     cooldownMinutes: quoted(source, q.cooldown) ? x.cooldownMinutes : null,
     maxExposurePercent: quoted(source, q.exposure, x.maxExposurePercent) ? x.maxExposurePercent : null,
@@ -114,32 +114,32 @@ export function cardFromExtraction(sourceText: string, raw: Extraction, known: K
     return {
       status: "questions",
       questions: [
-        'I could not read that as a trading rule. Try: "when SAUCE falls 2% within 10 minutes, buy 1 HBAR of it" or "when SAUCE rises 3% within 1 hour, sell 25% of it".',
+        'I could not read that as a trading rule. Try: "when tAAPL falls 2% within 10 minutes, buy 0.001 ETH of it" or "when tAAPL rises 3% within 1 hour, sell 25% of it".',
       ],
     };
   }
   if (x.action === "other") {
-    questions.push("Cards buy a token with the wallet's HBAR or sell it for HBAR. Should this card buy or sell, and when?");
+    questions.push("Cards buy a stock with the vault's ETH or sell it for ETH. Should this card buy or sell, and when?");
   }
   // Not stated: a buy, as every card was before selling existed.
   const sell = x.action === "sell";
 
   let token: KnownToken | undefined;
   if (!x.token) {
-    questions.push(`Which token should this card watch and ${sell ? "sell" : "buy"}?`);
+    questions.push(`Which stock should this card watch and ${sell ? "sell" : "buy"}?`);
   } else {
     const wanted = x.token.trim().replace(/^\$/, "").toLowerCase();
     const byId = known.find((k) => sameTokenId(k.tokenId, wanted));
-    // Testnet has several tokens per symbol: a symbol that names more than one known token is asked about, never guessed.
+    // Several tokens may share a symbol: a symbol that names more than one known token is asked about, never guessed.
     const bySymbol = known.filter((k, i) => k.symbol.toLowerCase() === wanted && known.findIndex((o) => sameTokenId(o.tokenId, k.tokenId)) === i);
     token = byId ?? (bySymbol.length === 1 ? bySymbol[0] : undefined);
     if (!token && TokenIdSchema.safeParse(wanted).success) token = { tokenId: wanted, symbol: wanted };
     if (!token && bySymbol.length > 1) {
       const list = bySymbol.map((k) => k.tokenId).join(" or ");
-      questions.push(`More than one token is called ${bySymbol[0]!.symbol}: ${list}. Which one do you mean?`);
+      questions.push(`More than one stock is called ${bySymbol[0]!.symbol}: ${list}. Which one do you mean?`);
     } else if (!token) {
       const list = known.map((k) => `${k.symbol} (${k.tokenId})`).join(", ") || "none yet";
-      questions.push(`I don't know the token "${x.token}". Tokens I know: ${list}. Which Hedera token ID (0.0.x) do you mean?`);
+      questions.push(`I don't know the stock "${x.token}". Stocks I know: ${list}. Which stock address (0x...) do you mean?`);
     }
   }
 
@@ -157,11 +157,11 @@ export function cardFromExtraction(sourceText: string, raw: Extraction, known: K
           : 'What percent of the holding should each sale sell? For example: "sell 25% of it".',
       );
     }
-  } else if (!x.sizeHbar || x.sizeHbar <= 0) {
+  } else if (!x.sizeEth || x.sizeEth <= 0) {
     questions.push(
       x.sizeInOtherUnit
-        ? `Sizes are set in HBAR, and you wrote "${x.sizeInOtherUnit}". How many HBAR should each trade spend?`
-        : "How many HBAR should each trade spend?",
+        ? `Sizes are set in ETH, and you wrote "${x.sizeInOtherUnit}". How many ETH should each trade spend?`
+        : "How many ETH should each trade spend?",
     );
   }
   if (questions.length > 0 || !token) return { status: "questions", questions };
@@ -178,7 +178,7 @@ export function cardFromExtraction(sourceText: string, raw: Extraction, known: K
     if (exposure === null || exposure < 0) exposure = 0;
   } else if (exposure === null || exposure <= 0) {
     exposure = CARD_MAX_EXPOSURE_PCT;
-    assumptions.push(`You gave no exposure limit, so the card stops once the token is ${CARD_MAX_EXPOSURE_PCT}% of the wallet.`);
+    assumptions.push(`You gave no exposure limit, so the card stops once the stock is ${CARD_MAX_EXPOSURE_PCT}% of the wallet.`);
   }
 
   const parsed = CardInputSchema.safeParse({
@@ -189,7 +189,7 @@ export function cardFromExtraction(sourceText: string, raw: Extraction, known: K
       minMinutesSinceLastTrade: Math.round(cooldown),
       maxExposurePct: exposure,
     },
-    action: sell ? { side: "sell", tokenOut: token.tokenId, sellPct: x.sellPercent! } : { tokenOut: token.tokenId, sizeAmount: x.sizeHbar! },
+    action: sell ? { side: "sell", tokenOut: token.tokenId, sellPct: x.sellPercent! } : { tokenOut: token.tokenId, sizeAmount: x.sizeEth! },
   });
   if (!parsed.success) return { status: "questions", questions: plainIssues(parsed.error) };
   return { status: "ok", card: parsed.data, sentence: renderCard(parsed.data, token.symbol), tokenSymbol: token.symbol, assumptions };

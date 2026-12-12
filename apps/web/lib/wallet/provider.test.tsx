@@ -4,14 +4,13 @@ import { ToastProvider } from "@/components/toast";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WalletBackend } from "./backend";
 
-const backend = vi.hoisted(() => ({ execute: vi.fn(), restore: vi.fn(async () => "0.0.42") }));
-vi.mock("./config", async (orig) => ({ ...(await orig<object>()), walletConfigured: true }));
-vi.mock("./walletconnect", () => ({ createWalletConnectBackend: async () => backend as unknown as WalletBackend }));
+const backend = vi.hoisted(() => ({ execute: vi.fn(), restore: vi.fn(async () => "0x000000000000000000000000000000000000002a") }));
+vi.mock("./injected-backend", () => ({ createInjectedBackend: async () => backend as unknown as WalletBackend }));
 
 import { CANCELLED, WalletProvider, useWallet, type Wallet } from "./provider";
 
-const me = { accountId: "0.0.42", evmAddress: "0x00000000000000000000000000000000000000aa", vault: { contractId: "0.0.7001", address: "0x1234567890abcdef1234567890abcdef12345678", ownerAccountId: "0.0.42", ownerEvm: "0x00000000000000000000000000000000000000aa", deployTx: "0x", url: "" } };
-const pause = { contractId: "0.0.7001", fn: "setPaused" as const, args: [true], gas: 100_000, label: "Pause" };
+const me = { accountId: "0x000000000000000000000000000000000000002a", evmAddress: "0x00000000000000000000000000000000000000aa", vault: { contractId: "0x0000000000000000000000000000000000001b59", address: "0x1234567890abcdef1234567890abcdef12345678", ownerAccountId: "0x000000000000000000000000000000000000002a", ownerEvm: "0x00000000000000000000000000000000000000aa", deployTx: "0x", url: "" } };
+const pause = { contractId: "0x0000000000000000000000000000000000001b59", fn: "setPaused" as const, args: [true], gas: 100_000, label: "Pause" };
 
 async function mount(): Promise<{ current: Wallet }> {
   const ref = { current: null as unknown as Wallet };
@@ -32,7 +31,7 @@ async function mount(): Promise<{ current: Wallet }> {
 }
 
 beforeEach(() => {
-  backend.execute.mockReset().mockResolvedValue("0.0.42@1.1");
+  backend.execute.mockReset().mockResolvedValue("0x000000000000002a000000000000000100000000000000010000000000000000");
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(me))));
 });
 afterEach(() => {
@@ -43,24 +42,24 @@ afterEach(() => {
 describe("WalletProvider.signCall", () => {
   it("signs a call on the signed-in vault", async () => {
     const w = await mount();
-    await act(async () => expect(await w.current.signCall(pause)).toBe("0.0.42@1.1"));
+    await act(async () => expect(await w.current.signCall(pause)).toBe("0x000000000000002a000000000000000100000000000000010000000000000000"));
     expect(backend.execute).toHaveBeenCalledTimes(1);
   });
 
   it("never hands a call on another contract to the wallet", async () => {
     const w = await mount();
     await act(async () => {
-      await expect(w.current.signCall({ ...pause, contractId: "0.0.666" })).rejects.toThrow(/not your vault/);
+      await expect(w.current.signCall({ ...pause, contractId: "0x000000000000000000000000000000000000029a" })).rejects.toThrow(/not your vault/);
     });
     expect(backend.execute).not.toHaveBeenCalled();
   });
 
   it("checks against a vault passed in, for one deployed a moment ago", async () => {
     const w = await mount();
-    const fresh = { ...pause, contractId: "0.0.8000" };
+    const fresh = { ...pause, contractId: "0x0000000000000000000000000000000000001f40" };
     await act(async () => {
       await expect(w.current.signCall(fresh)).rejects.toThrow(/not your vault/);
-      expect(await w.current.signCall(fresh, { vault: "0.0.8000" })).toBe("0.0.42@1.1");
+      expect(await w.current.signCall(fresh, { vault: "0x0000000000000000000000000000000000001f40" })).toBe("0x000000000000002a000000000000000100000000000000010000000000000000");
     });
   });
 
@@ -94,7 +93,7 @@ describe("WalletProvider.signCall", () => {
       expect(((await settled) as Error).message).toBe(CANCELLED);
     });
     await act(async () => {
-      answer("0.0.42@9.9");
+      answer("0x000000000000002a000000000000000900000000000000090000000000000000");
       await new Promise((r) => setTimeout(r, 0));
     });
     return w;
@@ -103,9 +102,9 @@ describe("WalletProvider.signCall", () => {
   it("runs the operation's commit when the wallet signs after Cancel", async () => {
     const onLate = vi.fn();
     const w = await cancelThenSign({ onLate });
-    expect(onLate).toHaveBeenCalledWith("0.0.42@9.9");
+    expect(onLate).toHaveBeenCalledWith("0x000000000000002a000000000000000900000000000000090000000000000000");
     await screen.findByText("Your wallet signed after all.");
-    expect(screen.getByRole("link", { name: "View" }).getAttribute("href")).toBe("https://hashscan.io/testnet/transaction/0.0.42-9-9");
+    expect(screen.getByRole("link", { name: "View" }).getAttribute("href")).toBe("https://sepolia.basescan.org/tx/0x000000000000002a000000000000000900000000000000090000000000000000");
     expect(w.current.lateSigns).toBe(0);
   });
 
@@ -119,7 +118,7 @@ describe("WalletProvider.signCall", () => {
   it("stays quiet when the wallet answers before any Cancel", async () => {
     const onLate = vi.fn();
     const w = await mount();
-    await act(async () => expect(await w.current.signCall(pause, { onLate })).toBe("0.0.42@1.1"));
+    await act(async () => expect(await w.current.signCall(pause, { onLate })).toBe("0x000000000000002a000000000000000100000000000000010000000000000000"));
     expect(onLate).not.toHaveBeenCalled();
     expect(screen.queryByText("Your wallet signed after all.")).toBeNull();
     expect(w.current.lateSigns).toBe(0);

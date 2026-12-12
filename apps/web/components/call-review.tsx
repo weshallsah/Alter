@@ -3,8 +3,10 @@
 import { type ReactNode, useState } from "react";
 import { useAdvanced } from "@/lib/advanced";
 import { cx } from "@/lib/cx";
+import { shortAddress } from "@/lib/address";
 import { describeCall, type ReviewCall } from "@/lib/describe-call";
 import { txUrl } from "@/lib/vault-calls";
+import { basescanAddress } from "@/lib/wallet/config";
 import "@/components/tx/tx.css";
 
 type Notes = { token?: string; minOut?: string; sold?: string };
@@ -93,14 +95,14 @@ function CallBox({ call: c, index = 0, total = 1, payer, txId, notes, exact }: I
             <Value mono={r.mono}>{r.value}</Value>
           </Line>
         ))}
-        {c.payableHbar && c.fn !== "deposit" ? (
+        {c.payableEth && c.fn !== "deposit" ? (
           <Line label="Sends">
-            <Value>{c.payableHbar} HBAR</Value>
+            <Value>{c.payableEth} ETH</Value>
           </Line>
         ) : null}
         {payer ? (
           <Line label="Fee paid by">
-            <Value mono>{payer}</Value>
+            <Value mono>{shortAddress(payer)}</Value>
           </Line>
         ) : null}
         {txId ? (
@@ -116,7 +118,7 @@ function CallBox({ call: c, index = 0, total = 1, payer, txId, notes, exact }: I
               <Value mono>{signature}</Value>
             </Line>
             <Line label="Contract">
-              <a href={`https://hashscan.io/testnet/contract/${c.contractId}`} target="_blank" rel="noreferrer" className="font-mono text-[12.5px] break-all text-[var(--tx-ink)] underline-offset-2 hover:underline">
+              <a href={basescanAddress(c.contractId)} target="_blank" rel="noreferrer" className="font-mono text-[12.5px] break-all text-[var(--tx-ink)] underline-offset-2 hover:underline">
                 {c.contractId}
               </a>
             </Line>

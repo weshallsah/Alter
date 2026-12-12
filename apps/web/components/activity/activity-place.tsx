@@ -15,7 +15,7 @@ import { cx } from "@/lib/cx";
 import { exitFast, spring } from "@/lib/motion";
 import type { DecisionRow, Verdict } from "@/lib/types";
 import { useUsdRate } from "@/lib/usd";
-import { hbarText } from "@/lib/vault-calls";
+import { ethText } from "@/lib/vault-calls";
 import { useWallet } from "@/lib/wallet";
 import { everyText, HeartbeatLine } from "./heartbeat-panel";
 import { agoText } from "./scale";
@@ -34,7 +34,7 @@ const FILTERS: { id: Filter; label: string; dot?: string }[] = [
   { id: "refuse", label: "Refused", dot: "bg-refuse" },
 ];
 
-/** Every decision for your vault, newest first, as the agent wrote it to HCS. Reached from Dashboard's "View all". */
+/** Every decision for your vault, newest first, as the agent decided it. Reached from Dashboard's "View all". */
 export function ActivityPlace() {
   const wallet = useWallet();
   const signedIn = Boolean(wallet.me);
@@ -61,7 +61,7 @@ export function ActivityPlace() {
         <PlaceState
           illustration="welcome"
           title="Connect your wallet to see what your agent did."
-          hint="Every decision is written to Hedera, and each one links to it."
+          hint="Every decision is recorded, and each trade links to Basescan."
           action={<ConnectTray />}
         />
       ) : (
@@ -155,7 +155,7 @@ function LogTile({
           </Loading>
         )
       ) : data.length === 0 ? (
-        <p className="mt-4 text-[15px] leading-[1.4] text-sub">No decisions yet. When a card fires, what Alter did shows up here, with its proof on Hedera.</p>
+        <p className="mt-4 text-[15px] leading-[1.4] text-sub">No decisions yet. When a card fires, what Alter did shows up here, with its trade on Basescan.</p>
       ) : rows.length === 0 ? (
         <p className="mt-4 text-[15px] leading-[1.4] text-sub">Nothing matches these filters.</p>
       ) : (
@@ -180,7 +180,7 @@ function LogTile({
   );
 }
 
-/** A decision in the "Recent trades" style: who acted, what happened and why, the amount, and its proof on HashScan. */
+/** A decision in the "Recent trades" style: who acted, what happened and why, the amount, and its proof on Basescan. */
 function LogRow({ d, rate, now }: { d: DecisionRow; rate: number | null; now: number }) {
   const advanced = useAdvanced();
   const wallet = useWallet();
@@ -218,10 +218,10 @@ function LogRow({ d, rate, now }: { d: DecisionRow; rate: number | null; now: nu
         </div>
       </div>
       <div className="flex-none text-right">
-        <p className={cx("text-[16px] leading-5 font-medium tabular-nums", done ? "text-ink" : "text-sub")}>
-          {tradeUsd(d, rate)}
-        </p>
-        <p className="text-[13px] leading-[18px] text-sub tabular-nums">{hbarText(d.intent.amountIn)} HBAR</p>
+        {tradeUsd(d, rate) ? (
+          <p className={cx("text-[16px] leading-5 font-medium tabular-nums", done ? "text-ink" : "text-sub")}>{tradeUsd(d, rate)}</p>
+        ) : null}
+        <p className={tradeUsd(d, rate) ? "text-[13px] leading-[18px] text-sub tabular-nums" : cx("text-[16px] leading-5 font-medium tabular-nums", done ? "text-ink" : "text-sub")}>{ethText(d.intent.amountIn)} ETH</p>
       </div>
     </div>
   );
@@ -230,20 +230,11 @@ function LogRow({ d, rate, now }: { d: DecisionRow; rate: number | null; now: nu
 function Proof({ d }: { d: DecisionRow }) {
   const advanced = useAdvanced();
   const shown = shownVerdict(d);
-  const proof = d.hcsMessageUrl ?? d.hcsUrl;
   return (
     <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-[13px] leading-[18px]">
-      {proof && d.hcsSequence !== null ? (
-        <a href={proof} target="_blank" rel="noreferrer" className="more">
-          {advanced ? <span className="font-mono text-[12px]">HCS #{d.hcsSequence}</span> : "Proof on HashScan"}
-          <ArrowUpRight size={12} weight="bold" aria-hidden="true" />
-        </a>
-      ) : (
-        <span className="text-sub">{advanced ? "Not on HCS yet" : "Proof on its way"}</span>
-      )}
       {d.txUrl ? (
         <a href={d.txUrl} target="_blank" rel="noreferrer" className="more">
-          {shown.rule === "onchain_rejected" ? "Rejected trade" : "Trade on HashScan"}
+          {shown.rule === "onchain_rejected" ? "Rejected trade" : "Trade on Basescan"}
           <ArrowUpRight size={12} weight="bold" aria-hidden="true" />
         </a>
       ) : null}

@@ -13,7 +13,7 @@ import {
   suggestRules,
 } from "./suggest.js";
 
-const TOKEN = "0.0.1183558";
+const TOKEN = "0x0000000000000000000000000000000000120f46";
 const H = 3_600_000;
 const T0 = Date.parse("2026-11-01T00:00:00Z");
 const at = (ms: number) => new Date(ms).toISOString();
@@ -35,7 +35,7 @@ function dipThenRecover(days: number): PricePoint[] {
   return out;
 }
 
-/** The mirror image: a sharp 6% rise, then a slow fall to 2% under the day before. Selling the rise is right. */
+/** The opposite: a sharp 6% rise, then a slow fall to 2% under the day before. Selling the rise is right. */
 function spikeThenFade(days: number): PricePoint[] {
   const out: PricePoint[] = [];
   for (let d = 0; d < days; d++) {
@@ -65,12 +65,12 @@ describe("candidateRules", () => {
     }
   });
 
-  it("sizes a buy at half the per-trade limit, between 0.5 and 5 HBAR", () => {
-    expect(suggestedBuySize(4)).toBe(2);
-    expect(suggestedBuySize(0.4)).toBe(0.5);
-    expect(suggestedBuySize(100)).toBe(5);
-    expect(suggestedBuySize(null)).toBe(1);
-    expect(suggestedBuySize(0)).toBe(1);
+  it("sizes a buy at half the per-trade limit, between 0.00005 and 0.001 ETH", () => {
+    expect(suggestedBuySize(0.0004)).toBe(0.0002);
+    expect(suggestedBuySize(0.00004)).toBe(0.00005);
+    expect(suggestedBuySize(1)).toBe(0.001);
+    expect(suggestedBuySize(null)).toBe(0.0001);
+    expect(suggestedBuySize(0)).toBe(0.0001);
   });
 
   it("keys a rule by token, side and every number", () => {
@@ -116,12 +116,12 @@ describe("scoreRule", () => {
 
 describe("suggestRules", () => {
   it("suggests buying the dip, not selling the rise, when dips recover", () => {
-    const out = suggestRules(TOKEN, dipThenRecover(30), { maxTradeAmount: 4 });
+    const out = suggestRules(TOKEN, dipThenRecover(30), { maxTradeAmount: 0.0016 });
     expect(out).toHaveLength(1);
     const [s] = out;
     expect(s!.side).toBe("buy");
     expect(s!.conditions.priceChangePct).toBeLessThan(0);
-    expect(s!.action).toEqual({ tokenOut: TOKEN, sizeAmount: 2 });
+    expect(s!.action).toEqual({ tokenOut: TOKEN, sizeAmount: 0.0008 });
     expect(qualifies(s!.evidence)).toBe(true);
     expect(s!.ruleKey).toBe(ruleKeyOf(s!));
   });

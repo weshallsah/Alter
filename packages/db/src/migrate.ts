@@ -1,5 +1,4 @@
-import { createDb } from "./client.js";
-import { runMigrations, seedLegacyVault } from "./migrations.js";
+import { runMigrations } from "./migrations.js";
 import { loadRootEnv } from "./node-env.js";
 
 loadRootEnv();
@@ -8,7 +7,8 @@ if (!url) {
   console.error("migrate: DATABASE_URL is not set. Copy .env.example to .env, or set it on the service.");
   process.exit(1);
 }
-const { OWNER_ACCOUNT_ID: legacyOwner, SMART_WALLET_ADDRESS: legacyVault } = process.env;
+// Needed only to migrate a database that still holds rows from before per-user vaults (migration 0003).
+const { OWNER_ACCOUNT_ID: legacyOwner } = process.env;
 try {
   await runMigrations(url, { legacyOwnerAccountId: legacyOwner });
 } catch (err) {
@@ -16,16 +16,3 @@ try {
   process.exit(1);
 }
 console.log("migrations applied");
-
-if (legacyOwner && legacyVault) {
-  const handle = createDb(url);
-  try {
-    const mirrorUrl = process.env.HEDERA_MIRROR_NODE_URL || "https://testnet.mirrornode.hedera.com";
-    const added = await seedLegacyVault(handle.db, { ownerAccountId: legacyOwner, vault: legacyVault, mirrorUrl });
-    console.log(added ? `vault row added for ${legacyOwner}` : `vault row for ${legacyOwner} already present`);
-  } catch (err) {
-    console.warn(`legacy vault row skipped: ${err instanceof Error ? err.message : String(err)}`);
-  } finally {
-    await handle.close();
-  }
-}

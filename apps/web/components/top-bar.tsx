@@ -4,7 +4,7 @@ import { Bell, MagnifyingGlass } from "@phosphor-icons/react";
 import { LayoutGroup, motion } from "motion/react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ConnectTray } from "@/components/connect-tray";
 import { DropdownMenu } from "@/components/ui/dropdown-menu";
 import { Wordmark } from "@/components/wordmark";
@@ -39,6 +39,15 @@ export function NavTabs({ layout }: { layout: "bar" | "row" }) {
   const tabs = PLACES.filter((p) => !p.advanced || advanced);
   const current = ALL_PLACES[placeIndex(pathname)]?.href;
   const row = useRef<HTMLElement>(null);
+  // On phone, a fade on the edge that still has tabs past it, so a cut-off pill reads as scrollable.
+  const [fade, setFade] = useState<"none" | "left" | "right" | "both">("none");
+  const measure = () => {
+    const nav = row.current;
+    if (!nav || layout !== "row") return;
+    const left = nav.scrollLeft > 4;
+    const right = nav.scrollWidth - nav.clientWidth - nav.scrollLeft > 4;
+    setFade(left && right ? "both" : left ? "left" : right ? "right" : "none");
+  };
   // On phone the active pill may sit past the edge; bring it into view.
   useEffect(() => {
     if (layout !== "row") return;
@@ -47,13 +56,29 @@ export function NavTabs({ layout }: { layout: "bar" | "row" }) {
     if (!nav || !on) return;
     const center = () => nav.scrollTo({ left: on.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2 });
     center();
+    measure();
     // Widths change as the font, the Agent tab and the Approvals count arrive.
-    const ro = new ResizeObserver(center);
+    const ro = new ResizeObserver(() => {
+      center();
+      measure();
+    });
     ro.observe(nav.firstElementChild ?? nav);
     return () => ro.disconnect();
   }, [layout, current]);
   return (
-    <nav ref={row} aria-label="Places" className={cx("relative", layout === "row" && "no-scrollbar overflow-x-auto")}>
+    <nav
+      ref={row}
+      aria-label="Places"
+      onScroll={measure}
+      className={cx("relative", layout === "row" && "no-scrollbar overflow-x-auto")}
+      style={
+        fade === "none"
+          ? undefined
+          : {
+              maskImage: `linear-gradient(to right, ${fade === "right" ? "#000" : "transparent"} 0, #000 28px, #000 calc(100% - 28px), ${fade === "left" ? "#000" : "transparent"} 100%)`,
+            }
+      }
+    >
       <LayoutGroup id={group}>
         <ul className={cx("flex items-center gap-2", layout === "row" && "w-max px-4")}>
           {tabs.map((p) => {

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { proxySecretMatches } from "./proxy.js";
 import { harness, signIn, testAccount, type Harness } from "./test/helpers.js";
 
-const a = testAccount("0.0.7401");
+const a = testAccount("t7401");
 const SECRET = "proxy-secret-0123456789";
 const tight = { max: 2, windowMs: 60_000 };
 

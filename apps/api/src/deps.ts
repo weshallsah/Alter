@@ -1,5 +1,6 @@
+import type { Address, ReferencePrice } from "@alter/chain";
 import type { Db } from "@alter/db";
-import type { Habit, Network, PricePoint, Trade } from "@alter/core";
+import type { Habit, PricePoint, Trade } from "@alter/core";
 import type { FastifyRequest } from "fastify";
 import type { ChainOps } from "./chain.js";
 import type { Extraction } from "./compile.js";
@@ -20,12 +21,12 @@ export interface AppDeps {
   sessionCookieName?: string;
   /** Chain reads and the vault deploy. Each missing entry falls back to the live @alter/chain call. */
   chain?: Partial<ChainOps>;
-  /** Pause between chain re-reads while the mirror node catches up. Tests pass a no-op. */
+  /** Pause between chain re-reads while the node catches up. Tests pass a no-op. */
   sleep?: (ms: number) => Promise<void>;
-  /** Read an account's swap history and the price series of the tokens it traded. */
-  history?: (accountId: string, network: Network) => Promise<HistoryResult>;
-  /** Display symbol of a token. Defaults to a mirror-node lookup. */
-  tokenSymbol?: (tokenId: string, network: Network) => Promise<string>;
+  /** Read a vault's own trades and the pool price series of the tokens it traded. */
+  history?: (vault: Address) => Promise<HistoryResult>;
+  /** Display symbol of a token. Defaults to an ERC-20 symbol() read. */
+  tokenSymbol?: (tokenId: string) => Promise<string>;
   /** Ask the LLM to re-word a habit sentence. Absent when no LLM key is set. The result is checked by code. */
   word?: (habit: Habit, tokenSymbol: string, sentence: string) => Promise<string>;
   /** Ask the LLM to read the owner's card text into CardInput fields. Absent when no LLM key is set. */
@@ -34,10 +35,13 @@ export interface AppDeps {
   chat?: ChatModel;
   /** Shared secret the web proxy sends in x-alter-proxy. Defaults to PROXY_SECRET; empty turns the check off (local development). */
   proxySecret?: string;
-  /** Vaults the api may deploy in any 24 hours, across all accounts. Defaults to MAX_DEPLOYS_PER_DAY, then 20. */
-  maxDeploysPerDay?: number;
   /** Overrides of the per-route rate limits (see DEFAULT_LIMITS). */
   rateLimits?: Partial<Record<LimitName, Limit>>;
+  /** Display-only real stock reference prices (Base mainnet Chainlink, read-only). Defaults to the live cached reader. */
+  referencePrices?: () => Promise<ReferencePrice[]>;
+  /** The deployed test tokens the app offers (defaults to docs/base/deployed.json). */
+  stockCatalog?: () => Promise<Array<{ ticker: string; name: string; iconUrl?: string }>>;
+  demoTokens?: () => Array<{ symbol: string; name: string; address: string }>;
   logger?: boolean;
   /** GET /agent/stream: how often it polls agent_events, its heartbeat, and when it ends so the browser reconnects. */
   agentStreamPollMs?: number;
@@ -54,7 +58,7 @@ export interface HistoryResult {
   pricesByToken: Record<string, PricePoint[]>;
   from: string;
   to: string;
-  /** Transaction IDs made by scripts/seed-history.ts (seeded demo data). */
+  /** Transaction hashes made by scripts/seed-history.ts (seeded demo data). */
   seededTxIds?: string[];
 }
 

@@ -1,174 +1,172 @@
 import {
-  Client,
-  ContractExecuteTransaction,
-  ContractId,
-  Hbar,
-  PrivateKey,
-  ReceiptStatusError,
-} from "@hashgraph/sdk";
-import {
-  createPublicClient,
   createWalletClient,
   decodeErrorResult,
-  defineChain,
-  encodeDeployData,
   encodeFunctionData,
-  hexToBytes,
   http,
   type Abi,
   type Hex,
+  type WalletClient,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { walletAbi } from "./abi.js";
-import { assertTestnet, requireEnv } from "./env.js";
-import { getAccount, getContractResult, MirrorError, readContract, type Address } from "./mirror.js";
+import { erc20Abi, walletAbi } from "./abi.js";
+import { builderDataSuffix } from "./builder-code.js";
+import { assertBaseSepolia, chain, publicClient, rpcUrl, type Address, type ChainClient } from "./env.js";
+import { getVaultAllowlist, type LogReadOptions } from "./vault-events.js";
 
-/** DER-encoded (starts with 30) or raw ECDSA hex, with or without 0x. */
-export function parseKey(text: string): PrivateKey {
-  const hex = text.trim().replace(/^0x/, "");
-  return hex.startsWith("30") ? PrivateKey.fromStringDer(hex) : PrivateKey.fromStringECDSA(hex);
+/** A 32-byte private key as 0x hex. Accepts it with or without the 0x prefix. */
+export function normalizeKey(text: string): Hex {
+  const hex = text.trim().replace(/^0x/i, "");
+  if (!/^[0-9a-fA-F]{64}$/.test(hex)) throw new Error("expected a 32-byte private key in hex");
+  return `0x${hex.toLowerCase()}`;
 }
 
-/** A testnet client that signs and pays as one account. */
-export function makeClient(accountId: string, key: string): Client {
-  assertTestnet();
-  const client = Client.forTestnet();
-  client.setOperator(accountId, parseKey(key));
-  // Testnet fees for file and contract transactions can exceed the SDK defaults. (The SDK rejects values above ~21 HBAR.)
-  client.setDefaultMaxTransactionFee(new Hbar(20));
-  return client;
+/**
+ * A wallet client that signs and pays as one account on Base Sepolia (BASE_RPC_URL).
+ * When BUILDER_CODE is set (or `builderCode` is given) every transaction it sends carries the ERC-8021 attribution suffix;
+ * otherwise calldata is unchanged. deployWallet never carries it.
+ */
+export function makeWalletClient(privateKey: string, builderCode: string | undefined = process.env.BUILDER_CODE): WalletClient {
+  assertBaseSepolia();
+  return createWalletClient({
+    account: privateKeyToAccount(normalizeKey(privateKey)),
+    chain,
+    transport: http(rpcUrl()),
+    dataSuffix: builderDataSuffix(builderCode),
+  });
 }
+
+/** The transaction was sent but its receipt never came (e.g. a timeout): it may still have run. */
+export const TX_STATUS_UNKNOWN = "UNKNOWN";
 
 export interface TxOutcome {
   ok: boolean;
+  /** The transaction hash. Empty when the call reverted while being estimated, before anything was sent. */
   txId: string;
-  /** Hedera receipt status, e.g. SUCCESS or CONTRACT_REVERT_EXECUTED. */
-  status: string;
-  /** Decoded revert reason when the contract reverted, e.g. "OverPerTradeLimit(300000000, 200000000)". */
+  status: "success" | "reverted" | typeof TX_STATUS_UNKNOWN;
+  /** Decoded revert reason when the contract reverted, e.g. "OverPerTradeLimit(300000000000000000, 200000000000000000)". */
   revert?: string;
-  /** Why the receipt could not be read, when the status is TX_STATUS_UNKNOWN. */
+  /** Why the receipt could not be read, when the status is UNKNOWN. */
   error?: string;
 }
 
-/** The transaction was submitted but its receipt never came (e.g. a timeout): it may still have run. */
-export const TX_STATUS_UNKNOWN = "UNKNOWN";
-
-export interface CallOptions {
-  gas?: number;
-  payableTinybar?: bigint;
-  /** Transaction memo, public on the network. */
-  memo?: string;
+export interface SendOptions {
+  gas?: bigint;
+  /** Wei sent with a payable call. */
+  value?: bigint;
+  /** Where receipts are read. Default publicClient(). */
+  client?: ChainClient;
+  /** How long to wait for the receipt. Default 60 s. */
+  timeoutMs?: number;
 }
 
-/** Send a state-changing call and wait for its receipt. A revert or a lost receipt is returned with the txId, not thrown. */
-export async function sendContractTx(
-  client: Client,
-  contract: Address,
-  abi: Abi,
-  functionName: string,
-  args: unknown[],
-  opts: CallOptions = {},
-): Promise<TxOutcome> {
-  const data = encodeFunctionData({ abi, functionName, args });
-  const tx = new ContractExecuteTransaction()
-    .setContractId(ContractId.fromEvmAddress(0, 0, contract))
-    .setGas(opts.gas ?? 400_000)
-    .setFunctionParameters(hexToBytes(data));
-  if (opts.payableTinybar) tx.setPayableAmount(Hbar.fromTinybars(opts.payableTinybar.toString()));
-  if (opts.memo) tx.setTransactionMemo(opts.memo);
-  const response = await tx.execute(client);
-  const txId = response.transactionId.toString();
-  try {
-    const receipt = await response.getReceipt(client);
-    return { ok: true, txId, status: receipt.status.toString() };
-  } catch (err) {
-    if (!(err instanceof ReceiptStatusError)) {
-      return { ok: false, txId, status: TX_STATUS_UNKNOWN, error: err instanceof Error ? err.message : String(err) };
+/** The revert data an error carries, decoded against the ABI's custom errors (and Error(string)); the raw data when it matches none. Pure. */
+export function decodeRevert(err: unknown, abi: Abi = walletAbi as Abi): string | undefined {
+  const seen = new Set<unknown>();
+  for (let e: unknown = err; e && typeof e === "object" && !seen.has(e); e = (e as { cause?: unknown }).cause) {
+    seen.add(e);
+    const data = (e as { data?: unknown }).data;
+    const hex = typeof data === "string" ? data : typeof (data as { data?: unknown } | undefined)?.data === "string" ? ((data as { data: string }).data) : undefined;
+    if (hex && /^0x[0-9a-fA-F]{8,}$/.test(hex)) {
+      try {
+        const decoded = decodeErrorResult({ abi, data: hex as Hex });
+        return `${decoded.errorName}(${(decoded.args ?? []).map(String).join(", ")})`;
+      } catch {
+        return hex;
+      }
     }
-    return { ok: false, txId, status: err.status.toString(), revert: await revertReason(txId, abi) };
   }
+  const reason = /reverted with the following reason:\s*([^\n]+)/.exec(String((err as Error | undefined)?.message ?? ""));
+  return reason?.[1]?.trim();
 }
 
-/** Read the revert data from the mirror node and decode it against the ABI's custom errors. */
-export async function revertReason(txId: string, abi: Abi): Promise<string | undefined> {
-  const result = await getContractResult(txId).catch(() => null);
-  const raw = result?.error_message;
-  if (!raw) return undefined;
-  if (!raw.startsWith("0x")) return raw;
+/** Re-run a mined transaction at its block to read why it reverted; undefined when it does not revert there or the node says nothing. */
+export async function revertReason(hash: string, abi: Abi = walletAbi as Abi, client: ChainClient = publicClient()): Promise<string | undefined> {
   try {
-    const decoded = decodeErrorResult({ abi, data: raw as Hex });
-    return `${decoded.errorName}(${(decoded.args ?? []).map(String).join(", ")})`;
-  } catch {
-    return raw;
+    const tx = await client.getTransaction({ hash: hash as Hex });
+    if (!tx.to) return undefined;
+    await client.call({ account: tx.from, to: tx.to, data: tx.input, value: tx.value, blockNumber: tx.blockNumber });
+    return undefined;
+  } catch (err) {
+    return decodeRevert(err, abi);
   }
 }
 
-export const sendWalletTx = (
-  client: Client,
-  wallet: Address,
-  functionName: string,
+/**
+ * Send a state-changing call to a vault and wait for its receipt. A revert, or a receipt that never comes,
+ * is returned (with the hash), not thrown. Any other failure to send (no funds, network down, the wallet said no) is thrown.
+ */
+export async function sendWalletTx(
+  walletClient: WalletClient,
+  vault: Address,
+  fn: string,
   args: unknown[],
-  opts?: CallOptions,
-) => sendContractTx(client, wallet, walletAbi as Abi, functionName, args, opts);
+  opts: SendOptions = {},
+): Promise<TxOutcome> {
+  const client = opts.client ?? publicClient();
+  const data = encodeFunctionData({ abi: walletAbi as Abi, functionName: fn, args });
+  let hash: Hex;
+  try {
+    hash = await walletClient.sendTransaction({
+      account: walletClient.account!,
+      chain,
+      to: vault,
+      data,
+      ...(opts.value !== undefined ? { value: opts.value } : {}),
+      ...(opts.gas !== undefined ? { gas: opts.gas } : {}),
+    });
+  } catch (err) {
+    const revert = decodeRevert(err);
+    if (revert) return { ok: false, txId: "", status: "reverted", revert };
+    throw err;
+  }
+  try {
+    const receipt = await client.waitForTransactionReceipt({ hash, timeout: opts.timeoutMs ?? 60_000 });
+    if (receipt.status === "success") return { ok: true, txId: hash, status: "success" };
+    return { ok: false, txId: hash, status: "reverted", revert: await revertReason(hash, walletAbi as Abi, client) };
+  } catch (err) {
+    return { ok: false, txId: hash, status: TX_STATUS_UNKNOWN, error: err instanceof Error ? err.message : String(err) };
+  }
+}
 
 export interface DeployArgs {
   bytecode: Hex;
   owner: Address;
   agent: Address;
   router: Address;
-  whbar: Address;
+  weth: Address;
   perTradeLimit: bigint;
   dailyCap: bigint;
 }
 
-/** Measured AlterVault deploy is about 1.11M gas; used when the relay cannot estimate. */
-const DEPLOY_GAS_FALLBACK = 1_500_000n;
+export interface Deployed {
+  /** The vault address (same value as `address`; the name is kept to limit churn). */
+  contractId: string;
+  address: Address;
+  txHash: Hex;
+  blockNumber: bigint;
+}
 
-/**
- * Deploy through the JSON-RPC relay (the bytecode is too large for one native
- * transaction, and the relay handles that). `key` is the deployer's ECDSA key.
- */
-export async function deployWallet(key: string, a: DeployArgs): Promise<{ contractId: string; address: Address; txHash: Hex }> {
-  assertTestnet();
-  const chain = defineChain({
-    id: 296,
-    name: "Hedera Testnet",
-    nativeCurrency: { name: "HBAR", symbol: "HBAR", decimals: 18 },
-    rpcUrls: { default: { http: [requireEnv("HEDERA_RPC_URL")] } },
-  });
-  const account = privateKeyToAccount(`0x${parseKey(key).toStringRaw()}`);
-  const transport = http();
-  const publicClient = createPublicClient({ chain, transport });
-  const walletClient = createWalletClient({ account, chain, transport });
-  const args = [a.owner, a.agent, a.router, a.whbar, a.perTradeLimit, a.dailyCap] as const;
-  // Hedera charges at least 80% of the gas limit, so the limit tracks the estimate instead of a fixed 3M.
-  const estimate = await publicClient
-    .estimateGas({ account, data: encodeDeployData({ abi: walletAbi, bytecode: a.bytecode, args }) })
-    .catch(() => DEPLOY_GAS_FALLBACK);
-  const gas = estimate < DEPLOY_GAS_FALLBACK ? (estimate * 6n) / 5n : DEPLOY_GAS_FALLBACK;
+/** Deploy an AlterVault with the wallet client's account paying. Throws when the deploy reverts. */
+export async function deployWallet(walletClient: WalletClient, a: DeployArgs, client: ChainClient = publicClient()): Promise<Deployed> {
+  assertBaseSepolia();
   const txHash = await walletClient.deployContract({
     abi: walletAbi,
     bytecode: a.bytecode,
-    args,
-    gas,
-    gasPrice: await publicClient.getGasPrice(),
+    args: [a.owner, a.agent, a.router, a.weth, a.perTradeLimit, a.dailyCap],
+    account: walletClient.account!,
+    chain,
+    // Trailing bytes would corrupt the constructor arguments: a deploy never carries the Builder Code suffix.
+    dataSuffix: "0x",
   });
-  const receipt = await publicClient.waitForTransactionReceipt({ hash: txHash, timeout: 120_000 });
+  const receipt = await client.waitForTransactionReceipt({ hash: txHash, timeout: 120_000 });
   if (receipt.status !== "success" || !receipt.contractAddress) throw new Error(`deploy transaction ${txHash} failed`);
   const address = receipt.contractAddress.toLowerCase() as Address;
-  // The mirror node shows the new contract a few seconds after consensus.
-  for (let i = 0; i < 10; i++) {
-    try {
-      return { contractId: (await getAccount(address)).account, address, txHash };
-    } catch {
-      await new Promise((r) => setTimeout(r, 1500));
-    }
-  }
-  throw new Error(`deployed ${address} but the mirror node does not show it yet`);
+  return { contractId: address, address, txHash, blockNumber: receipt.blockNumber };
 }
 
 export interface WalletState {
   address: Address;
+  /** Same value as `address`. */
   contractId: string;
   owner: Address;
   agent: Address;
@@ -176,50 +174,44 @@ export interface WalletState {
   perTradeLimit: bigint;
   dailyCap: bigint;
   spentToday: bigint;
-  /** HBAR balance in tinybars. */
+  /** ETH balance in wei. */
   balance: bigint;
+  /** Every token on the vault's allowlist with the vault's balance of it (which may be 0), from the allowlist events and balanceOf. */
   tokens: { tokenId: string; balance: bigint }[];
 }
 
-export async function readWallet(wallet: Address): Promise<WalletState> {
-  const read = (fn: string) => readContract(wallet, walletAbi as Abi, fn);
-  const [owner, agent, paused, perTradeLimit, dailyCap, spentToday, account] = await Promise.all([
-    read("owner"),
-    read("agent"),
-    read("paused"),
-    read("perTradeLimit"),
-    read("dailyCap"),
-    read("spentToday"),
-    getAccount(wallet),
-  ]);
-  return {
-    address: wallet,
-    contractId: account.account,
-    owner: owner as Address,
-    agent: agent as Address,
-    paused: paused as boolean,
-    perTradeLimit: perTradeLimit as bigint,
-    dailyCap: dailyCap as bigint,
-    spentToday: spentToday as bigint,
-    balance: BigInt(account.balance.balance),
-    tokens: (account.balance.tokens ?? []).map((t) => ({ tokenId: t.token_id, balance: BigInt(t.balance) })),
-  };
+export interface ReadWalletOptions extends LogReadOptions {
+  client?: ChainClient;
 }
 
-export const isTokenAllowed = async (wallet: Address, token: Address) =>
-  (await readContract(wallet, walletAbi as Abi, "allowedToken", [token])) as boolean;
+export async function readWallet(vault: Address, opts: ReadWalletOptions = {}): Promise<WalletState> {
+  const client = opts.client ?? publicClient();
+  const read = <T>(functionName: string) => client.readContract({ address: vault, abi: walletAbi as Abi, functionName }) as Promise<T>;
+  const [owner, agent, paused, perTradeLimit, dailyCap, spentToday, balance, allowed] = await Promise.all([
+    read<Address>("owner"),
+    read<Address>("agent"),
+    read<boolean>("paused"),
+    read<bigint>("perTradeLimit"),
+    read<bigint>("dailyCap"),
+    read<bigint>("spentToday"),
+    client.getBalance({ address: vault }),
+    getVaultAllowlist(vault, { ...opts, client }),
+  ]);
+  const tokens = await Promise.all(
+    allowed.map(async (token) => ({
+      tokenId: token as string,
+      balance: await client.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [vault] }),
+    })),
+  );
+  return { address: vault, contractId: vault, owner, agent, paused, perTradeLimit, dailyCap, spentToday, balance, tokens };
+}
 
-/**
- * The vault contract's version: 2 can sell, 1 only buys. Version 1 vaults have no version() function, so the
- * call reverts, which the mirror node answers with HTTP 400. Any other failure is thrown, never taken as 1.
- */
-export async function vaultVersion(wallet: Address): Promise<number> {
-  try {
-    return Number((await readContract(wallet, walletAbi as Abi, "version")) as bigint);
-  } catch (err) {
-    if (err instanceof MirrorError && err.status === 400) return 1;
-    throw err;
-  }
+export const isTokenAllowed = async (vault: Address, token: Address, client: ChainClient = publicClient()) =>
+  (await client.readContract({ address: vault, abi: walletAbi, functionName: "allowedToken", args: [token] })) as boolean;
+
+/** The vault contract's version(): 2 on every vault deployed for Base (it can sell). A contract without version() throws. */
+export async function vaultVersion(vault: Address, client: ChainClient = publicClient()): Promise<number> {
+  return Number(await client.readContract({ address: vault, abi: walletAbi, functionName: "version" }));
 }
 
 /** First vault contract version with sell() and ownerSell(). */

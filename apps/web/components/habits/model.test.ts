@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FoundHabit } from "../../lib/types";
-import recorded from "./fixtures/sauce-0.0.11722872.json";
+import recorded from "./fixtures/vault-habit.json";
 import {
   axisTicks,
   buildChart,
@@ -82,7 +82,7 @@ describe("edit form", () => {
   it("names the first problem in plain words", () => {
     expect(parseHabitForm({ side: "buy", trigger: "", size: "1", wait: "1" })).toEqual({ ok: false, error: "The dip must be a percent above 0, like 0.5." });
     expect(parseHabitForm({ side: "buy", trigger: "60", size: "1", wait: "1" })).toMatchObject({ ok: false });
-    expect(parseHabitForm({ side: "buy", trigger: "0.5", size: "0", wait: "1" })).toEqual({ ok: false, error: "The size must be an amount of HBAR above 0." });
+    expect(parseHabitForm({ side: "buy", trigger: "0.5", size: "0", wait: "1" })).toEqual({ ok: false, error: "The size must be an amount of ETH above 0." });
     expect(parseHabitForm({ side: "buy", trigger: "0.5", size: "1", wait: "1.5" })).toEqual({ ok: false, error: "The wait must be whole minutes, 0 or more." });
   });
 

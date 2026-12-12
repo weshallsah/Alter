@@ -10,7 +10,7 @@ import { RollingNumber } from "@/components/rolling-number";
 import { useAdvanced } from "@/lib/advanced";
 import { cx } from "@/lib/cx";
 import { durationParts, durationWords } from "@/lib/habits";
-import { tradeHbar } from "@/lib/card-size";
+import { tradeEth } from "@/lib/card-size";
 import { isSell, type CardDraft, type FoundHabit, type ReplayReport } from "@/lib/types";
 import { type CardState } from "./habit-card";
 import { cardSentence, clockTime, missReason, rangeWords, replayPeriod, shortDate } from "./model";
@@ -93,7 +93,7 @@ export function HabitDetail({
         {sellHabit && h.medianSellPct !== undefined ? (
           <Stat index={3} label="Sold" value={h.medianSellPct} unit="% held" />
         ) : (
-          <Stat index={3} label="Size" value={h.medianSize} unit="HBAR" />
+          <Stat index={3} label="Size" value={h.medianSize} unit="ETH" />
         )}
         <Stat index={4} label="About every" {...minutes(h.medianGapMin)} />
         <Stat index={5} label={sellHabit ? "Sales" : "Buys"} value={h.count} className="col-span-2 md:col-span-1" />
@@ -110,7 +110,7 @@ export function HabitDetail({
               <ReplayChart prices={prices.points} period={period} buys={found.buys} replay={replay} tokenSymbol={sym} sell={sellHabit} />
             ) : (
               <p className="flex min-h-[160px] items-center text-[15px] text-sub">
-                {prices?.error ?? (found.replay === null ? "No price history for this token, so there is nothing to replay." : `No ${sellHabit ? "sales" : "buys"} to replay.`)}
+                {prices?.error ?? (found.replay === null ? "No price history for this stock, so there is nothing to replay." : `No ${sellHabit ? "sales" : "buys"} to replay.`)}
               </p>
             )}
           </div>
@@ -256,8 +256,8 @@ function CardTile({
       text: `${sym} ${sell ? "rises" : "falls"} ${Math.abs(c.priceChangePct)}% or more within ${durationWords(c.windowMin)}`,
     },
     sell
-      ? { icon: <Coins />, label: "Sell", text: `${a.sellPct}% of your ${sym} for HBAR` }
-      : { icon: <Coins />, label: "Buy", text: `${a.sizeAmount}${THIN}HBAR of ${sym}` },
+      ? { icon: <Coins />, label: "Sell", text: `${a.sellPct}% of your ${sym} for ETH` }
+      : { icon: <Coins />, label: "Buy", text: `${a.sizeAmount}${THIN}ETH of ${sym}` },
     { icon: <Timer />, label: "At most", text: wait <= 0 ? `No wait between ${sell ? "sales" : "buys"}` : wait === 1 ? "Once a minute" : `Once every ${durationWords(wait)}` },
     {
       icon: <ChartPieSlice />,
@@ -299,7 +299,7 @@ function CardTile({
   );
 }
 
-/** Every buy (or, for a sell habit, every sale) of the token in the period, newest first, each marked Matched or Missed and opening HashScan. */
+/** Every buy (or, for a sell habit, every sale) of the token in the period, newest first, each marked Matched or Missed and opening Basescan. */
 function EvidenceTile({ found, replay, index, className }: { found: FoundHabit; replay: ReplayReport | null; index: number; className?: string }) {
   const advanced = useAdvanced();
   const [all, setAll] = useState(false);
@@ -323,8 +323,8 @@ function EvidenceTile({ found, replay, index, className }: { found: FoundHabit; 
                   {sell ? "Sold" : "Bought"} {found.tokenSymbol}
                   <span className="hidden sm:inline">
                     {" · "}
-                    {tradeHbar(b)}
-                    {THIN}HBAR
+                    {tradeEth(b)}
+                    {THIN}ETH
                   </span>
                 </p>
                 <p className="truncate text-[13px] leading-[18px] text-sub tabular-nums">
@@ -333,8 +333,8 @@ function EvidenceTile({ found, replay, index, className }: { found: FoundHabit; 
                   ) : (
                     <>
                       <span className="sm:hidden">
-                        {tradeHbar(b)}
-                        {THIN}HBAR ·{" "}
+                        {tradeEth(b)}
+                        {THIN}ETH ·{" "}
                       </span>
                       {shortDate(b.ts)} · {clockTime(b.ts)}
                     </>
@@ -344,7 +344,7 @@ function EvidenceTile({ found, replay, index, className }: { found: FoundHabit; 
               {replay ? (
                 <span className={cx("chip-outline flex-none !h-7 text-[13px]", matched.has(b.txId) ? "text-ink" : "text-sub")}>{matched.has(b.txId) ? "Matched" : "Missed"}</span>
               ) : null}
-              <ArrowUpRight size={16} weight="bold" aria-label="On HashScan" className="flex-none text-sub" />
+              <ArrowUpRight size={16} weight="bold" aria-label="On Basescan" className="flex-none text-sub" />
             </a>
           </li>
         ))}

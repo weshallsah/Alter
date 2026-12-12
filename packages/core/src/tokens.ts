@@ -1,42 +1,38 @@
-// The tokens Alter offers by name on Hedera testnet: those with the deepest SaucerSwap V1 HBAR pools
-// (read from the V1 factory on 2026-12-06). Any other token can still be named by its ID.
-// Testnet has several tokens per symbol (three called USDC, three called HBARX), so a symbol alone never
-// picks a token outside this list.
+// The tokens Alter offers by name come from the tokenized-stocks API at runtime (see @alter/chain stocks.ts);
+// nothing is listed in code. Any other token can still be named by its address.
 
 export interface ListedToken {
+  /** Lowercase ERC-20 address. */
   tokenId: string;
   symbol: string;
   name: string;
 }
 
-export const LISTED_TOKENS: readonly ListedToken[] = [
-  { tokenId: "0.0.1183558", symbol: "SAUCE", name: "Sauce" },
-  { tokenId: "0.0.2231533", symbol: "HBARX", name: "Stader HBARX" },
-  { tokenId: "0.0.5449", symbol: "USDC", name: "USD Coin" },
-  { tokenId: "0.0.5529", symbol: "DAI", name: "Dai" },
-  { tokenId: "0.0.5599", symbol: "ALPHA", name: "Alpha" },
-  { tokenId: "0.0.5365", symbol: "CLXY", name: "Calaxy" },
-];
+/** The listed token with this address, from the `listed` list the caller fetched. */
+export const listedToken = (listed: readonly ListedToken[], tokenId: string): ListedToken | undefined =>
+  listed.find((t) => t.tokenId === tokenId.toLowerCase());
 
-export const listedToken = (tokenId: string): ListedToken | undefined => LISTED_TOKENS.find((t) => t.tokenId === tokenId);
+/** The listed token with this symbol (case-insensitive), from the `listed` list the caller fetched. */
+export const listedTokenBySymbol = (listed: readonly ListedToken[], symbol: string): ListedToken | undefined =>
+  listed.find((t) => t.symbol.toLowerCase() === symbol.trim().toLowerCase());
 
 /**
- * Under this much HBAR a pool is small: one card-sized trade moves its price by a share the owner should see
- * before arming, and the Charter's slippage limit may refuse the trade.
+ * Under this much ETH a pool is small: one card-sized trade moves its price by a share the owner should see
+ * before arming, and the Charter's slippage limit may refuse the trade. The demo pools hold about 0.01 ETH.
  */
-export const SMALL_POOL_HBAR = 5_000;
+export const SMALL_POOL_ETH = 0.005;
 
 export type PoolHealth = "none" | "small" | "ok";
 
-/** How a token's HBAR pool looks for trading: none (no pool, or an empty one), small, or ok. */
-export function poolHealth(poolHbar: number | null): PoolHealth {
-  if (poolHbar === null || !(poolHbar > 0)) return "none";
-  return poolHbar < SMALL_POOL_HBAR ? "small" : "ok";
+/** How a token's ETH pool looks for trading: none (no pool, or an empty one), small, or ok. */
+export function poolHealth(poolEth: number | null): PoolHealth {
+  if (poolEth === null || !(poolEth > 0)) return "none";
+  return poolEth < SMALL_POOL_ETH ? "small" : "ok";
 }
 
 /**
- * About how much worse than the current price a buy of `hbar` fills in a constant-product pool holding `poolHbar`,
+ * About how much worse than the current price a buy of `eth` fills in a constant-product pool holding `poolEth`,
  * in percent, the pool fee aside. This is what the Charter's slippage limit measures.
- * (Paying in Δ HBAR returns y·Δ/(R+Δ) tokens instead of y·Δ/R, a shortfall of Δ/(R+Δ).)
+ * (Paying in x ETH returns y*x/(R+x) tokens instead of y*x/R, a shortfall of x/(R+x).)
  */
-export const priceImpactPct = (hbar: number, poolHbar: number): number => (poolHbar > 0 && hbar >= 0 ? (hbar / (poolHbar + hbar)) * 100 : Infinity);
+export const priceImpactPct = (eth: number, poolEth: number): number => (poolEth > 0 && eth >= 0 ? (eth / (poolEth + eth)) * 100 : Infinity);

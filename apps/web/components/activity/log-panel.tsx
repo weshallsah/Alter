@@ -16,7 +16,7 @@ type VerdictFilter = Verdict | "all";
 
 const FILTERS: { id: VerdictFilter; label: string }[] = [{ id: "all", label: "All" }, ...VERDICTS.map((v) => ({ id: v.id, label: v.label }))];
 
-/** Every decision for your vault, newest first, as the agent wrote it to HCS. */
+/** Every decision for your vault, newest first, as the agent decided it. */
 export function LogPanel({
   data,
   error,
@@ -153,13 +153,6 @@ function LogRow({ d, now }: { d: DecisionRow; now: number }) {
         </ul>
       ) : null}
       <div className={cx("mt-1 flex flex-wrap gap-x-4 gap-y-1 pl-4", link)}>
-        {d.hcsUrl && d.hcsSequence !== null ? (
-          <a href={d.hcsUrl} target="_blank" rel="noreferrer" className="more">
-            {advanced ? `HCS #${d.hcsSequence}` : "Proof on Hedera"} ›
-          </a>
-        ) : (
-          <span className="text-grey">{advanced ? "Not on HCS yet" : "Proof on its way"}</span>
-        )}
         {d.txUrl ? (
           <a href={d.txUrl} target="_blank" rel="noreferrer" className="more">
             {shown.rule === "onchain_rejected" ? "Rejected trade" : "Trade"} ›

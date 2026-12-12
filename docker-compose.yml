@@ -3,7 +3,7 @@
 # It works from a clean clone with no .env: every value below has a local default.
 # If a .env exists, api and worker receive the variables listed for them below.
 # No service ever gets a user's key: owners sign in their own wallet.
-# The agent key goes to the worker (trades) and the api (deploys each user's vault).
+# The agent key goes to the worker only (trades). Owners deploy their own vault from their wallet.
 
 x-app: &app
   image: alter-app:dev
@@ -15,18 +15,18 @@ x-app: &app
 x-database-url: &database-url
   DATABASE_URL: postgres://${POSTGRES_USER:-alter}:${POSTGRES_PASSWORD:-alter}@postgres:5432/${POSTGRES_DB:-alter}
 
-# Public Hedera settings shared by api and worker. Values come from .env when it
-# exists (Compose reads it for ${...}); every one is empty or a testnet default otherwise.
-x-hedera: &hedera
+# Public Base Sepolia settings shared by api and worker (chain id 84532). Router and WETH are the
+# Uniswap V2 addresses on Base Sepolia; override in .env. AGENT_ADDRESS is the public address of AGENT_KEY.
+x-base: &base
   # The image defaults to production, which refuses to start without every production variable.
   NODE_ENV: ${ALTER_NODE_ENV:-development}
-  HEDERA_NETWORK: testnet
-  HEDERA_MIRROR_NODE_URL: ${HEDERA_MIRROR_NODE_URL:-https://testnet.mirrornode.hedera.com}
-  SAUCERSWAP_ROUTER: ${SAUCERSWAP_ROUTER:-}
-  WHBAR_TOKEN_ID: ${WHBAR_TOKEN_ID:-}
-  SAUCE_TOKEN_ID: ${SAUCE_TOKEN_ID:-}
-  HCS_TOPIC_ID: ${HCS_TOPIC_ID:-}
-  AGENT_ACCOUNT_ID: ${AGENT_ACCOUNT_ID:-}
+  BASE_CHAIN_ID: "84532"
+  BASE_RPC_URL: ${BASE_RPC_URL:-https://sepolia.base.org}
+  V2_ROUTER: ${V2_ROUTER:-0x1689E7B1F10000AE47eBfE339a4f69dECd19F602}
+  WETH: ${WETH:-0x4200000000000000000000000000000000000006}
+  BASESCAN_URL: ${BASESCAN_URL:-https://sepolia.basescan.org}
+  # The agent's public address (on Basescan): the default keeps vault deploys working when .env has no AGENT_ADDRESS.
+  AGENT_ADDRESS: ${AGENT_ADDRESS:-0x05A11374944cE9457762f54530FA2f34c2E81842}
 
 services:
   postgres:
@@ -55,8 +55,6 @@ services:
       <<: *database-url
       # Only for databases from before per-user vaults: their rows and vault belong to this account.
       OWNER_ACCOUNT_ID: ${OWNER_ACCOUNT_ID:-}
-      SMART_WALLET_ADDRESS: ${SMART_WALLET_ADDRESS:-}
-      HEDERA_MIRROR_NODE_URL: ${HEDERA_MIRROR_NODE_URL:-https://testnet.mirrornode.hedera.com}
     depends_on:
       postgres:
         condition: service_healthy
@@ -65,18 +63,21 @@ services:
     <<: *app
     command: ["node", "apps/api/dist/server.js"]
     environment:
-      <<: [*database-url, *hedera]
+      <<: [*database-url, *base]
       API_HOST: 0.0.0.0
       API_PORT: 3001
-      # The api deploys each user's vault with the agent key, through the JSON-RPC relay.
-      AGENT_KEY: ${AGENT_KEY:-}
-      HEDERA_RPC_URL: ${HEDERA_RPC_URL:-https://testnet.hashio.io/api}
+      # The api holds no keys: it verifies the vault the owner's wallet deploys.
       # HMAC key for the session cookie. Without it the api picks a random one per start (development only).
       SESSION_SECRET: ${SESSION_SECRET:-}
       APP_ORIGIN: ${APP_ORIGIN:-http://localhost:3000}
       LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
       LLM_MODEL: ${LLM_MODEL:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
+      # Optional: an Etherscan v2 key lets habits read the owner wallet's whole stock-token history, not just recent blocks.
+      BASESCAN_API_KEY: ${BASESCAN_API_KEY:-}
+    volumes:
+      # The deployed test tokens (public addresses), written by scripts/base-deploy.ts.
+      - ./docs/base:/repo/docs/base:ro
     ports:
       - "127.0.0.1:${API_PORT:-3001}:3001"
     depends_on:
@@ -91,11 +92,13 @@ services:
   worker:
     <<: *app
     command: ["node", "apps/worker/dist/index.js"]
+    # The worker trades with the agent's key (AGENT_KEY) from .env. It never gets a user's key.
     environment:
-      <<: [*database-url, *hedera]
-      # The worker trades with the agent's key. It never gets a user's key.
+      <<: [*database-url, *base]
       AGENT_KEY: ${AGENT_KEY:-}
       WORKER_INTERVAL_MS: ${WORKER_INTERVAL_MS:-5000}
+      # Base Builder Code (ERC-8021): attribution on the agent's transactions. Empty = none.
+      BUILDER_CODE: ${BUILDER_CODE:-}
       SUGGEST_INTERVAL_MS: ${SUGGEST_INTERVAL_MS:-600000}
     depends_on:
       migrate:
@@ -107,12 +110,21 @@ services:
       context: .
       dockerfile: deploy/web.Dockerfile
       args:
+        NEXT_PUBLIC_V2_ROUTER: ${V2_ROUTER:-0x1689E7B1F10000AE47eBfE339a4f69dECd19F602}
+        NEXT_PUBLIC_WETH: ${WETH:-0x4200000000000000000000000000000000000006}
+        NEXT_PUBLIC_BASESCAN_URL: ${BASESCAN_URL:-https://sepolia.basescan.org}
+        NEXT_PUBLIC_BUILDER_CODE: ${NEXT_PUBLIC_BUILDER_CODE:-${BUILDER_CODE:-}}
         NEXT_PUBLIC_WC_PROJECT_ID: ${NEXT_PUBLIC_WC_PROJECT_ID:-}
     init: true
     restart: unless-stopped
     environment:
       # The web server calls the api over the compose network. It gets no keys.
       API_URL: http://api:3001
+      # The stock price route (/tokens/price) reads the pools on Base Sepolia from the server: public addresses only.
+      BASE_CHAIN_ID: "84532"
+      BASE_RPC_URL: ${BASE_RPC_URL:-https://sepolia.base.org}
+      V2_ROUTER: ${V2_ROUTER:-0x1689E7B1F10000AE47eBfE339a4f69dECd19F602}
+      WETH: ${WETH:-0x4200000000000000000000000000000000000006}
     ports:
       - "127.0.0.1:${WEB_PORT:-3000}:3000"
     depends_on:

@@ -1,9 +1,11 @@
 "use client";
 
-import { Plus, Trash, TrendDown, TrendUp } from "@phosphor-icons/react";
+import { PencilSimple, Plus, Trash, TrendDown, TrendUp } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { useState } from "react";
+import { EditTray } from "@/components/habits/edit-tray";
+import type { HabitEditValues } from "@/components/habits/model";
 import { Switch } from "@/components/switch";
 import { Loading } from "@/components/ui/skeleton";
 import { api } from "@/lib/client";
@@ -66,7 +68,32 @@ export function useCardDelete(onChanged: () => void) {
   return { asking, ask: setAsking, remove, busy, error };
 }
 
-/** "sell" for a card that sells its token for HBAR; every other card buys. */
+/**
+ * Change an armed or paused card's numbers in place (POST /cards/:id/edit): the same "Change numbers" form the habits use.
+ * The card keeps its status; the agent uses the new numbers from its next look.
+ */
+export function useCardEdit(onChanged: () => void) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save(card: CardRow, edit: HabitEditValues | null) {
+    if (!edit) return; // nothing changed
+    setBusy(card.id);
+    setError(null);
+    try {
+      await api(`/cards/${card.id}/edit`, "POST", edit);
+      onChanged();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return { save, busy, error };
+}
+
+/** "sell" for a card that sells its token for ETH; every other card buys. */
 export const cardSide = (card: Pick<CardRow, "action">): TradeSide => (card.action?.side === "sell" ? "sell" : "buy");
 
 /** The same words and icons the habits use: a buy follows a drop, a sale a rise. */
@@ -115,6 +142,7 @@ export function CardsTile({
 }) {
   const toggle = useCardToggle(refresh);
   const del = useCardDelete(refresh);
+  const edit = useCardEdit(refresh);
   const shown = cards?.filter((c) => c.status === "armed" || c.status === "paused") ?? null;
   return (
     <Tile index={index} label="Your cards" className={className} data-testid="your-cards">
@@ -217,6 +245,20 @@ export function CardsTile({
                           <span>· {on ? "On" : "Paused"}</span>
                         </p>
                       </div>
+                      {c.conditions && c.action ? (
+                      <EditTray
+                        current={c}
+                        original={c}
+                        tokenSymbol={c.tokenSymbol}
+                        windowMin={c.conditions.windowMin}
+                        onSave={(e) => void edit.save(c, e)}
+                        label={<PencilSimple size={18} aria-hidden="true" />}
+                        resetLabel="Undo my changes"
+                        ariaLabel={`Edit card: ${c.sentence}`}
+                        surfaceClassName="bg-transparent group-hover:bg-bg"
+                        className="flex size-10 flex-none items-center justify-center text-sub"
+                      />
+                      ) : null}
                       <button
                         type="button"
                         onClick={() => del.ask(c.id)}
@@ -236,7 +278,7 @@ export function CardsTile({
         </ul>
       )}
       <p aria-live="polite" className="min-h-[18px] pt-2 text-[13px] leading-[18px] text-refuse">
-        {toggle.error ?? del.error ?? ""}
+        {toggle.error ?? del.error ?? edit.error ?? ""}
       </p>
     </Tile>
   );

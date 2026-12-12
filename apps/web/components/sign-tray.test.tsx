@@ -12,8 +12,8 @@ const w = vi.hoisted(() => ({ current: null as unknown as Wallet }));
 vi.mock("@/lib/wallet", async (orig) => ({ ...(await orig<object>()), useWallet: () => w.current }));
 
 const calls: Call[] = [
-  { contractId: "0.0.7001", fn: "setPaused", args: [true], gas: 100_000, label: "Pause your vault" },
-  { contractId: "0.0.7001", fn: "setLimits", args: ["100000000", "300000000"], gas: 150_000, label: "Set your limits" },
+  { contractId: "0x0000000000000000000000000000000000001b59", fn: "setPaused", args: [true], gas: 100_000, label: "Pause your vault" },
+  { contractId: "0x0000000000000000000000000000000000001b59", fn: "setLimits", args: ["1000000000000000", "3000000000000000"], gas: 150_000, label: "Set your limits" },
 ];
 
 function Harness({ commit, plan = calls }: { commit: (ids: string[]) => Promise<void>; plan?: Call[] }) {
@@ -51,7 +51,7 @@ afterEach(cleanup);
 describe("SignTray", () => {
   it("never signs again when only the commit failed", async () => {
     let n = 0;
-    w.current.signCall = vi.fn(async () => `0.0.42@170000000${++n}.000000000`);
+    w.current.signCall = vi.fn(async () => `0x${"1".repeat(63)}${++n}`);
     const commit = vi.fn().mockRejectedValueOnce(new Error("Alter is down.")).mockResolvedValueOnce(undefined);
     render(
       <ToastProvider>
@@ -65,15 +65,15 @@ describe("SignTray", () => {
     await screen.findByText("Saved.");
     expect(w.current.signCall).toHaveBeenCalledTimes(2);
     expect(commit).toHaveBeenCalledTimes(2);
-    expect(commit.mock.calls[1]![0]).toEqual(["0.0.42@1700000001.000000000", "0.0.42@1700000002.000000000"]);
+    expect(commit.mock.calls[1]![0]).toEqual([`0x${"1".repeat(63)}1`, `0x${"1".repeat(63)}2`]);
   });
 
   it("signs only the calls left after a wallet failure", async () => {
     const signCall = vi
       .fn()
-      .mockResolvedValueOnce("0.0.42@1.1")
-      .mockRejectedValueOnce(Object.assign(new Error("The vault refused the call."), { txId: "0.0.42@2.2" }))
-      .mockResolvedValueOnce("0.0.42@3.3");
+      .mockResolvedValueOnce("0x000000000000002a000000000000000100000000000000010000000000000000")
+      .mockRejectedValueOnce(Object.assign(new Error("The vault refused the call."), { txId: "0x000000000000002a000000000000000200000000000000020000000000000000" }))
+      .mockResolvedValueOnce("0x000000000000002a000000000000000300000000000000030000000000000000");
     w.current.signCall = signCall;
     const commit = vi.fn(async () => {});
     render(
@@ -84,19 +84,19 @@ describe("SignTray", () => {
     fireEvent.click(screen.getByText("Open"));
     fireEvent.click(await button("Sign 2 calls"));
     const view = await screen.findByRole("link", { name: "View" });
-    expect(view.getAttribute("href")).toBe("https://hashscan.io/testnet/transaction/0.0.42-2-2");
+    expect(view.getAttribute("href")).toBe("https://sepolia.basescan.org/tx/0x000000000000002a000000000000000200000000000000020000000000000000");
     expect(screen.getByText("1 of 2 signed. Try again asks only for the rest.")).toBeTruthy();
     fireEvent.click(await button("Try again"));
     await screen.findByText("Saved.");
     expect(signCall).toHaveBeenCalledTimes(3);
     expect(signCall.mock.calls[2]![0]).toBe(calls[1]);
-    expect(commit).toHaveBeenCalledWith(["0.0.42@1.1", "0.0.42@3.3"]);
+    expect(commit).toHaveBeenCalledWith(["0x000000000000002a000000000000000100000000000000010000000000000000", "0x000000000000002a000000000000000300000000000000030000000000000000"]);
   });
 
   it("keeps signatures when the tray closes after only the commit failed", async () => {
     const plan = own("close");
     let n = 0;
-    w.current.signCall = vi.fn(async () => `0.0.42@180000000${++n}.000000000`);
+    w.current.signCall = vi.fn(async () => `0x${"2".repeat(63)}${++n}`);
     const commit = vi.fn().mockRejectedValueOnce(new Error("Alter is down.")).mockResolvedValueOnce(undefined);
     render(
       <ToastProvider>
@@ -110,13 +110,13 @@ describe("SignTray", () => {
     fireEvent.click(await button("Try again"));
     await screen.findByText("Saved.");
     expect(w.current.signCall).toHaveBeenCalledTimes(2);
-    expect(commit.mock.calls[1]![0]).toEqual(["0.0.42@1800000001.000000000", "0.0.42@1800000002.000000000"]);
+    expect(commit.mock.calls[1]![0]).toEqual([`0x${"2".repeat(63)}1`, `0x${"2".repeat(63)}2`]);
     expect(sessionStorage.length).toBe(0);
   });
 
   it("asks only for the rest after closing mid-way", async () => {
     const plan = own("midway");
-    const signCall = vi.fn().mockResolvedValueOnce("0.0.42@4.4").mockRejectedValueOnce(new Error("You cancelled.")).mockResolvedValueOnce("0.0.42@5.5");
+    const signCall = vi.fn().mockResolvedValueOnce("0x000000000000002a000000000000000400000000000000040000000000000000").mockRejectedValueOnce(new Error("You cancelled.")).mockResolvedValueOnce("0x000000000000002a000000000000000500000000000000050000000000000000");
     w.current.signCall = signCall;
     const commit = vi.fn(async () => {});
     render(
@@ -132,12 +132,12 @@ describe("SignTray", () => {
     await screen.findByText("Saved.");
     expect(signCall).toHaveBeenCalledTimes(3);
     expect(signCall.mock.calls[2]![0]).toEqual(plan[1]);
-    expect(commit).toHaveBeenCalledWith(["0.0.42@4.4", "0.0.42@5.5"]);
+    expect(commit).toHaveBeenCalledWith(["0x000000000000002a000000000000000400000000000000040000000000000000", "0x000000000000002a000000000000000500000000000000050000000000000000"]);
   });
 
   it("restores signatures from the session after a reload", async () => {
     const plan = own("reload");
-    sessionStorage.setItem(`alter.signed:${JSON.stringify(plan)}`, JSON.stringify(["0.0.42@6.6", "0.0.42@7.7"]));
+    sessionStorage.setItem(`alter.signed:${JSON.stringify(plan)}`, JSON.stringify(["0x000000000000002a000000000000000600000000000000060000000000000000", "0x000000000000002a000000000000000700000000000000070000000000000000"]));
     const commit = vi.fn(async () => {});
     render(
       <ToastProvider>
@@ -148,7 +148,7 @@ describe("SignTray", () => {
     fireEvent.click(await button("Try again"));
     await screen.findByText("Saved.");
     expect(w.current.signCall).not.toHaveBeenCalled();
-    expect(commit).toHaveBeenCalledWith(["0.0.42@6.6", "0.0.42@7.7"]);
+    expect(commit).toHaveBeenCalledWith(["0x000000000000002a000000000000000600000000000000060000000000000000", "0x000000000000002a000000000000000700000000000000070000000000000000"]);
   });
 
   it("commits a signature the wallet sends after Cancel", async () => {
@@ -168,9 +168,9 @@ describe("SignTray", () => {
     fireEvent.click(await button("Sign"));
     await button("Try again");
     await act(async () => {
-      await late("0.0.42@8.8");
+      await late("0x000000000000002a000000000000000800000000000000080000000000000000");
     });
-    expect(commit).toHaveBeenCalledWith(["0.0.42@8.8"]);
+    expect(commit).toHaveBeenCalledWith(["0x000000000000002a000000000000000800000000000000080000000000000000"]);
     await screen.findByText("Saved.");
     expect(sessionStorage.length).toBe(0);
   });
@@ -189,12 +189,12 @@ describe("SignTray", () => {
     fireEvent.click(screen.getByText("Open"));
     expect(await screen.findByText("Network fee")).toBeTruthy();
     fireEvent.click(await button("Sign"));
-    await screen.findByText("Confirm in HashPack");
-    await act(async () => answer("0.0.42@9.9"));
-    await screen.findByText("Sending to Hedera");
+    await screen.findByText("Confirm in your wallet");
+    await act(async () => answer("0x000000000000002a000000000000000900000000000000090000000000000000"));
+    await screen.findByText("Sending to Base Sepolia");
     await act(async () => saved());
     await screen.findByText("Saved.");
-    expect(screen.getByRole("link", { name: /View on HashScan/ }).getAttribute("href")).toBe("https://hashscan.io/testnet/transaction/0.0.42-9-9");
+    expect(screen.getByRole("link", { name: /View on Basescan/ }).getAttribute("href")).toBe("https://sepolia.basescan.org/tx/0x000000000000002a000000000000000900000000000000090000000000000000");
   });
 
   it("shows the step count when there are several calls", async () => {

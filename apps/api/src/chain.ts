@@ -1,134 +1,202 @@
+import { readDemoTokens } from "./routes/demo-tokens.js";
 import {
-  deployVaultWithAgent,
-  getAccount,
-  getAccountIdentity,
+  assertBaseSepolia,
+  BASE_SEPOLIA_CHAIN_ID,
   getPool,
-  canReceiveToken,
   getToken,
+  getTransactionResult,
   getVaultAllowlist,
   isTokenAllowed,
-  MirrorError,
-  vaultVersion,
-  mirrorGet,
-  quoteHbarToToken,
-  quoteTokenToHbar,
-  missingDeployEnv,
+  publicClient,
+  quoteEthToToken,
+  quoteTokenToEth,
   readWallet,
-  verifyScheduleSign,
-  type AccountIdentity,
-  type ScheduleSignProblem,
   type Address,
   type TokenInfo,
-  type VaultDeployInput,
-  type VaultDeployed,
+  type TxResult,
+  type VaultEventStore,
+  type VaultExpectation,
+  type VerifiedVault,
   type WalletState,
+  verifyVaultDeployment,
 } from "@alter/chain";
+import { normalizeTokenId, type ListedToken } from "@alter/core";
+import { createDbVaultEventStore, schema, type Db } from "@alter/db";
+import { eq } from "drizzle-orm";
 import { HttpError, type AppDeps } from "./deps.js";
+import { toWei } from "./vaults.js";
 
-/** Everything the api reads from or sends to Hedera. Tests replace entries with recorded fixtures. */
+/** A transaction as the node shows it: who sent it, to what, with which call data, and how it ended (null while no receipt). */
+export interface TxDetails {
+  from: Address;
+  to: Address | null;
+  input: `0x${string}`;
+  value: bigint;
+  status: "success" | "reverted" | null;
+}
+
+/** Everything the api reads from or sends to Base Sepolia. Tests replace entries with fakes. */
 export interface ChainOps {
-  accountIdentity(accountId: string): Promise<AccountIdentity>;
-  deployVault(input: VaultDeployInput): Promise<VaultDeployed>;
+  /** Checks on chain that a transaction deployed an Alter vault for an owner (see verifyVaultDeployment). Reads only. */
+  verifyVault(expect: VaultExpectation): Promise<VerifiedVault>;
   readWallet(address: Address): Promise<WalletState>;
   isTokenAllowed(vault: Address, token: Address): Promise<boolean>;
-  /** 2 for a vault that can sell, 1 for one that only buys. */
-  vaultVersion(vault: Address): Promise<number>;
   getToken(tokenId: string): Promise<TokenInfo>;
-  /** HBAR balance of an account, in tinybar. */
-  accountBalance(accountId: string): Promise<number>;
-  /** HBAR per whole token from the SaucerSwap pool, or null when there is no pool. */
-  priceHbar(tokenId: string): Promise<number | null>;
-  /** Token IDs the vault allows now, rebuilt from its TokenAllowedSet events. */
+  /** ETH balance of an address, in wei. */
+  accountBalance(address: string): Promise<bigint>;
+  /** ETH per whole token from the Uniswap V2 pool, or null when there is no pool. */
+  priceEth(tokenId: string): Promise<number | null>;
+  /** Token addresses the vault allows now, rebuilt from its TokenAllowedSet events. */
   vaultAllowlist(vault: Address): Promise<string[]>;
-  /** An account (0.0.x or EVM address) as the mirror node knows it, or null when it does not. */
-  lookupAccount(idOrAddress: string): Promise<{ accountId: string; evmAddress: Address } | null>;
-  /** Null when `txId` is `ownerId`'s successful ScheduleSign of `scheduleId` on the mirror node, else what is wrong. */
-  scheduleSignProblem(txId: string, scheduleId: string, ownerId: string): Promise<ScheduleSignProblem | null>;
-  /** The contract at an EVM address with the transaction that created it, or null while the mirror node does not show both. */
-  deployedContract(address: Address): Promise<{ contractId: string; txHash: string } | null>;
-  /** Whether the account can take a transfer of the token: associated, or associating on its own. */
-  canReceiveToken(accountId: string, tokenId: string): Promise<boolean>;
-  /** Messages on an HCS topic so far (the newest message's sequence number), 0 when it has none. */
-  topicMessageCount(topicId: string): Promise<number>;
+  /** The tokens Alter offers by name: the test stocks in the TEST_STOCKS env. */
+  listedTokens(): Promise<ListedToken[]>;
+  /** The transaction as the node shows it, or null when the node does not know it. */
+  transaction(hash: string): Promise<TxDetails | null>;
+  /** How a transaction ended, from its receipt; null when there is no receipt yet. */
+  transactionResult(hash: string): Promise<TxResult | null>;
   /**
-   * SaucerSwap router quote, fee and price impact included. "buy": token units out for `amountIn` tinybar.
-   * "sell": tinybar out for `amountIn` of the token's smallest unit.
+   * Uniswap V2 router quote, fee and price impact included. "buy": token units out for `amountIn` wei.
+   * "sell": wei out for `amountIn` of the token's smallest unit.
    */
   quote(side: "buy" | "sell", tokenId: string, amountIn: bigint): Promise<bigint>;
 }
 
-const isProduction = (env: NodeJS.ProcessEnv) => env.NODE_ENV === "production";
-
-/** The env a vault deploy reads. In production it never holds AGENT_KEY, so the api cannot fall back to the agent's key. */
-export function deployEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  if (!isProduction(env)) return env;
-  const { AGENT_KEY: _agentKey, ...rest } = env;
-  return rest;
+/** TEST_STOCKS: a JSON array of {tokenId, symbol, name}. When unset, the tokens in docs/base/deployed.json; empty when neither exists. */
+export function listedTokensFromEnv(env: NodeJS.ProcessEnv = process.env): ListedToken[] {
+  if (!env.TEST_STOCKS) return readDemoTokens().map((d) => ({ tokenId: d.address, symbol: d.symbol, name: d.name }));
+  try {
+    const raw = JSON.parse(env.TEST_STOCKS) as unknown;
+    if (!Array.isArray(raw)) return [];
+    const out: ListedToken[] = [];
+    for (const t of raw as Record<string, unknown>[]) {
+      const id = typeof t?.tokenId === "string" ? normalizeTokenId(t.tokenId) : "";
+      if (!/^0x[0-9a-f]{40}$/.test(id) || typeof t.symbol !== "string") continue;
+      out.push({ tokenId: id, symbol: t.symbol, name: typeof t.name === "string" ? t.name : t.symbol });
+    }
+    return out;
+  } catch {
+    return [];
+  }
 }
 
-/** Env names a vault deploy from the api still needs. Production needs DEPLOYER_ACCOUNT_ID and DEPLOYER_KEY; development may use AGENT_KEY. */
-export function missingApiDeployEnv(env: NodeJS.ProcessEnv = process.env): string[] {
-  const missing = missingDeployEnv(deployEnv(env));
-  if (!isProduction(env)) return missing;
-  const deployer = ["DEPLOYER_ACCOUNT_ID", "DEPLOYER_KEY"].filter((name) => !env[name]);
-  return [...missing.filter((name) => name !== "AGENT_KEY" && !deployer.includes(name)), ...deployer];
+/** Public values the owner's browser needs to build the vault deploy transaction. Never a key. */
+export interface VaultDeployConfig {
+  chainId: number;
+  agent: Address;
+  router: Address;
+  weth: Address;
+  /** Default limits, in wei as decimal strings. VAULT_DEFAULT_PER_TRADE_ETH / VAULT_DEFAULT_DAILY_CAP_ETH override. */
+  perTradeLimit: string;
+  dailyCap: string;
 }
 
-/** Boot-time notes for the operator about the deploy keys. Never prints a value. */
-export function deployEnvWarnings(env: NodeJS.ProcessEnv = process.env): string[] {
-  if (!isProduction(env)) return [];
+export const DEFAULT_PER_TRADE_ETH = 0.0002;
+export const DEFAULT_DAILY_CAP_ETH = 0.002;
+
+const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+const ethFrom = (raw: string | undefined, fallback: number) => {
+  const n = raw ? Number(raw) : NaN;
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+};
+
+/** The vault deploy config from the env (AGENT_ADDRESS, V2_ROUTER, WETH). 503 when one is missing or is not an address, or BASE_CHAIN_ID is not 84532. */
+export function vaultDeployConfig(env: NodeJS.ProcessEnv = process.env): VaultDeployConfig {
+  try {
+    assertBaseSepolia(env);
+  } catch (err) {
+    throw new HttpError(503, (err as Error).message);
+  }
+  const bad = ["AGENT_ADDRESS", "V2_ROUTER", "WETH"].filter((n) => !env[n] || !ADDRESS.test(env[n]!));
+  if (bad.length) throw new HttpError(503, `Vaults need ${bad.join(", ")} (an address each) set on the server.`);
+  const perTrade = ethFrom(env.VAULT_DEFAULT_PER_TRADE_ETH, DEFAULT_PER_TRADE_ETH);
+  const daily = Math.max(perTrade, ethFrom(env.VAULT_DEFAULT_DAILY_CAP_ETH, DEFAULT_DAILY_CAP_ETH));
+  return {
+    chainId: BASE_SEPOLIA_CHAIN_ID,
+    agent: env.AGENT_ADDRESS!.toLowerCase() as Address,
+    router: env.V2_ROUTER!.toLowerCase() as Address,
+    weth: env.WETH!.toLowerCase() as Address,
+    perTradeLimit: toWei(perTrade).toString(),
+    dailyCap: toWei(daily).toString(),
+  };
+}
+
+/** Boot-time notes for the operator. Names env vars, never values. The api never deploys vaults and never needs OWNER_KEY or DEPLOYER_KEY. */
+export function vaultEnvWarnings(env: NodeJS.ProcessEnv = process.env): string[] {
   const warnings: string[] = [];
-  const missing = missingApiDeployEnv(env);
-  if (missing.length) warnings.push(`Vault deploys are off until ${missing.join(", ")} are set on the api.`);
-  if (env.AGENT_KEY) warnings.push("AGENT_KEY is set on the api. The api never uses it in production; remove it from this service.");
+  try {
+    vaultDeployConfig(env);
+  } catch (err) {
+    warnings.push(`Vault registration is off: ${(err as Error).message}`);
+  }
+  const keys = ["OWNER_KEY", "DEPLOYER_KEY", "AGENT_KEY"].filter((n) => env[n]);
+  if (keys.length) warnings.push(`${keys.join(", ")} is set on the api. The api never signs or sends transactions; remove it from this service.`);
   return warnings;
 }
 
+const stores = new WeakMap<Db, VaultEventStore>();
+
+/**
+ * How a vault's logs are read: through the database event store (built once per database handle), starting at the
+ * vault's deploy block, so each read scans only blocks added since the last scan. `store` is for tests.
+ */
+export function vaultScanOptions(db: Db | undefined, store?: VaultEventStore): (vault: Address) => Promise<{ store?: VaultEventStore; fromBlock?: bigint }> {
+  if (!db) return async () => ({});
+  const s = store ?? stores.get(db) ?? createDbVaultEventStore(db) as unknown as VaultEventStore;
+  if (!store) stores.set(db, s);
+  return async (vault) => {
+    const [row] = await db.select({ deployBlock: schema.vaults.deployBlock }).from(schema.vaults).where(eq(schema.vaults.address, vault.toLowerCase()));
+    return { store: s, ...(row?.deployBlock != null ? { fromBlock: row.deployBlock } : {}) };
+  };
+}
+
+export const liveChainFor = (db?: Db, store?: VaultEventStore): ChainOps => {
+  const scan = vaultScanOptions(db, store);
+  return {
+    ...liveChain,
+    readWallet: async (address) => readWallet(address, await scan(address)),
+    vaultAllowlist: async (vault) => getVaultAllowlist(vault, await scan(vault)),
+  };
+};
+
 export const liveChain: ChainOps = {
-  accountIdentity: getAccountIdentity,
-  async deployVault(input) {
-    const missing = missingApiDeployEnv();
-    if (missing.length) throw new HttpError(503, `Vault deploys need ${missing.join(", ")} on the server.`);
-    return deployVaultWithAgent(input, deployEnv());
-  },
-  readWallet,
-  isTokenAllowed,
-  vaultVersion,
+  verifyVault: (expect) => verifyVaultDeployment(expect),
+  readWallet: (address) => readWallet(address),
+  isTokenAllowed: (vault, token) => isTokenAllowed(vault, token),
   getToken: (tokenId) => getToken(tokenId),
   async quote(side, tokenId, amountIn) {
     const token = await getToken(tokenId);
-    return side === "buy" ? quoteHbarToToken(amountIn, token.address) : quoteTokenToHbar(amountIn, token.address);
+    return side === "buy" ? quoteEthToToken(amountIn, token.address) : quoteTokenToEth(amountIn, token.address);
   },
-  accountBalance: async (accountId) => (await getAccount(accountId)).balance.balance,
-  priceHbar: (tokenId) =>
+  accountBalance: (address) => publicClient().getBalance({ address: address as Address }),
+  priceEth: (tokenId) =>
     getPool(tokenId)
-      .then((p) => p.priceHbar)
+      .then((p) => p.priceEth)
       .catch(() => null),
-  vaultAllowlist: getVaultAllowlist,
-  lookupAccount: (idOrAddress) =>
-    getAccount(idOrAddress)
-      .then((a) => ({ accountId: a.account, evmAddress: a.evm_address.toLowerCase() as Address }))
-      .catch(() => null),
-  scheduleSignProblem: verifyScheduleSign,
-  canReceiveToken,
-  async deployedContract(address) {
-    try {
-      const { contract_id } = await mirrorGet<{ contract_id: string }>(`/api/v1/contracts/${address}`);
-      const { results } = await mirrorGet<{ results: { hash: string; created_contract_ids?: string[] }[] }>(
-        `/api/v1/contracts/${address}/results?order=asc&limit=1`,
-      );
-      const created = results[0];
-      return created?.created_contract_ids?.includes(contract_id) ? { contractId: contract_id, txHash: created.hash } : null;
-    } catch (err) {
-      if (err instanceof MirrorError && err.status === 404) return null;
+  vaultAllowlist: (vault) => getVaultAllowlist(vault),
+  listedTokens: async () => listedTokensFromEnv(),
+  async transaction(hash) {
+    const client = publicClient();
+    const h = hash as `0x${string}`;
+    const tx = await client.getTransaction({ hash: h }).catch((err: unknown) => {
+      if (err instanceof Error && err.name === "TransactionNotFoundError") return null;
       throw err;
-    }
+    });
+    if (!tx) return null;
+    const result = await getTransactionResult(hash, client);
+    return { from: tx.from.toLowerCase() as Address, to: (tx.to?.toLowerCase() as Address | undefined) ?? null, input: tx.input, value: tx.value, status: result?.status ?? null };
   },
-  topicMessageCount: async (topicId) =>
-    (await mirrorGet<{ messages: { sequence_number: number }[] }>(`/api/v1/topics/${topicId}/messages?order=desc&limit=1`)).messages[0]
-      ?.sequence_number ?? 0,
+  transactionResult: (hash) => getTransactionResult(hash),
 };
 
-/** Looks each entry up on every call, so a test can swap one after the app is built. */
-export const chainOf = (deps: AppDeps): ChainOps =>
-  new Proxy(liveChain, { get: (live, name: keyof ChainOps) => deps.chain?.[name] ?? live[name] });
+const liveByDeps = new WeakMap<AppDeps, ChainOps>();
+
+/** Looks each entry up on every call, so a test can swap one after the app is built. Live reads use the database event store. */
+export const chainOf = (deps: AppDeps): ChainOps => {
+  let live = liveByDeps.get(deps);
+  if (!live) {
+    live = liveChainFor(deps.db);
+    liveByDeps.set(deps, live);
+  }
+  const base = live;
+  return new Proxy(base, { get: (l, name: keyof ChainOps) => deps.chain?.[name] ?? l[name] });
+};

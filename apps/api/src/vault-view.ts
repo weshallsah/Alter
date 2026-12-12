@@ -1,86 +1,75 @@
-import { hashscanAccount, hashscanContract, type Address } from "@alter/chain";
+import { basescanAddress, weiToEth, unitsToToken, type Address } from "@alter/chain";
 import { safeTokenSymbol } from "@alter/core";
 import type { ChainOps } from "./chain.js";
 
 export const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000" as Address;
-const hbar = (tinybar: bigint) => Number(tinybar) / 1e8;
 
 export interface Party {
   address: Address;
-  /** Hedera account ID of the address, when the mirror node knows it. */
-  accountId: string | null;
-  url: string | null;
+  url: string;
 }
 
 /**
  * A user's vault (AlterVault) as the chain sees it. Every field is read from the
- * contract (through the mirror node's contract call) or from the mirror node; none
- * comes from the database.
+ * contract or its events; none comes from the database.
  */
 export interface VaultView {
+  /** The vault's address (lowercase). */
   vaultId: string;
   address: Address;
   url: string;
   owner: Party;
   /** Null when the owner has revoked the agent (agent = address(0)). */
   agent: (Party & { isWorkerAgent: boolean }) | null;
-  balanceHbar: number;
+  balanceEth: number;
   tokens: { tokenId: string; symbol: string; amount: number }[];
   perTradeLimit: number;
   dailyCap: number;
   spentToday: number;
   remainingToday: number;
-  /** Tokens the contract lets the agent buy, rebuilt from TokenAllowedSet events and checked against allowedToken(). */
+  /** Tokens the contract lets the agent trade, rebuilt from TokenAllowedSet events and checked against allowedToken(). */
   allowlist: { tokenId: string; symbol: string }[];
   paused: boolean;
 }
 
 /** An agent address as shown: null for the zero address (revoked). */
-export function agentParty(address: Address, accountId: string | null, workerAgentId: string | undefined) {
+export function agentParty(address: Address, workerAgent: string | undefined) {
   if (address.toLowerCase() === ZERO_ADDRESS) return null;
-  return {
-    address,
-    accountId,
-    url: accountId ? hashscanAccount(accountId) : null,
-    isWorkerAgent: Boolean(workerAgentId) && accountId === workerAgentId,
-  };
+  const a = address.toLowerCase() as Address;
+  return { address: a, url: basescanAddress(a), isWorkerAgent: Boolean(workerAgent) && a === workerAgent!.toLowerCase() };
 }
 
-type ViewOps = Pick<ChainOps, "readWallet" | "vaultAllowlist" | "lookupAccount" | "getToken" | "isTokenAllowed">;
+type ViewOps = Pick<ChainOps, "readWallet" | "vaultAllowlist" | "getToken" | "isTokenAllowed">;
 
-export async function readVaultView(chain: ViewOps, wallet: Address, workerAgentId = process.env.AGENT_ACCOUNT_ID): Promise<VaultView> {
-  const accountIdOf = (address: Address) => chain.lookupAccount(address).then((a) => a?.accountId ?? null);
+export async function readVaultView(chain: ViewOps, wallet: Address, workerAgent = process.env.AGENT_ADDRESS): Promise<VaultView> {
   const [w, candidates] = await Promise.all([chain.readWallet(wallet), chain.vaultAllowlist(wallet)]);
-  const [ownerId, agentId, tokens, allowlist] = await Promise.all([
-    accountIdOf(w.owner),
-    w.agent.toLowerCase() === ZERO_ADDRESS ? Promise.resolve(null) : accountIdOf(w.agent),
+  const [tokens, allowlist] = await Promise.all([
     Promise.all(
       w.tokens.map(async (t) => {
         const info = await chain.getToken(t.tokenId);
-        return { tokenId: t.tokenId, symbol: safeTokenSymbol(info.symbol, t.tokenId), amount: Number(t.balance) / 10 ** info.decimals };
+        return { tokenId: t.tokenId, symbol: safeTokenSymbol(info.symbol, t.tokenId), amount: unitsToToken(t.balance, info.decimals) };
       }),
     ),
     // The events say which tokens were ever allowed; allowedToken() confirms each one now.
     Promise.all(
       candidates.map(async (tokenId) => {
-        if (!/^0\.0\.\d+$/.test(tokenId)) return null;
         const info = await chain.getToken(tokenId);
         return (await chain.isTokenAllowed(wallet, info.address)) ? { tokenId, symbol: safeTokenSymbol(info.symbol, tokenId) } : null;
       }),
     ).then((list) => list.filter((t): t is { tokenId: string; symbol: string } => t !== null)),
   ]);
   return {
-    vaultId: w.contractId,
+    vaultId: w.address,
     address: w.address,
-    url: hashscanContract(w.contractId),
-    owner: { address: w.owner, accountId: ownerId, url: ownerId ? hashscanAccount(ownerId) : null },
-    agent: agentParty(w.agent, agentId, workerAgentId),
-    balanceHbar: hbar(w.balance),
+    url: basescanAddress(w.address),
+    owner: { address: w.owner.toLowerCase() as Address, url: basescanAddress(w.owner) },
+    agent: agentParty(w.agent, workerAgent),
+    balanceEth: weiToEth(w.balance),
     tokens,
-    perTradeLimit: hbar(w.perTradeLimit),
-    dailyCap: hbar(w.dailyCap),
-    spentToday: hbar(w.spentToday),
-    remainingToday: Math.max(0, hbar(w.dailyCap) - hbar(w.spentToday)),
+    perTradeLimit: weiToEth(w.perTradeLimit),
+    dailyCap: weiToEth(w.dailyCap),
+    spentToday: weiToEth(w.spentToday),
+    remainingToday: Math.max(0, weiToEth(w.dailyCap) - weiToEth(w.spentToday)),
     allowlist,
     paused: w.paused,
   };

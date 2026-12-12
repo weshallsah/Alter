@@ -10,7 +10,7 @@ async function handle(req: Request, ctx: { params: Promise<{ path: string[] }> }
   const url = `${apiBaseUrl()}/${path.map(encodeURIComponent).join("/")}${new URL(req.url).search}`;
   const headers = proxyHeaders(req);
   const init: RequestInit = { method: req.method, cache: "no-store", headers, signal: AbortSignal.timeout(path[0] === "vault" ? 180_000 : 60_000) };
-  // A vault deploy waits up to 120 s for its receipt plus mirror retries.
+  // A vault deploy waits up to 120 s for its receipt plus RPC retries.
 
   if (req.method !== "GET") {
     // Changes must come from this dashboard as JSON. A form on another site

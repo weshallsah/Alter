@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-/// SaucerSwap V1 router (Uniswap V2 style). Only the two calls the wallet makes.
-interface ISaucerSwapRouter {
+/// Uniswap V2 style router (Router02). Only the two calls the wallet makes.
+interface IV2Router {
     function swapExactETHForTokens(uint256 amountOutMin, address[] calldata path, address to, uint256 deadline)
         external
         payable
@@ -17,12 +17,7 @@ interface ISaucerSwapRouter {
     ) external returns (uint256[] memory amounts);
 }
 
-/// Hedera Token Service system contract (HIP-206). Only association is used.
-interface IHederaTokenService {
-    function associateToken(address account, address token) external returns (int64 responseCode);
-}
-
-/// HTS tokens answer the ERC-20 calls at their own address (HIP-218).
+/// The ERC-20 calls the wallet makes.
 interface IERC20Minimal {
     function transfer(address to, uint256 amount) external returns (bool);
     function approve(address spender, uint256 amount) external returns (bool);
@@ -30,30 +25,26 @@ interface IERC20Minimal {
 }
 
 /// @title AlterVault
-/// @notice The owner's vault / smart wallet. It holds HBAR (the base token).
+/// @notice The owner's vault / smart wallet. It holds ETH (the base token).
 ///         The owner has full control. The agent can only buy allowlisted
-///         tokens on SaucerSwap with the wallet's HBAR, or sell them back for
-///         HBAR, inside a per-trade limit and a daily cap (both in HBAR: what a
-///         buy spends, what a sell receives), and only while not paused.
-///         Version 2 adds selling; version 1 vaults (no version()) only buy.
-/// @dev    All amounts are tinybars (1 HBAR = 1e8), which is what msg.value
-///         and address.balance are inside the Hedera EVM.
+///         tokens on a Uniswap V2 router with the wallet's ETH, or sell them
+///         back for ETH, inside a per-trade limit and a daily cap (both in ETH:
+///         what a buy spends, what a sell receives), and only while not paused.
+/// @dev    All amounts are wei (1 ETH = 1e18), which is what msg.value
+///         and address.balance are.
 ///         Enforced here: paused, allowlist, per-trade limit, daily cap.
 ///         NOT enforced here: slippage policy. The caller passes minAmountOut
 ///         and the router enforces that number; choosing it is agent-side.
 contract AlterVault {
-    address internal constant HTS = address(0x167);
-    int64 internal constant HTS_SUCCESS = 22;
-    int64 internal constant HTS_ALREADY_ASSOCIATED = 194;
     uint256 internal constant SWAP_DEADLINE_SECONDS = 300;
-    /// 2: can sell. Version 1 vaults have no version() at all.
+    /// 2: can sell.
     uint256 public constant version = 2;
 
     address public owner;
     address public agent;
     address public immutable router;
-    /// WHBAR token address: first element of every swap path.
-    address public immutable whbar;
+    /// WETH token address: first element of every swap path.
+    address public immutable weth;
 
     bool public paused;
     uint256 public perTradeLimit;
@@ -74,8 +65,8 @@ contract AlterVault {
     event Swapped(
         address indexed caller, address indexed tokenOut, uint256 amountIn, uint256 amountOut, bool byOwner
     );
-    /// A token sold for HBAR: `amountIn` in the token's smallest unit, `hbarOut` in tinybars.
-    event Sold(address indexed caller, address indexed tokenIn, uint256 amountIn, uint256 hbarOut, bool byOwner);
+    /// A token sold for ETH: `amountIn` in the token's smallest unit, `ethOut` in wei.
+    event Sold(address indexed caller, address indexed tokenIn, uint256 amountIn, uint256 ethOut, bool byOwner);
 
     error NotOwner();
     error NotAgent();
@@ -86,7 +77,6 @@ contract AlterVault {
     error ZeroAmount();
     error ZeroAddress();
     error InsufficientBalance(uint256 wanted, uint256 available);
-    error AssociationFailed(int64 responseCode);
     error TransferFailed();
     error InsufficientTokenBalance(address token, uint256 wanted, uint256 available);
 
@@ -99,15 +89,15 @@ contract AlterVault {
         address owner_,
         address agent_,
         address router_,
-        address whbar_,
+        address weth_,
         uint256 perTradeLimit_,
         uint256 dailyCap_
     ) {
-        if (owner_ == address(0) || router_ == address(0) || whbar_ == address(0)) revert ZeroAddress();
+        if (owner_ == address(0) || router_ == address(0) || weth_ == address(0)) revert ZeroAddress();
         owner = owner_;
         agent = agent_;
         router = router_;
-        whbar = whbar_;
+        weth = weth_;
         perTradeLimit = perTradeLimit_;
         dailyCap = dailyCap_;
         emit AgentChanged(agent_);
@@ -134,7 +124,6 @@ contract AlterVault {
         emit Withdrawn(owner, amount);
     }
 
-    /// The owner's account must already be associated with `token`.
     function withdrawToken(address token, uint256 amount) external onlyOwner {
         if (!IERC20Minimal(token).transfer(owner, amount)) revert TransferFailed();
         emit TokenWithdrawn(token, owner, amount);
@@ -157,11 +146,8 @@ contract AlterVault {
         emit LimitsSet(perTradeLimit_, dailyCap_);
     }
 
-    /// Allowing a token also associates the wallet with it on HTS, because a
-    /// Hedera contract cannot receive a token it is not associated with.
     function setTokenAllowed(address token, bool allowed) external onlyOwner {
         if (token == address(0)) revert ZeroAddress();
-        if (allowed) _associate(token);
         allowedToken[token] = allowed;
         emit TokenAllowedSet(token, allowed);
     }
@@ -179,14 +165,14 @@ contract AlterVault {
     }
 
     /// Sell side of ownerSwap: the allowlist applies, the limits and the pause do not.
-    function ownerSell(address tokenIn, uint256 amountIn, uint256 minHbarOut)
+    function ownerSell(address tokenIn, uint256 amountIn, uint256 minEthOut)
         external
         onlyOwner
-        returns (uint256 hbarOut)
+        returns (uint256 ethOut)
     {
         if (!allowedToken[tokenIn]) revert TokenNotAllowed(tokenIn);
-        hbarOut = _sell(tokenIn, amountIn, minHbarOut);
-        emit Sold(msg.sender, tokenIn, amountIn, hbarOut, true);
+        ethOut = _sell(tokenIn, amountIn, minEthOut);
+        emit Sold(msg.sender, tokenIn, amountIn, ethOut, true);
     }
 
     // ---- Agent: two typed actions, every limit checked on real parameters ----
@@ -206,27 +192,27 @@ contract AlterVault {
         emit Swapped(msg.sender, tokenOut, amountIn, amountOut, false);
     }
 
-    /// Sell `amountIn` of an allowlisted token for HBAR. The HBAR received is
+    /// Sell `amountIn` of an allowlisted token for ETH. The ETH received is
     /// measured, then held to the per-trade limit and the daily cap like a
     /// buy's spend; over either, the whole sale reverts.
-    function sell(address tokenIn, uint256 amountIn, uint256 minHbarOut) external returns (uint256 hbarOut) {
+    function sell(address tokenIn, uint256 amountIn, uint256 minEthOut) external returns (uint256 ethOut) {
         if (msg.sender != agent) revert NotAgent();
         if (paused) revert WalletPaused();
         if (!allowedToken[tokenIn]) revert TokenNotAllowed(tokenIn);
 
-        hbarOut = _sell(tokenIn, amountIn, minHbarOut);
+        ethOut = _sell(tokenIn, amountIn, minEthOut);
 
-        if (hbarOut > perTradeLimit) revert OverPerTradeLimit(hbarOut, perTradeLimit);
+        if (ethOut > perTradeLimit) revert OverPerTradeLimit(ethOut, perTradeLimit);
         uint256 spent = spentToday();
-        if (spent + hbarOut > dailyCap) revert OverDailyCap(spent, hbarOut, dailyCap);
+        if (spent + ethOut > dailyCap) revert OverDailyCap(spent, ethOut, dailyCap);
         spentDay = block.timestamp / 1 days;
-        spentOnDay = spent + hbarOut;
-        emit Sold(msg.sender, tokenIn, amountIn, hbarOut, false);
+        spentOnDay = spent + ethOut;
+        emit Sold(msg.sender, tokenIn, amountIn, ethOut, false);
     }
 
     // ---- Views ----
 
-    /// HBAR the agent has spent in the current UTC day.
+    /// ETH the agent has spent in the current UTC day.
     function spentToday() public view returns (uint256) {
         return block.timestamp / 1 days == spentDay ? spentOnDay : 0;
     }
@@ -242,34 +228,27 @@ contract AlterVault {
         if (amountIn == 0) revert ZeroAmount();
         if (amountIn > address(this).balance) revert InsufficientBalance(amountIn, address(this).balance);
         address[] memory path = new address[](2);
-        path[0] = whbar;
+        path[0] = weth;
         path[1] = tokenOut;
-        uint256[] memory amounts = ISaucerSwapRouter(router).swapExactETHForTokens{value: amountIn}(
+        uint256[] memory amounts = IV2Router(router).swapExactETHForTokens{value: amountIn}(
             minAmountOut, path, address(this), block.timestamp + SWAP_DEADLINE_SECONDS
         );
         return amounts[amounts.length - 1];
     }
 
-    /// HBAR received, measured on the wallet's own balance rather than taken from the router's word.
-    function _sell(address tokenIn, uint256 amountIn, uint256 minHbarOut) internal returns (uint256) {
+    /// ETH received, measured on the wallet's own balance rather than taken from the router's word.
+    function _sell(address tokenIn, uint256 amountIn, uint256 minEthOut) internal returns (uint256) {
         if (amountIn == 0) revert ZeroAmount();
         uint256 held = IERC20Minimal(tokenIn).balanceOf(address(this));
         if (amountIn > held) revert InsufficientTokenBalance(tokenIn, amountIn, held);
         if (!IERC20Minimal(tokenIn).approve(router, amountIn)) revert TransferFailed();
         address[] memory path = new address[](2);
         path[0] = tokenIn;
-        path[1] = whbar;
+        path[1] = weth;
         uint256 before = address(this).balance;
-        ISaucerSwapRouter(router).swapExactTokensForETH(
-            amountIn, minHbarOut, path, address(this), block.timestamp + SWAP_DEADLINE_SECONDS
+        IV2Router(router).swapExactTokensForETH(
+            amountIn, minEthOut, path, address(this), block.timestamp + SWAP_DEADLINE_SECONDS
         );
         return address(this).balance - before;
-    }
-
-    function _associate(address token) internal {
-        (bool ok, bytes memory result) =
-            HTS.call(abi.encodeWithSelector(IHederaTokenService.associateToken.selector, address(this), token));
-        int64 code = ok && result.length >= 32 ? int64(abi.decode(result, (int32))) : int64(-1);
-        if (code != HTS_SUCCESS && code != HTS_ALREADY_ASSOCIATED) revert AssociationFailed(code);
     }
 }

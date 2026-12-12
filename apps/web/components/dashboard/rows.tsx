@@ -9,7 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cx } from "@/lib/cx";
 import { formatUsd } from "@/lib/money";
 import type { DecisionRow } from "@/lib/types";
-import { hbarText } from "@/lib/vault-calls";
+import { ethText } from "@/lib/vault-calls";
 
 /** A token's real logo in a circle (by ID or symbol); unknown tokens get a black circle with a coin. `by` badges who acted. */
 export function TokenMark({ symbol, tokenId, size = 40, agent, by }: { symbol: string; tokenId?: string | null; size?: number; agent?: boolean; by?: ReactNode }) {
@@ -31,18 +31,18 @@ export function tradeTitle(d: DecisionRow): string {
   return v === "allow" ? did : v === "ask" ? "Asked you" : v === "pending" ? "Confirming" : "Refused";
 }
 
-/** True when the trade went through: HBAR left the vault for a buy, or came in for a sale. */
+/** True when the trade went through: ETH left the vault for a buy, or came in for a sale. */
 export const tradeDone = (d: DecisionRow) => d.event === "approved" || (d.event === "evaluated" && shownVerdict(d).verdict === "allow");
 
-/** The row's dollar figure: minus for HBAR spent on a buy, plus for HBAR a sale brought in, bare when nothing moved. */
+/** The row's dollar figure: minus for ETH spent on a buy, plus for ETH a sale brought in, bare when nothing moved. */
 export const tradeUsd = (d: DecisionRow, rate: number | null) =>
-  rate === null ? "$–" : `${tradeDone(d) ? (d.intent.side === "sell" ? "+" : "-") : ""}${formatUsd(d.intent.amountIn * rate)}`;
+  rate === null ? "" : `${tradeDone(d) ? (d.intent.side === "sell" ? "+" : "-") : ""}${formatUsd(d.intent.amountIn * rate)}`;
 
 export const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).replace(",", " ·");
 
 /**
  * One "Recent trades" row: token mark with who acted, a title, a grey sub line, the amount right-aligned.
- * With `href` the whole row opens HashScan.
+ * With `href` the whole row opens Basescan.
  */
 export function TradeRow({
   symbol,
@@ -50,7 +50,7 @@ export function TradeRow({
   title,
   sub,
   usd,
-  hbar,
+  eth,
   strong = true,
   href,
   agent,
@@ -63,12 +63,12 @@ export function TradeRow({
   title: ReactNode;
   sub: ReactNode;
   usd: string;
-  hbar?: string;
+  eth?: string;
   strong?: boolean;
   href?: string | null;
   agent?: boolean;
   by?: ReactNode;
-  /** Shows that the row opens HashScan. */
+  /** Shows that the row opens Basescan. */
   arrow?: boolean;
   /** Extra lines under the row (Advanced detail). */
   children?: ReactNode;
@@ -81,8 +81,8 @@ export function TradeRow({
         <p className="truncate text-[13px] leading-[18px] text-sub">{sub}</p>
       </div>
       <div className="flex-none text-right">
-        <p className={cx("text-[16px] leading-5 font-medium tabular-nums", strong ? "text-ink" : "text-sub")}>{usd}</p>
-        {hbar ? <p className="text-[13px] leading-[18px] text-sub tabular-nums">{hbar}</p> : null}
+        {usd ? <p className={cx("text-[16px] leading-5 font-medium tabular-nums", strong ? "text-ink" : "text-sub")}>{usd}</p> : null}
+        {eth ? <p className={usd ? "text-[13px] leading-[18px] text-sub tabular-nums" : cx("text-[16px] leading-5 font-medium tabular-nums", strong ? "text-ink" : "text-sub")}>{eth}</p> : null}
       </div>
       {href && arrow ? <ArrowUpRight size={16} weight="bold" aria-hidden="true" className="flex-none text-sub" /> : null}
     </>
@@ -111,9 +111,9 @@ export function DecisionTradeRow({ d, rate, sub, link = true, children }: { d: D
       title={tradeTitle(d)}
       sub={sub ?? when(d.createdAt)}
       usd={tradeUsd(d, rate)}
-      hbar={`${hbarText(d.intent.amountIn)} HBAR`}
+      eth={`${ethText(d.intent.amountIn)} ETH`}
       strong={done}
-      href={link ? (d.txUrl ?? d.hcsMessageUrl ?? d.hcsUrl) : null}
+      href={link ? d.txUrl : null}
       agent
     >
       {children}

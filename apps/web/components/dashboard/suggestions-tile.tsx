@@ -1,8 +1,10 @@
 "use client";
 
 import { AnimatePresence, motion } from "motion/react";
-import { useState } from "react";
+import type { CoachFinding } from "@alter/core";
+import { useCallback, useEffect, useState } from "react";
 import { ArmTray, type PendingArm } from "@/components/arm/arm-tray";
+import { CoachList, type CoachDone } from "@/components/coach/coach-list";
 import { suggestionArmRequest } from "@/components/arm/model";
 import { Loading } from "@/components/ui/skeleton";
 import { api } from "@/lib/client";
@@ -41,6 +43,22 @@ export function SuggestionsTile({
   const [busy, setBusy] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
 
+  // What the coach found the owner doing wrong: shown first, under "Fix this".
+  const [coach, setCoach] = useState<CoachFinding[]>([]);
+  const [coachDone, setCoachDone] = useState<Record<string, CoachDone>>({});
+  const loadCoach = useCallback(() => {
+    // The coach is extra: a failed or odd answer leaves the tile as it was, never breaks it.
+    Promise.resolve()
+      .then(() => api<{ findings?: CoachFinding[] } | undefined>("/coach"))
+      .then((r) => setCoach(Array.isArray(r?.findings) ? r.findings : []))
+      .catch(() => setCoach([]));
+  }, []);
+  useEffect(() => {
+    loadCoach();
+    const t = setInterval(loadCoach, 60_000);
+    return () => clearInterval(t);
+  }, [loadCoach]);
+
   const shown = data ? shownSuggestions(data.suggestions, kept, hidden) : null;
 
   async function dismiss(s: Suggestion) {
@@ -65,6 +83,19 @@ export function SuggestionsTile({
   return (
     <Tile index={index} label="Suggested by Alter" className={className} data-testid="suggestions">
       <TileHead title="Suggested by Alter">{shown?.length ? <Chip label={`${shown.length} suggested`}>{shown.length}</Chip> : null}</TileHead>
+      {coach.length ? (
+        <section className="mt-4" data-testid="coach">
+          <h3 className="mb-3 text-[13px] font-medium uppercase tracking-[0.04em] text-sub">Fix this</h3>
+          <CoachList
+            findings={coach}
+            done={coachDone}
+            onDone={(key, what, cardChanged) => {
+              setCoachDone((d) => ({ ...d, [key]: what }));
+              if (cardChanged) onAccepted?.(key.split(":")[0]!);
+            }}
+          />
+        </section>
+      ) : null}
       {shown === null ? (
         error ? (
           <p className="mt-4 text-[15px] text-sub">{error}</p>
@@ -74,7 +105,7 @@ export function SuggestionsTile({
           </Loading>
         )
       ) : shown.length === 0 ? (
-        <p className="mt-4 text-[15px] leading-[1.4] text-sub" data-testid="suggestions-empty">
+        coach.length ? null : <p className="mt-4 text-[15px] leading-[1.4] text-sub" data-testid="suggestions-empty">
           {emptyLine(data!.lastRunAt)}
         </p>
       ) : (

@@ -73,14 +73,14 @@ export const agoText = (ms: number) => {
   return unit === "s" && value < 5 ? "just now" : `${value} ${unit} ago`;
 };
 
-/** HBAR amounts as people read them: 1.5, 0.25, 12.89. */
-export function hbar(n: number): string {
+/** ETH amounts as people read them: 1.5, 0.25, 12.89. */
+export function eth(n: number): string {
   const abs = Math.abs(n);
   const digits = abs === 0 ? 0 : abs < 0.01 ? 4 : abs < 100 ? 2 : 0;
   return n.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: digits });
 }
 
-/** A token price in HBAR with enough significant digits to see small moves. */
+/** A token price in ETH with enough significant digits to see small moves. */
 export function price(n: number): string {
   if (n === 0) return "0";
   const digits = Math.max(2, 3 - Math.floor(Math.log10(Math.abs(n))));

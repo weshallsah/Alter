@@ -1,8 +1,8 @@
-import { makeClient, NoPoolError, readPoolPrices } from "@alter/chain";
+import { makeWalletClient, NoPoolError, readPoolPrices } from "@alter/chain";
 import { exitIfMissingInProduction, loadRootEnv } from "@alter/chain/node-env";
-import { createDb, requireDatabaseUrl, schema } from "@alter/db";
+import { createDb, readRecordedPrices, requireDatabaseUrl, schema } from "@alter/db";
 import { tick } from "./agent.js";
-import { NEEDED, readConfig } from "./config.js";
+import { NEEDED, readConfig, readListedTokens } from "./config.js";
 import { parseIntervalMs, startLoop, type Loop } from "./loop.js";
 import { recordTick } from "./ticks.js";
 import { parseSuggestIntervalMs, refreshSuggestions } from "./suggest.js";
@@ -25,7 +25,7 @@ const config = readConfig();
 
 let loop: Loop;
 if ("missing" in config) {
-  // Still runs (so `docker compose up` works from a clean clone), but does nothing on Hedera.
+  // Still runs (so `docker compose up` works from a clean clone), but does nothing on Base.
   log(`worker idle: not configured, missing ${config.missing.join(", ")}`);
   const detail = { configured: false, missing: config.missing };
   loop = startLoop(
@@ -44,9 +44,11 @@ if ("missing" in config) {
     intervalMs,
   );
 } else {
-  const client = makeClient(config.agentId, config.agentKey);
-  const deps = { db: db.db, client, config, log };
-  log(`worker started: agent ${config.agentId}, topic ${config.topicId}, every ${intervalMs}ms`);
+  const walletClient = makeWalletClient(config.agentKey);
+  const signer = walletClient.account?.address.toLowerCase();
+  if (signer !== config.agentId) log(`warning: AGENT_KEY signs as ${signer}, but AGENT_ADDRESS is ${config.agentId}; vault calls will be refused`);
+  const deps = { db: db.db, walletClient, config, log };
+  log(`worker started: agent ${config.agentId}, every ${intervalMs}ms`);
   loop = startLoop(
     () => recordTick(db.db, () => tick(deps), { log }),
     intervalMs,
@@ -54,18 +56,23 @@ if ("missing" in config) {
   );
 }
 
-// Suggestions need only the database and the mirror node, so they run with or without an agent key.
+// Suggestions need only the database and an RPC endpoint, so they run with or without an agent key.
 const suggestMs = parseSuggestIntervalMs(process.env.SUGGEST_INTERVAL_MS);
 let suggestLoop: Loop | null = null;
 if (suggestMs > 0) {
   const suggestDeps = {
     db: db.db,
-    // A token with no HBAR pool has no prices: nothing to suggest, and not a failure worth a log line every run.
-    readPrices: (tokenId: string, range: { from: Date; to: Date }) =>
-      readPoolPrices(tokenId, "testnet", range).catch((err) => {
+    listed: readListedTokens(),
+    // A token with no ETH pool has no prices: nothing to suggest, and not a failure worth a log line every run.
+    // The prices this worker recorded each tick; the pool's Sync logs only when it has recorded none for the token.
+    readPrices: async (tokenId: string, range: { from: Date; to: Date }) => {
+      const recorded = await readRecordedPrices(db.db, tokenId, range);
+      if (recorded.length > 0) return recorded.map((p) => ({ at: p.t, price: p.price }));
+      return readPoolPrices(tokenId, range).catch((err) => {
         if (err instanceof NoPoolError) return [];
         throw err;
-      }),
+      });
+    },
     log,
   };
   const runSuggest = () => refreshSuggestions(suggestDeps).then(() => undefined);

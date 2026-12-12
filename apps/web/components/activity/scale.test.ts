@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ago, agoText, axisTicks, hbar, niceTicks, price, spanTicks, valueAt } from "./scale";
+import { ago, agoText, axisTicks, eth, niceTicks, price, spanTicks, valueAt } from "./scale";
 
 describe("activity scales", () => {
   it("rounds count axes to whole steps", () => {
@@ -40,9 +40,9 @@ describe("activity scales", () => {
     expect(ticks).toEqual([0, 15, 30, 45]);
   });
 
-  it("reads HBAR and interpolates prices", () => {
-    expect(hbar(1.5)).toBe("1.5");
-    expect(hbar(0)).toBe("0");
+  it("reads ETH and interpolates prices", () => {
+    expect(eth(1.5)).toBe("1.5");
+    expect(eth(0)).toBe("0");
     expect(valueAt([{ t: 0, v: 1 }, { t: 10, v: 2 }], 5)).toBe(1.5);
     expect(valueAt([{ t: 0, v: 1 }], 5)).toBeNull();
   });

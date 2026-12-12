@@ -47,8 +47,8 @@ export function HabitsBlock({ block, update }: { block: Habits; update: Update<H
       <article className="tile p-5 md:p-5" data-testid="chat-habits">
         <BlockHead
           art="habits-read"
-          title={block.tradeCount === 0 ? "No SaucerSwap trades found" : `No habit in ${whose} ${block.tradeCount} trades yet`}
-          sub="Alter looks for a token bought at least 5 times after a drop of 0.2% or more."
+          title={block.tradeCount === 0 ? "No vault trades found" : `No habit in ${whose} ${block.tradeCount} trades yet`}
+          sub="Alter looks for a stock bought at least 5 times after a drop of 0.2% or more."
         />
       </article>
     );
@@ -57,7 +57,7 @@ export function HabitsBlock({ block, update }: { block: Habits; update: Update<H
   return (
     <section className="flex flex-col gap-3" aria-label={`Habits in ${whose} trades`} data-testid="chat-habits">
       <p className="pl-10 text-[13px] leading-[18px] text-sub tabular-nums">
-        {own ? "Your" : `${block.account}'s`} {block.tradeCount} trade{block.tradeCount === 1 ? "" : "s"} on {block.network}
+        {own ? "Your" : `${block.account}'s`} {block.tradeCount} trade{block.tradeCount === 1 ? "" : "s"} on Base Sepolia
         {own ? "" : " · arming one makes a card for your vault"}
       </p>
       {visible.map((f) => (
@@ -89,7 +89,7 @@ function HabitTile({ found: f, block, update, onReject }: { found: FoundHabit; b
   const edit = block.edits?.[hash] ?? null;
   const draft = editedDraft(f.draft, edit);
   const state = stateOf(f, block);
-  const request = armRequest({ found: f, draft, original: f.draft, own: block.own, learnedFrom: block.account, network: block.network });
+  const request = armRequest({ found: f, draft, original: f.draft, own: block.own, learnedFrom: block.account });
   return (
     <article className="tile p-5 md:p-5" aria-label={`${f.tokenSymbol} habit`} data-testid="chat-habit">
       <HabitHead found={f} state={state} edited={isEdited(f.draft, edit)} />
@@ -105,7 +105,6 @@ function HabitTile({ found: f, block, update, onReject }: { found: FoundHabit; b
           tokenSymbol={f.tokenSymbol}
           label="Arm this card"
           armed={state === "armed"}
-          disabledReason={block.network === "mainnet" ? "Alter trades on testnet, so mainnet habits are read-only." : null}
           pending={block.pending?.[hash] ?? null}
           onPending={(p) =>
             update((b) => {

@@ -13,7 +13,7 @@ export interface TxState {
   total: number;
   txIds: string[];
   error: string | null;
-  /** The failed transaction, when it reached Hedera. */
+  /** The failed transaction, when it reached Base Sepolia. */
   failedTx: string | null;
 }
 

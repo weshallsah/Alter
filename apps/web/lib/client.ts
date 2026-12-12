@@ -7,6 +7,16 @@ export const POLL_MS = 3000;
 /** A request with no answer by then fails, so a hung call never holds a poll forever. */
 export const REQUEST_TIMEOUT_MS = 15_000;
 
+/** Fired on the window after any write succeeds, so every poller reads again now instead of at its next tick. */
+export const CHANGED_EVENT = "alter:changed";
+
+/** Run `fn` whenever a write went through anywhere in the app. Returns the unsubscribe. */
+export function onChanged(fn: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener(CHANGED_EVENT, fn);
+  return () => window.removeEventListener(CHANGED_EVENT, fn);
+}
+
 /** Turn an API error body into one line the owner can read. */
 export function errorMessage(status: number, body: unknown): string {
   const b = body as { error?: string; issues?: { path?: (string | number)[]; message?: string }[] } | null;
@@ -32,8 +42,19 @@ export async function api<T>(path: string, method: "GET" | "POST" | "PATCH" = "G
     if ((err as Error | null)?.name === "TimeoutError") throw new Error("The dashboard server took too long to answer. Try again.");
     throw new Error("The dashboard server is not reachable.");
   }
+  // A slow read (a vault's first history scan) keeps running on the server; ask again, it joins that scan and then answers from its cache.
+  for (let tries = 0; method === "GET" && res.status === 504 && tries < 3; tries++) {
+    await new Promise((r) => setTimeout(r, 1500));
+    try {
+      res = await fetch(`/api${path}`, { method, cache: "no-store", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    } catch {
+      break;
+    }
+  }
   const data = (await res.json().catch(() => null)) as unknown;
   if (!res.ok) throw new Error(errorMessage(res.status, data));
+  // Approvals hand off to their own success tray and drop the row themselves (dropPending); a refetch here would unmount it first.
+  if (method !== "GET" && !path.startsWith("/approvals/") && typeof window !== "undefined") window.dispatchEvent(new Event(CHANGED_EVENT));
   return data as T;
 }
 
@@ -74,6 +95,8 @@ export function usePoll<T>(path: string, intervalMs: number = POLL_MS): Poll<T> 
       clearInterval(timer);
     };
   }, [load, intervalMs, gate]);
+
+  useEffect(() => onChanged(() => void load()), [load]);
 
   return { data, error, refresh: () => void load() };
 }

@@ -39,6 +39,8 @@ export interface SignTrayProps {
   illustration?: IllustrationName;
   /** The vaults the calls may target, when they are not (only) the signed-in one: an upgrade's new and old vault. */
   signOn?: readonly string[];
+  /** Plain words for amounts the calls only carry in the smallest unit (what a trade returns at least, what a sale sells). */
+  notes?: { token?: string; minOut?: string; sold?: string };
 }
 
 type Phase = "form" | "review" | "waiting" | "sending" | "done" | "error";
@@ -60,7 +62,7 @@ function saveSigned(planKey: string, ids: string[]) {
 }
 
 /** form → review → waiting for wallet → sending → success or error, in one modal. */
-export function SignTray({ tray, form, reviewTitle, reviewNote, emptyNote, plan, hold, commit, done, formError, firstTime, danger, illustration, signOn }: SignTrayProps) {
+export function SignTray({ tray, form, reviewTitle, reviewNote, emptyNote, plan, hold, commit, done, formError, firstTime, danger, illustration, signOn, notes }: SignTrayProps) {
   const wallet = useWallet();
   const toast = useToast();
   const first: Phase = form ? "form" : "review";
@@ -240,7 +242,7 @@ export function SignTray({ tray, form, reviewTitle, reviewNote, emptyNote, plan,
             <p className="rounded-[20px] bg-[var(--tx-tile)] px-5 py-4 text-[15px] leading-[1.4] text-[var(--tx-ink)]">{emptyNote ?? "Nothing to sign."}</p>
           </div>
         ) : (
-          <TxReview calls={calls} payer={payer} txIds={txIds} note={reviewNote} />
+          <TxReview calls={calls} payer={payer} txIds={txIds} note={reviewNote} notes={notes} />
         )}
         {hold && !allSigned ? (
           <div className="mt-6 flex justify-center pb-1">
@@ -282,12 +284,12 @@ export function SignTray({ tray, form, reviewTitle, reviewNote, emptyNote, plan,
   });
   const amount = calls ? (() => {
     const sum = summarize(calls);
-    return sum.spend?.hbar ?? sum.get?.hbar ?? null;
+    return sum.spend?.eth ?? sum.get?.eth ?? null;
   })() : null;
   steps.push({
     key: "done",
     title: done.title,
-    content: <TxSuccess text={done.text} hbar={amount} txIds={txIds} confetti={celebrate} />,
+    content: <TxSuccess text={done.text} eth={amount} txIds={txIds} confetti={celebrate} />,
     primary: { label: "Done", onClick: tray.close },
   });
 

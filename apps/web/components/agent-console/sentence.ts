@@ -1,20 +1,16 @@
 import type { AgentEvent, AgentEventKind, CardEvalOutcome, CheckName, ErrorCategory, ReconcileWhat } from "@alter/core";
 import { txUrl } from "@/lib/vault-calls";
 
-/** A piece of a step's sentence: plain words, or an ID set in mono that may link to HashScan. */
+/** A piece of a step's sentence: plain words, or an ID set in mono that may link to Basescan. */
 export type Part = string | { id: string; label: string; href?: string };
 
 export interface SentenceContext {
   /** Token symbol for an ID, when known. */
   symbolOf?: (tokenId: string) => string | undefined;
   /** The vault's limits, from the vault read of the same tick. */
-  perTradeLimitHbar?: number;
-  dailyCapHbar?: number;
-  /** The HCS topic, for message links. */
-  topicId?: string | null;
+  perTradeLimitEth?: number;
+  dailyCapEth?: number;
 }
-
-const HASHSCAN = "https://hashscan.io/testnet";
 
 export const KIND_LABEL: Record<AgentEventKind, string> = {
   tick_start: "Tick start",
@@ -26,24 +22,20 @@ export const KIND_LABEL: Record<AgentEventKind, string> = {
   charter_check: "Charter check",
   decision: "Decision",
   swap_sent: "Swap",
-  schedule_created: "Ask created",
-  schedule_deleted: "Ask removed",
-  hcs_write: "HCS write",
   reconcile: "Follow-up",
-  hcs_retry: "HCS retry",
   error: "Error",
 };
 
 export const CHECK_LABEL: Record<CheckName, string> = {
   paused: "Paused",
-  token_banned: "Banned tokens",
-  token_allowlisted: "Allowed tokens",
+  token_banned: "Banned stocks",
+  token_allowlisted: "Allowed stocks",
   slippage: "Slippage",
   daily_cap: "Daily cap",
   per_trade_limit: "Per-trade limit",
 };
 
-const CATEGORY: Record<ErrorCategory, string> = { mirror: "mirror node", hcs: "HCS", swap: "swap", other: "other" };
+const CATEGORY: Record<ErrorCategory, string> = { rpc: "RPC", swap: "swap", other: "other" };
 
 /** 0.5 -> "0.5", 0.123456 -> "0.1235". */
 export function num(n: number, digits = 4): string {
@@ -65,15 +57,12 @@ export function minutes(m: number): string {
   return `${num(d, 1)} ${d === 1 ? "day" : "days"}`;
 }
 
-/** "0.0.7001234@1733412345.000000001" -> "0.0.7001234@1733…". */
+/** A transaction hash as "0x6ad492…c5f9"; shorter text is left alone. */
 export function shortTx(txId: string): string {
-  const m = /^(\d+\.\d+\.\d+)@(\d+)/.exec(txId);
-  return m ? `${m[1]}@${m[2]!.slice(0, 4)}…` : txId.length > 18 ? `${txId.slice(0, 10)}…${txId.slice(-4)}` : txId;
+  return txId.length > 18 ? `${txId.slice(0, 10)}…${txId.slice(-4)}` : txId;
 }
 
 const tx = (txId: string): Part => ({ id: txId, label: shortTx(txId), href: txUrl(txId) });
-const schedule = (id: string): Part => ({ id, label: id, href: `${HASHSCAN}/schedule/${id}` });
-const message = (seq: number, topicId: string | null | undefined): Part => ({ id: String(seq), label: `#${seq}`, href: topicId ? `${HASHSCAN}/topic/${topicId}/message/${seq}` : undefined });
 
 const OUTCOME: Record<Exclude<CardEvalOutcome, "trigger" | "no_trigger">, (sym: string) => string> = {
   waiting_approval: (s) => `${s} card waits for your answer on an earlier ask`,
@@ -110,13 +99,9 @@ export const OUTCOME_LABEL: Record<CardEvalOutcome, string> = {
 };
 
 const RECONCILE: Record<ReconcileWhat, string> = {
-  ask_signed_result: "You signed the ask; the trade went through",
-  ask_signed_gone: "You signed the ask, but it had already expired",
-  ask_approved_elsewhere: "The ask was signed from another place",
+  ask_executed: "You approved the ask; the trade went through",
+  ask_expired: "The ask expired before you answered",
   ask_closed: "The ask closed",
-  answer_logged: "Your answer was written to HCS",
-  schedule_ran_after_reject: "The schedule ran after you declined it",
-  schedule_closed: "The schedule closed",
   trade_settled: "A trade with an unknown result settled",
   orphan_recovered: "Recovered a trade left half done",
 };
@@ -125,9 +110,9 @@ const RECONCILE: Record<ReconcileWhat, string> = {
 function ruleText(rule: string, sym: string, ctx: SentenceContext): string {
   switch (rule) {
     case "per_trade_limit":
-      return ctx.perTradeLimitHbar !== undefined ? `Over your ${num(ctx.perTradeLimitHbar)} HBAR per-trade limit` : "Over your per-trade limit";
+      return ctx.perTradeLimitEth !== undefined ? `Over your ${num(ctx.perTradeLimitEth)} ETH per-trade limit` : "Over your per-trade limit";
     case "daily_cap":
-      return ctx.dailyCapHbar !== undefined ? `Over your ${num(ctx.dailyCapHbar)} HBAR daily cap` : "Over your daily cap";
+      return ctx.dailyCapEth !== undefined ? `Over your ${num(ctx.dailyCapEth)} ETH daily cap` : "Over your daily cap";
     case "token_banned":
       return `${sym} is banned in your charter`;
     case "token_allowlisted":
@@ -161,14 +146,14 @@ export function describe(ev: AgentEvent, ctx: SentenceContext = {}): Part[] {
     case "price_read": {
       const d = ev.detail;
       const s = sym(d.tokenId, d.symbol);
-      if (ev.status === "fail" || d.priceHbar === undefined) return [`Could not read the ${s} price${d.category ? ` (${CATEGORY[d.category]})` : ""}`];
-      return d.pool ? [`${s} is ${num(d.priceHbar, 6)} HBAR on pool `, { id: d.pool, label: d.pool }] : [`${s} is ${num(d.priceHbar, 6)} HBAR`];
+      if (ev.status === "fail" || d.priceEth === undefined) return [`Could not read the ${s} price${d.category ? ` (${CATEGORY[d.category]})` : ""}`];
+      return d.pool ? [`${s} is ${num(d.priceEth, 6)} ETH on pool `, { id: d.pool, label: d.pool }] : [`${s} is ${num(d.priceEth, 6)} ETH`];
     }
     case "vault_read": {
       const d = ev.detail;
       if (ev.status === "fail") return [`Could not read your vault${d.category ? ` (${CATEGORY[d.category]})` : ""}`];
-      const bits = [d.balanceHbar !== undefined ? `Your vault holds ${num(d.balanceHbar)} HBAR` : "Read your vault"];
-      if (d.spentTodayHbar !== undefined && d.dailyCapHbar !== undefined) bits.push(`spent ${num(d.spentTodayHbar)} of ${num(d.dailyCapHbar)} HBAR today`);
+      const bits = [d.balanceEth !== undefined ? `Your vault holds ${num(d.balanceEth)} ETH` : "Read your vault"];
+      if (d.spentTodayEth !== undefined && d.dailyCapEth !== undefined) bits.push(`spent ${num(d.spentTodayEth)} of ${num(d.dailyCapEth)} ETH today`);
       if (d.paused) bits.push("paused");
       if (d.agentSet === false) bits.push("agent key revoked");
       return [bits.join(" · ")];
@@ -196,9 +181,9 @@ export function describe(ev: AgentEvent, ctx: SentenceContext = {}): Part[] {
     case "decision": {
       const d = ev.detail;
       const s = sym(d.tokenId);
-      if (d.verdict === "allow") return [`Allowed: buy ${s} with ${num(d.amountHbar)} HBAR`];
+      if (d.verdict === "allow") return [`Allowed: buy ${s} with ${num(d.amountEth)} ETH`];
       if (d.rule) return [`${ruleText(d.rule, s, ctx)} → ${VERB[d.verdict]}`];
-      return [`${num(d.amountHbar)} HBAR of ${s} → ${VERB[d.verdict]}`];
+      return [`${num(d.amountEth)} ETH of ${s} → ${VERB[d.verdict]}`];
     }
     case "swap_sent": {
       const d = ev.detail;
@@ -206,37 +191,15 @@ export function describe(ev: AgentEvent, ctx: SentenceContext = {}): Part[] {
         const why = d.error ?? (d.category ? `${CATEGORY[d.category]} error` : d.txStatus ?? "not sent");
         return d.txId ? ["Swap failed ", tx(d.txId), ` ${why}`] : [`Swap failed: ${why}`];
       }
-      if (!d.txId) return [`Swap for ${num(d.amountHbar)} HBAR sent`];
+      if (!d.txId) return [`Swap for ${num(d.amountEth)} ETH sent`];
       if (ev.status === "skip") return ["Swap sent ", tx(d.txId), ` ${d.txStatus ?? "UNKNOWN"} · checking again later`];
       return ["Swap sent ", tx(d.txId), ` ${d.txStatus ?? "SUCCESS"}`];
-    }
-    case "schedule_created": {
-      const d = ev.detail;
-      if (ev.status === "fail" || !d.scheduleId) return [`Could not create the ask for your signature${d.category ? ` (${CATEGORY[d.category]})` : ""}`];
-      return ["Asked for your signature: schedule ", schedule(d.scheduleId)];
-    }
-    case "schedule_deleted": {
-      const d = ev.detail;
-      if (ev.status === "fail") return ["Could not remove schedule ", schedule(d.scheduleId), d.category ? ` (${CATEGORY[d.category]})` : ""];
-      return ["Removed schedule ", schedule(d.scheduleId)];
-    }
-    case "hcs_write": {
-      const d = ev.detail;
-      const what = d.type === "decision" ? "the decision" : d.type === "charter" ? "the charter" : "the card change";
-      if (ev.status === "fail" || d.sequence === null) return [`Could not write ${what} to HCS${d.category ? ` (${CATEGORY[d.category]})` : ""} · it will retry`];
-      return [`Wrote ${what} to HCS · message `, message(d.sequence, ctx.topicId)];
     }
     case "reconcile": {
       const d = ev.detail;
       const out: Part[] = [RECONCILE[d.what]];
       if (d.txId) out.push(" ", tx(d.txId), d.txStatus ? ` ${d.txStatus}` : "");
-      else if (d.scheduleId) out.push(" · schedule ", schedule(d.scheduleId));
       return out;
-    }
-    case "hcs_retry": {
-      const d = ev.detail;
-      if (ev.status === "fail" || d.sequence === null) return ["Retried an HCS write; it failed again"];
-      return ["Retried an HCS write · message ", message(d.sequence, ctx.topicId)];
     }
     case "error": {
       const d = ev.detail;

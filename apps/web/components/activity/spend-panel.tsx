@@ -6,7 +6,7 @@ import { useAdvanced } from "@/lib/advanced";
 import { spring } from "@/lib/motion";
 import { Columns, TimeChart } from "./chart";
 import { Panel } from "./panel";
-import { ago, hbar, niceTicks } from "./scale";
+import { ago, eth, niceTicks } from "./scale";
 import { RANGES, type ActivityResponse, type Frame, type Range } from "./types";
 
 export function SpendPanel({
@@ -30,7 +30,7 @@ export function SpendPanel({
   const cap = data?.cap ?? null;
   const share = cap && cap > 0 ? Math.min(1, (data?.today ?? 0) / cap) : 0;
   const fill = share >= 1 ? "var(--viz-refuse)" : share >= 0.8 ? "var(--viz-ask)" : "var(--viz-allow)";
-  const series = data?.series.map((s) => s.hbar) ?? [];
+  const series = data?.series.map((s) => s.eth) ?? [];
   const spentInRange = series.reduce((a, b) => a + b, 0);
   const resets = data ? ago(Date.parse(data.resetsAt) - now) : null;
 
@@ -47,13 +47,13 @@ export function SpendPanel({
       ) : (
         <>
           <div className="mt-3 flex flex-wrap items-baseline gap-x-2">
-            <span className="text-[40px] leading-none font-medium tracking-[-0.03em] text-ink tabular-nums">{hbar(data.today)}</span>
-            <span className="text-[17px] tracking-[-0.01em] text-sub">{cap !== null ? `of ${hbar(cap)} HBAR` : "HBAR"}</span>
+            <span className="text-[40px] leading-none font-medium tracking-[-0.03em] text-ink tabular-nums">{eth(data.today)}</span>
+            <span className="text-[17px] tracking-[-0.01em] text-sub">{cap !== null ? `of ${eth(cap)} ETH` : "ETH"}</span>
           </div>
           <p className="mt-2 text-[13px] leading-[18px] text-sub">
             {cap === null
               ? "No daily cap yet. It is set when your vault is made."
-              : `${Math.round(share * 100)}% of today's cap${resets ? ` · resets in ${resets.value} ${resets.unit}` : ""}${advanced && data.perTrade !== null ? ` · ${hbar(data.perTrade)} HBAR a trade` : ""}`}
+              : `${Math.round(share * 100)}% of today's cap${resets ? ` · resets in ${resets.value} ${resets.unit}` : ""}${advanced && data.perTrade !== null ? ` · ${eth(data.perTrade)} ETH a trade` : ""}`}
           </p>
           <div
             className="relative mt-4 h-2 overflow-hidden rounded-full bg-[var(--viz-track)]"
@@ -81,13 +81,13 @@ export function SpendPanel({
                 compact
                 yTicks={niceTicks(Math.max(...series, 0.0001), 2)}
                 yDomain={[0, Math.max(...series, 0.0001)]}
-                label={`HBAR spent per interval over ${spoken}`}
-                tip={(i) => ({ rows: [{ key: "var(--viz-allow)", label: "HBAR spent", value: hbar(series[i] ?? 0) }] })}
+                label={`ETH spent per interval over ${spoken}`}
+                tip={(i) => ({ rows: [{ key: "var(--viz-allow)", label: "ETH spent", value: eth(series[i] ?? 0) }] })}
               >
                 {(g) => <Columns g={g} values={series} color="var(--viz-allow)" minH={3} />}
               </TimeChart>
               <p className="mt-3 text-[13px] leading-[18px] text-grey">
-                {spentInRange > 0 ? `${hbar(spentInRange)} HBAR spent by allowed trades in ${spoken}.` : `No trades went through in ${spoken}.`}
+                {spentInRange > 0 ? `${eth(spentInRange)} ETH spent by allowed trades in ${spoken}.` : `No trades went through in ${spoken}.`}
               </p>
             </>
           ) : null}

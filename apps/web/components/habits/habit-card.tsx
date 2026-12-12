@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { TokenMark } from "@/components/dashboard/rows";
 import { Chip, Tile } from "@/components/dashboard/tile";
 import { useAdvanced } from "@/lib/advanced";
+import { TestStockTag } from "@/components/disclaimers";
 import type { FoundHabit } from "@/lib/types";
 import { habitConfidence } from "./model";
 
@@ -29,6 +30,7 @@ export function HabitHead({ found, state, edited }: { found: FoundHabit; state: 
       <div className="min-w-0 flex-1">
         <p className="flex items-center gap-2 text-[16px] leading-5 font-medium text-ink">
           {found.tokenSymbol}
+          <TestStockTag symbol={found.tokenSymbol} className="text-[13px]" />
           {state ? (
             <span className="text-[13px] font-normal text-sub" data-testid="card-state">
               · {STATE_WORDS[state]}

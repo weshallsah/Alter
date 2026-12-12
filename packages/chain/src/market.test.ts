@@ -1,52 +1,89 @@
-import { describe, expect, it } from "vitest";
-import { hbarInForPriceRise, minOutForSlippage, spotPrice, tokenInForPriceDrop } from "./market.js";
-import { idToAddress, txIdForMirror } from "./mirror.js";
+import { beforeEach, describe, expect, it } from "vitest";
+import { clearPairCache, ethInForPriceRise, findPair, getPool, minOutForSlippage, NoPoolError, quoteEthToToken, quoteTokenToEth, spotPrice, tokenInForPriceDrop } from "./market.js";
+import { clearTokenCache } from "./tokens.js";
+import { fakeClient, PAIR, setEnv, TOKEN, WETH } from "./__testing__/fake-client.js";
 
-// The testnet HBAR/SAUCE pool as read on 2026-12-04 (STEP0_REPORT.md).
-const RESERVE_HBAR = 7_562_132_488_614n; // tinybars
-const RESERVE_SAUCE = 4_281_420_419_275n; // 6 decimals
+beforeEach(() => {
+  setEnv();
+  clearPairCache();
+  clearTokenCache();
+});
 
-/** Uniswap V2 swap with the 0.3% fee: returns the reserves after selling `amountIn` of the first asset. */
-function swap(reserveIn: bigint, reserveOut: bigint, amountIn: bigint): [bigint, bigint] {
-  const inWithFee = amountIn * 997n;
-  const out = (inWithFee * reserveOut) / (reserveIn * 1000n + inWithFee);
-  return [reserveIn + amountIn, reserveOut - out];
-}
-
-describe("pool maths", () => {
-  it("spot price is HBAR per whole token", () => {
-    expect(spotPrice(RESERVE_HBAR, RESERVE_SAUCE, 6)).toBeCloseTo(0.017663, 5);
+describe("price maths", () => {
+  it("is ETH per whole token from the reserves", () => {
+    // 0.01 ETH against 1000 tokens (18 decimals) is 0.00001 ETH each.
+    expect(spotPrice(10n ** 16n, 1000n * 10n ** 18n, 18)).toBeCloseTo(0.00001, 12);
+    // A 6-decimal token: 0.01 ETH against 1000 tokens.
+    expect(spotPrice(10n ** 16n, 1000n * 10n ** 6n, 6)).toBeCloseTo(0.00001, 12);
   });
 
-  it.each([0.2, 0.6, 1, 5])("buying with the computed HBAR raises the price by about %s%%", (percent) => {
-    const before = spotPrice(RESERVE_HBAR, RESERVE_SAUCE, 6);
-    const [hbar, sauce] = swap(RESERVE_HBAR, RESERVE_SAUCE, hbarInForPriceRise(RESERVE_HBAR, percent));
-    const moved = (spotPrice(hbar, sauce, 6) / before - 1) * 100;
-    expect(Math.abs(moved - percent)).toBeLessThan(percent * 0.02);
+  it("takes the slippage off a quote in basis points", () => {
+    expect(minOutForSlippage(10_000n, 100)).toBe(9_900n);
+    expect(minOutForSlippage(10_000n, 0)).toBe(10_000n);
+    expect(minOutForSlippage(10_000n, 10_000)).toBe(0n);
+    expect(minOutForSlippage(7n, 50)).toBe(6n);
   });
 
-  it.each([0.2, 0.6, 1, 5])("selling the computed tokens lowers the price by about %s%%", (percent) => {
-    const before = spotPrice(RESERVE_HBAR, RESERVE_SAUCE, 6);
-    const [sauce, hbar] = swap(RESERVE_SAUCE, RESERVE_HBAR, tokenInForPriceDrop(RESERVE_SAUCE, percent));
-    const moved = (1 - spotPrice(hbar, sauce, 6) / before) * 100;
-    expect(Math.abs(moved - percent)).toBeLessThan(percent * 0.02);
+  it("sizes the ETH that lifts the price by a percent, from the reserves", () => {
+    const reserve = 10n ** 16n;
+    const dx = ethInForPriceRise(reserve, 10);
+    // Constant product without fee: price ~ (R + dx)^2 / k, so +10% needs dx ~ R * (sqrt(1.1) - 1) = 4.88% of R, plus the 0.15% fee allowance.
+    expect(Number(dx) / Number(reserve)).toBeCloseTo((Math.sqrt(1.1) - 1) * 1.0015, 6);
+    expect(ethInForPriceRise(reserve, 0)).toBe(0n);
   });
 
-  it("minimum output takes the slippage off the quote", () => {
-    expect(minOutForSlippage(1_000_000n, 100)).toBe(990_000n);
-    expect(minOutForSlippage(1_000_000n, 0)).toBe(1_000_000n);
+  it("sizes the tokens that drop the price by a percent", () => {
+    const reserve = 1000n * 10n ** 18n;
+    const dx = tokenInForPriceDrop(reserve, 20);
+    expect(Number(dx) / Number(reserve)).toBeCloseTo((1 / Math.sqrt(0.8) - 1) * 1.0015, 6);
+    expect(tokenInForPriceDrop(reserve, 0)).toBe(0n);
   });
 });
 
-describe("ids", () => {
-  it("turns a Hedera ID into its long-zero EVM address", () => {
-    expect(idToAddress("0.0.15058")).toBe("0x0000000000000000000000000000000000003ad2");
-    expect(idToAddress("0.0.1183558")).toBe("0x0000000000000000000000000000000000120f46");
+describe("reading a pool", () => {
+  it("finds the WETH pair and reads the price, with WETH as token0", async () => {
+    const client = fakeClient({ reserves: [10n ** 16n, 1000n * 10n ** 18n], ethIsToken0: true, tokenSymbol: "tAAPL" });
+    const pool = await getPool(TOKEN.toUpperCase().replace("0X", "0x"), client);
+    expect(pool.pair).toBe(PAIR);
+    expect(pool.token).toMatchObject({ tokenId: TOKEN, address: TOKEN, symbol: "tAAPL", decimals: 18 });
+    expect(pool.reserveEth).toBe(10n ** 16n);
+    expect(pool.reserveToken).toBe(1000n * 10n ** 18n);
+    expect(pool.priceEth).toBeCloseTo(0.00001, 12);
   });
-  it("rejects anything that is not 0.0.x", () => {
-    expect(() => idToAddress("SAUCE")).toThrow(/0\.0\.x/);
+
+  it("reads the reserves the other way round when the token is token0", async () => {
+    const client = fakeClient({ reserves: [1000n * 10n ** 6n, 10n ** 16n], ethIsToken0: false, tokenDecimals: 6, tokenSymbol: "T" });
+    const pool = await getPool(TOKEN, client);
+    expect(pool.reserveEth).toBe(10n ** 16n);
+    expect(pool.reserveToken).toBe(1000n * 10n ** 6n);
+    expect(pool.priceEth).toBeCloseTo(0.00001, 12);
   });
-  it("writes a transaction ID the way the mirror node does", () => {
-    expect(txIdForMirror("0.0.11733148@1796414675.430767526")).toBe("0.0.11733148-1796414675-430767526");
+
+  it("throws NoPoolError for a token with no WETH pair, and caches a found pair", async () => {
+    await expect(getPool(TOKEN, fakeClient({ hasPair: false, tokenSymbol: "T" }))).rejects.toBeInstanceOf(NoPoolError);
+    const client = fakeClient({ tokenSymbol: "T" });
+    const token = { tokenId: TOKEN, address: TOKEN as `0x${string}`, symbol: "T", decimals: 18 };
+    await findPair(token, client);
+    await findPair(token, client);
+    expect(client.calls.filter((c) => c.method === "readContract" && (c.args[1] === "getPair")).length).toBe(1);
+  });
+
+  it("falls back to the address when a token has no readable symbol", async () => {
+    const pool = await getPool(TOKEN, fakeClient({}));
+    expect(pool.token.symbol).toBe(TOKEN);
+  });
+
+  it("quotes through the router with WETH in the path", async () => {
+    const seen: unknown[][] = [];
+    const client = {
+      async readContract({ functionName, args }: { functionName: string; args: unknown[] }) {
+        seen.push([functionName, ...args]);
+        return [args[0] as bigint, 42n];
+      },
+    } as never;
+    expect(await quoteEthToToken(5n, TOKEN, client)).toBe(42n);
+    expect(await quoteTokenToEth(7n, TOKEN, client)).toBe(42n);
+    expect(seen[0]).toEqual(["getAmountsOut", 5n, [WETH, TOKEN]]);
+    expect(seen[1]).toEqual(["getAmountsOut", 7n, [TOKEN, WETH]]);
   });
 });

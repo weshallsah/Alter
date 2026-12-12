@@ -5,7 +5,7 @@ import type { AgentStream } from "@/lib/agent-events";
 import { CardsTable } from "./cards-table";
 import { DecisionMix } from "./decision-mix";
 import { ErrorsPanel } from "./errors-panel";
-import { ev, SAUCE } from "./fixtures";
+import { ev, ACME } from "./fixtures";
 import { filterTicks, groupTicks, triggerLine } from "./model";
 import { PricePanel } from "./price-panel";
 import { TickTimeline } from "./tick-timeline";
@@ -54,7 +54,7 @@ describe("empty states", () => {
         <LiveTrace index={0} stream={stream()} ctx={{}} />
         <DecisionMix index={0} events={[]} range="1h" loading={false} error={null} />
         <PricePanel index={0} events={[]} cards={[]} symbols={{}} range="1h" loading={false} />
-        <ErrorsPanel index={0} counts={{ mirror: 0, hcs: 0, swap: 0, other: 0 }} events={[]} ctx={{}} range="1h" loading={false} />
+        <ErrorsPanel index={0} counts={{ rpc: 0, swap: 0, other: 0 }} events={[]} ctx={{}} range="1h" loading={false} />
         <CardsTable index={0} cards={[]} rows={[]} symbols={{}} error={null} />
       </>,
     );
@@ -93,8 +93,8 @@ describe("error states", () => {
   });
 
   it("lists the latest failed steps", () => {
-    const fail = ev(5, "swap_sent", { intentId: "i", txId: null, txStatus: null, amountHbar: 1, error: "slippage", category: "swap" }, { status: "fail" });
-    render(<ErrorsPanel index={0} counts={{ mirror: 2, hcs: 0, swap: 1, other: 0 }} events={[ev(4, "lock", { acquired: true }), fail]} ctx={{}} range="1h" loading={false} />);
+    const fail = ev(5, "swap_sent", { intentId: "i", txId: null, txStatus: null, amountEth: 1, error: "slippage", category: "swap" }, { status: "fail" });
+    render(<ErrorsPanel index={0} counts={{ rpc: 2, swap: 1, other: 0 }} events={[ev(4, "lock", { acquired: true }), fail]} ctx={{}} range="1h" loading={false} />);
     expect(screen.getByText("Swap failed: slippage")).toBeTruthy();
     expect(screen.getByText("3 in 1h")).toBeTruthy();
   });
@@ -113,7 +113,7 @@ describe("the trace", () => {
   };
 
   it("groups by tick in step order, filters, and shows errors only", () => {
-    const failRead = ev(0, "price_read", { tokenId: SAUCE, category: "mirror" }, { status: "fail" });
+    const failRead = ev(0, "price_read", { tokenId: ACME, category: "rpc" }, { status: "fail" });
     const events = [...tick(1), ...tick(2, [failRead])].reverse();
     const ticks = groupTicks(events);
     expect(ticks.map((t) => t.tickId.slice(0, 9))).toEqual(["tick-0002", "tick-0001"]);
@@ -143,7 +143,7 @@ describe("the trace", () => {
 
 describe("triggerLine", () => {
   it("moves the oldest price inside the window by the threshold", () => {
-    const series = { tokenId: SAUCE, symbol: "SAUCE", points: [0, 60, 120, 180, 240].map((s, i) => ({ t: s * 1000, price: [1, 1.1, 1, 0.98, 0.97][i]! })) };
+    const series = { tokenId: ACME, symbol: "ACME", points: [0, 60, 120, 180, 240].map((s, i) => ({ t: s * 1000, price: [1, 1.1, 1, 0.98, 0.97][i]! })) };
     expect(triggerLine(series, { thresholdPct: -1, windowMin: 3 })!.price).toBeCloseTo(1.1 * 0.99);
     expect(triggerLine(series, null)).toBeNull();
   });

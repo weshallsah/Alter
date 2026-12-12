@@ -75,7 +75,7 @@ function TokenChart({ series, frame, range }: { series: PriceSeries; frame: Fram
         <span className="ml-auto text-[15px] text-ink tabular-nums">
           {lastPrice !== undefined ? (
             <>
-              {price(lastPrice)} <span className="text-[13px] text-sub">HBAR</span>
+              {price(lastPrice)} <span className="text-[13px] text-sub">ETH</span>
             </>
           ) : null}
         </span>
@@ -89,7 +89,7 @@ function TokenChart({ series, frame, range }: { series: PriceSeries; frame: Fram
           height={168}
           yTicks={ticks}
           yFormat={price}
-          label={`${series.symbol} price in HBAR over ${spoken}, with ${count(fires.length)} decisions marked`}
+          label={`${series.symbol} price in ETH over ${spoken}, with ${count(fires.length)} decisions marked`}
           tip={(i) => {
             const t = frame.from + (i + 0.5) * frame.bucketMs;
             const v = valueAt(pts, t);
@@ -97,7 +97,7 @@ function TokenChart({ series, frame, range }: { series: PriceSeries; frame: Fram
             if (v === null && inBucket.length === 0) return null;
             return {
               rows: [
-                ...(v !== null ? [{ key: "var(--viz-line)", label: "HBAR", value: price(v) }] : []),
+                ...(v !== null ? [{ key: "var(--viz-line)", label: "ETH", value: price(v) }] : []),
                 ...VERDICTS.filter((vd) => inBucket.some((f) => f.verdict === vd.id)).map((vd) => ({
                   key: verdictColor(vd.id),
                   label: vd.label,

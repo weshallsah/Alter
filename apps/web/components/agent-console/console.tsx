@@ -6,7 +6,6 @@ import {
   Coins,
   Database,
   Lightning,
-  Notepad,
   Scales,
   Timer,
   type Icon,
@@ -68,7 +67,7 @@ function Body() {
     for (const c of cardRows ?? []) out[c.action.tokenOut] ??= c.tokenSymbol;
     return out;
   }, [prices.events, stream.events, cardRows]);
-  const ctx = useMemo<SentenceContext>(() => ({ symbolOf: (id) => symbols[id], topicId: status.data?.topic?.topicId ?? null }), [symbols, status.data]);
+  const ctx = useMemo<SentenceContext>(() => ({ symbolOf: (id) => symbols[id] }), [symbols]);
 
   const latestEnd = stream.events.find((e) => e.kind === "tick_end");
   const lastTick = latestTime(latestEnd?.at ?? null, tickEnds.events?.[0]?.at ?? null, summary.data?.ticks.lastAt ?? null);
@@ -236,7 +235,7 @@ function Kpis({ summary, stale, range }: { summary: AgentSummary | null; stale: 
   }
   const d = { allow: s.decisions.allow ?? 0, ask: s.decisions.ask ?? 0, refuse: s.decisions.refuse ?? 0 };
   const decisions = d.allow + d.ask + d.refuse;
-  const usd = rate === null ? null : formatUsd(s.feesHbar * rate);
+  const usd = rate === null ? null : formatUsd(s.feesEth * rate);
   const kpis: { label: string; icon: Icon; value: string; sub: ReactNode; extra?: ReactNode }[] = [
     {
       label: "Ticks per minute",
@@ -270,13 +269,12 @@ function Kpis({ summary, stale, range }: { summary: AgentSummary | null; stale: 
       value: String(s.swaps.ok),
       sub: `${s.swaps.ok} ok · ${s.swaps.failed} failed · ${s.swaps.unknown} unknown`,
     },
-    { label: "HCS writes", icon: Notepad, value: String(s.hcs.writes), sub: s.hcs.failures ? `${s.hcs.failures} failed, retried later` : "0 failed" },
-    { label: "Fees", icon: Coins, value: usd ?? `${s.feesHbar.toFixed(3)}`, sub: `${s.feesHbar.toFixed(3)} HBAR · estimated` },
+    { label: "Fees", icon: Coins, value: usd ?? `${s.feesEth.toFixed(3)}`, sub: `${s.feesEth.toFixed(3)} ETH · estimated` },
     {
-      label: "Mirror reads",
+      label: "RPC reads",
       icon: Database,
-      value: String(s.mirrorReads.count),
-      sub: `${s.mirrorReads.failed} failed · p95 ${msText(s.mirrorReads.p95Ms)}`,
+      value: String(s.rpcReads.count),
+      sub: `${s.rpcReads.failed} failed · p95 ${msText(s.rpcReads.p95Ms)}`,
     },
   ];
   return (
@@ -316,7 +314,7 @@ function SignedOut() {
         <div className="flex flex-col items-center px-2 py-10 text-center">
           <Avatar agent size={44} />
           <p className="mt-5 max-w-[460px] font-serif text-[30px] leading-[36px] tracking-[-0.01em] text-balance text-ink">Sign in to see your agent.</p>
-          <p className="mt-3 max-w-[420px] text-[15px] leading-[1.4] text-balance text-sub">The console shows every check your agent runs on your cards, live, with links to HashScan.</p>
+          <p className="mt-3 max-w-[420px] text-[15px] leading-[1.4] text-balance text-sub">The console shows every check your agent runs on your cards, live, with links to Basescan.</p>
           <div className="mt-7 w-full max-w-[260px]">
             <ConnectTray place="tile" />
           </div>

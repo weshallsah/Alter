@@ -1,18 +1,19 @@
-/** Inlined at build time, so production bundles drop the dev signer entirely. */
-export const devSignerOn = process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_DEV_SIGNER === "1";
+import type { Address } from "viem";
 
-export const wcProjectId = process.env.NEXT_PUBLIC_WC_PROJECT_ID ?? "";
+/** Base Sepolia, the only chain Alter signs on. */
+export const BASE_CHAIN_ID = 84532;
 
-/** True when some signer can run: the dev signer, or WalletConnect with a project ID. */
-export const walletConfigured = devSignerOn || wcProjectId.length > 0;
+/** Block explorer base URL (no trailing slash). Web-local so the bundle stays free of node-only code. */
+export const basescanRoot = () => (process.env.NEXT_PUBLIC_BASESCAN_URL || "https://sepolia.basescan.org").replace(/\/$/, "");
+export const basescanAddress = (address: string) => `${basescanRoot()}/address/${address}`;
+export const basescanTx = (hash: string) => `${basescanRoot()}/tx/${hash}`;
+export const basescanToken = (address: string) => `${basescanRoot()}/token/${address}`;
 
-export const NOT_CONFIGURED = "Wallet connect isn't set up on this server yet.";
+/** The only chain Alter signs on, as the wallet spells it. */
+export const BASE_CHAIN_HEX = "0x14a34";
+export const BASE_RPC_URL = process.env.NEXT_PUBLIC_BASE_RPC_URL || "https://sepolia.base.org";
 
-/** CAIP-10 form the wallet methods expect. Alter signs on testnet only. */
-export const signerAccountId = (accountId: string) => `hedera:testnet:${accountId}`;
-
-/** The testnet mirror node: Alter reads schedules, tokens and contract results from it. */
-export const MIRROR_URL = "https://testnet.mirrornode.hedera.com";
-
-export const hashscanAccount = (accountId: string) => `https://hashscan.io/testnet/account/${accountId}`;
-export const hashscanTx = (txId: string) => `https://hashscan.io/testnet/transaction/${txId}`;
+/** Base's canonical WETH predeploy; overridable like the router. */
+export const WETH_ADDRESS = (process.env.NEXT_PUBLIC_WETH || "0x4200000000000000000000000000000000000006") as Address;
+/** The Uniswap V2 router a new vault swaps through. Set NEXT_PUBLIC_V2_ROUTER (same value as the api's V2_ROUTER). */
+export const V2_ROUTER_ADDRESS = (process.env.NEXT_PUBLIC_V2_ROUTER || "") as Address | "";

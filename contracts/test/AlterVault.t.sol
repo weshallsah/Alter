@@ -13,8 +13,8 @@ interface Vm {
     function expectRevert(bytes4 data) external;
 }
 
-/// Stands in for the SaucerSwap router: pays out nothing, reports 50 units of
-/// token per tinybar, and reverts like the real one when the minimum is not met.
+/// Stands in for the Uniswap V2 router: pays out nothing, reports 50 units of
+/// token per wei, and reverts like the real one when the minimum is not met.
 contract MockRouter {
     uint256 public lastValue;
     address public lastTokenOut;
@@ -34,7 +34,7 @@ contract MockRouter {
         lastTo = to;
     }
 
-    /// Pulls the tokens like the real router (needs the allowance), pays 1 tinybar per 50 units.
+    /// Pulls the tokens like the real router (needs the allowance), pays 1 wei per 50 units.
     function swapExactTokensForETH(uint256 amountIn, uint256 amountOutMin, address[] calldata path, address to, uint256)
         external
         returns (uint256[] memory amounts)
@@ -48,15 +48,6 @@ contract MockRouter {
         lastTo = to;
         (bool ok,) = payable(to).call{value: amounts[1]}("");
         require(ok, "pay out");
-    }
-}
-
-/// Stands in for the HTS system contract at 0x167.
-contract MockHts {
-    function associateToken(address, address token) external pure returns (int64) {
-        if (token == address(0xBAD)) return 167; // INVALID_TOKEN_ID
-        if (token == address(0xA550C)) return 194; // TOKEN_ALREADY_ASSOCIATED_TO_ACCOUNT
-        return 22; // SUCCESS
     }
 }
 
@@ -94,25 +85,24 @@ contract AlterVaultTest {
     address internal constant OWNER = address(0x0A11CE);
     address internal constant AGENT = address(0xA6E47);
     address internal constant STRANGER = address(0x5712A);
-    address internal constant WHBAR = address(0x3AD2);
-    address internal constant SAUCE = address(0x5A0CE);
+    address internal constant WETH = address(0x3AD2);
+    address internal constant TOKEN = address(0x5A0CE);
     address internal constant OTHER = address(0x07E2);
 
-    uint256 internal constant HBAR = 1e8;
-    uint256 internal constant PER_TRADE = 2 * HBAR;
-    uint256 internal constant DAILY = 5 * HBAR;
+    uint256 internal constant ETH = 1e18;
+    uint256 internal constant PER_TRADE = 2 * ETH;
+    uint256 internal constant DAILY = 5 * ETH;
 
     MockRouter internal router;
     AlterVault internal wallet;
 
     function setUp() public {
-        vm.etch(address(0x167), address(new MockHts()).code);
         vm.warp(1_800_000_000);
         router = new MockRouter();
-        wallet = new AlterVault(OWNER, AGENT, address(router), WHBAR, PER_TRADE, DAILY);
-        vm.deal(address(wallet), 100 * HBAR);
+        wallet = new AlterVault(OWNER, AGENT, address(router), WETH, PER_TRADE, DAILY);
+        vm.deal(address(wallet), 100 * ETH);
         vm.prank(OWNER);
-        wallet.setTokenAllowed(SAUCE, true);
+        wallet.setTokenAllowed(TOKEN, true);
     }
 
     function check(bool ok, string memory what) internal pure {
@@ -123,19 +113,19 @@ contract AlterVaultTest {
 
     function test_AgentSwapWithinLimits() public {
         vm.prank(AGENT);
-        uint256 out = wallet.swap(SAUCE, 1 * HBAR, 1);
-        check(out == 50 * HBAR, "amountOut");
-        check(router.lastValue() == 1 * HBAR, "router value");
-        check(router.lastTokenOut() == SAUCE, "path");
+        uint256 out = wallet.swap(TOKEN, 1 * ETH, 1);
+        check(out == 50 * ETH, "amountOut");
+        check(router.lastValue() == 1 * ETH, "router value");
+        check(router.lastTokenOut() == TOKEN, "path");
         check(router.lastTo() == address(wallet), "recipient is the wallet");
-        check(wallet.spentToday() == 1 * HBAR, "spentToday");
-        check(wallet.remainingToday() == DAILY - 1 * HBAR, "remainingToday");
-        check(address(wallet).balance == 99 * HBAR, "balance");
+        check(wallet.spentToday() == 1 * ETH, "spentToday");
+        check(wallet.remainingToday() == DAILY - 1 * ETH, "remainingToday");
+        check(address(wallet).balance == 99 * ETH, "balance");
     }
 
     function test_SwapAtExactlyThePerTradeLimit() public {
         vm.prank(AGENT);
-        wallet.swap(SAUCE, PER_TRADE, 1);
+        wallet.swap(TOKEN, PER_TRADE, 1);
         check(wallet.spentToday() == PER_TRADE, "spentToday");
     }
 
@@ -144,13 +134,13 @@ contract AlterVaultTest {
     function test_RevertWhen_CallerIsNotAgent() public {
         vm.expectRevert(AlterVault.NotAgent.selector);
         vm.prank(STRANGER);
-        wallet.swap(SAUCE, 1 * HBAR, 1);
+        wallet.swap(TOKEN, 1 * ETH, 1);
     }
 
     function test_RevertWhen_OwnerCallsAgentSwap() public {
         vm.expectRevert(AlterVault.NotAgent.selector);
         vm.prank(OWNER);
-        wallet.swap(SAUCE, 1 * HBAR, 1);
+        wallet.swap(TOKEN, 1 * ETH, 1);
     }
 
     function test_RevertWhen_Paused() public {
@@ -158,7 +148,7 @@ contract AlterVaultTest {
         wallet.setPaused(true);
         vm.expectRevert(AlterVault.WalletPaused.selector);
         vm.prank(AGENT);
-        wallet.swap(SAUCE, 1 * HBAR, 1);
+        wallet.swap(TOKEN, 1 * ETH, 1);
     }
 
     function test_UnpauseRestoresTrading() public {
@@ -167,77 +157,77 @@ contract AlterVaultTest {
         vm.prank(OWNER);
         wallet.setPaused(false);
         vm.prank(AGENT);
-        wallet.swap(SAUCE, 1 * HBAR, 1);
+        wallet.swap(TOKEN, 1 * ETH, 1);
     }
 
     function test_RevertWhen_TokenNotAllowlisted() public {
         vm.expectRevert(abi.encodeWithSelector(AlterVault.TokenNotAllowed.selector, OTHER));
         vm.prank(AGENT);
-        wallet.swap(OTHER, 1 * HBAR, 1);
+        wallet.swap(OTHER, 1 * ETH, 1);
     }
 
     function test_RevertWhen_TokenRemovedFromAllowlist() public {
         vm.prank(OWNER);
-        wallet.setTokenAllowed(SAUCE, false);
-        vm.expectRevert(abi.encodeWithSelector(AlterVault.TokenNotAllowed.selector, SAUCE));
+        wallet.setTokenAllowed(TOKEN, false);
+        vm.expectRevert(abi.encodeWithSelector(AlterVault.TokenNotAllowed.selector, TOKEN));
         vm.prank(AGENT);
-        wallet.swap(SAUCE, 1 * HBAR, 1);
+        wallet.swap(TOKEN, 1 * ETH, 1);
     }
 
     function test_RevertWhen_OverPerTradeLimit() public {
         vm.expectRevert(abi.encodeWithSelector(AlterVault.OverPerTradeLimit.selector, PER_TRADE + 1, PER_TRADE));
         vm.prank(AGENT);
-        wallet.swap(SAUCE, PER_TRADE + 1, 1);
+        wallet.swap(TOKEN, PER_TRADE + 1, 1);
     }
 
     function test_RevertWhen_OverDailyCap() public {
         vm.prank(AGENT);
-        wallet.swap(SAUCE, 2 * HBAR, 1);
+        wallet.swap(TOKEN, 2 * ETH, 1);
         vm.prank(AGENT);
-        wallet.swap(SAUCE, 2 * HBAR, 1);
+        wallet.swap(TOKEN, 2 * ETH, 1);
         // 4 spent, cap 5: 2 more does not fit, 1 more does.
-        vm.expectRevert(abi.encodeWithSelector(AlterVault.OverDailyCap.selector, 4 * HBAR, 2 * HBAR, DAILY));
+        vm.expectRevert(abi.encodeWithSelector(AlterVault.OverDailyCap.selector, 4 * ETH, 2 * ETH, DAILY));
         vm.prank(AGENT);
-        wallet.swap(SAUCE, 2 * HBAR, 1);
+        wallet.swap(TOKEN, 2 * ETH, 1);
         vm.prank(AGENT);
-        wallet.swap(SAUCE, 1 * HBAR, 1);
+        wallet.swap(TOKEN, 1 * ETH, 1);
         check(wallet.remainingToday() == 0, "cap used up");
     }
 
     function test_DailyCapResetsOnTheNextDay() public {
         vm.prank(AGENT);
-        wallet.swap(SAUCE, 2 * HBAR, 1);
+        wallet.swap(TOKEN, 2 * ETH, 1);
         vm.prank(AGENT);
-        wallet.swap(SAUCE, 2 * HBAR, 1);
+        wallet.swap(TOKEN, 2 * ETH, 1);
         vm.warp(1_800_000_000 + 1 days);
         check(wallet.spentToday() == 0, "new day starts at zero");
         vm.prank(AGENT);
-        wallet.swap(SAUCE, 2 * HBAR, 1);
-        check(wallet.spentToday() == 2 * HBAR, "spentToday after reset");
+        wallet.swap(TOKEN, 2 * ETH, 1);
+        check(wallet.spentToday() == 2 * ETH, "spentToday after reset");
     }
 
     function test_RevertWhen_ZeroAmount() public {
         vm.expectRevert(AlterVault.ZeroAmount.selector);
         vm.prank(AGENT);
-        wallet.swap(SAUCE, 0, 1);
+        wallet.swap(TOKEN, 0, 1);
     }
 
     function test_RevertWhen_WalletBalanceTooLow() public {
-        vm.deal(address(wallet), HBAR / 2);
-        vm.expectRevert(abi.encodeWithSelector(AlterVault.InsufficientBalance.selector, 1 * HBAR, HBAR / 2));
+        vm.deal(address(wallet), ETH / 2);
+        vm.expectRevert(abi.encodeWithSelector(AlterVault.InsufficientBalance.selector, 1 * ETH, ETH / 2));
         vm.prank(AGENT);
-        wallet.swap(SAUCE, 1 * HBAR, 1);
+        wallet.swap(TOKEN, 1 * ETH, 1);
     }
 
     function test_RevertWhen_RouterRejectsMinAmountOut() public {
         vm.expectRevert(bytes("INSUFFICIENT_OUTPUT_AMOUNT"));
         vm.prank(AGENT);
-        wallet.swap(SAUCE, 1 * HBAR, 51 * HBAR);
+        wallet.swap(TOKEN, 1 * ETH, 51 * ETH);
     }
 
     function test_FailedSwapDoesNotCountTowardsTheCap() public {
         vm.prank(AGENT);
-        try wallet.swap(SAUCE, 1 * HBAR, 51 * HBAR) {
+        try wallet.swap(TOKEN, 1 * ETH, 51 * ETH) {
             revert("expected a revert");
         } catch {}
         check(wallet.spentToday() == 0, "nothing spent");
@@ -247,21 +237,21 @@ contract AlterVaultTest {
 
     function test_OwnerSwapIgnoresPerTradeLimitAndDailyCap() public {
         vm.prank(OWNER);
-        uint256 out = wallet.ownerSwap(SAUCE, 20 * HBAR, 1);
-        check(out == 1000 * HBAR, "amountOut");
+        uint256 out = wallet.ownerSwap(TOKEN, 20 * ETH, 1);
+        check(out == 1000 * ETH, "amountOut");
         check(wallet.spentToday() == 0, "owner swaps do not use the agent's daily cap");
     }
 
     function test_RevertWhen_OwnerSwapTokenNotAllowlisted() public {
         vm.expectRevert(abi.encodeWithSelector(AlterVault.TokenNotAllowed.selector, OTHER));
         vm.prank(OWNER);
-        wallet.ownerSwap(OTHER, 1 * HBAR, 1);
+        wallet.ownerSwap(OTHER, 1 * ETH, 1);
     }
 
     function test_RevertWhen_AgentCallsOwnerSwap() public {
         vm.expectRevert(AlterVault.NotOwner.selector);
         vm.prank(AGENT);
-        wallet.ownerSwap(SAUCE, 1 * HBAR, 1);
+        wallet.ownerSwap(TOKEN, 1 * ETH, 1);
     }
 
     // ---- owner controls ----
@@ -273,7 +263,7 @@ contract AlterVaultTest {
 
         vm.expectRevert(AlterVault.NotOwner.selector);
         vm.prank(AGENT);
-        wallet.setLimits(1000 * HBAR, 1000 * HBAR);
+        wallet.setLimits(1000 * ETH, 1000 * ETH);
 
         vm.expectRevert(AlterVault.NotOwner.selector);
         vm.prank(AGENT);
@@ -289,14 +279,14 @@ contract AlterVaultTest {
 
         vm.expectRevert(AlterVault.NotOwner.selector);
         vm.prank(AGENT);
-        wallet.withdrawToken(SAUCE, 1);
+        wallet.withdrawToken(TOKEN, 1);
     }
 
     function test_SetLimitsTakesEffect() public {
         vm.prank(OWNER);
-        wallet.setLimits(10 * HBAR, 10 * HBAR);
+        wallet.setLimits(10 * ETH, 10 * ETH);
         vm.prank(AGENT);
-        wallet.swap(SAUCE, 8 * HBAR, 1);
+        wallet.swap(TOKEN, 8 * ETH, 1);
     }
 
     function test_SetAgentReplacesTheAgent() public {
@@ -304,55 +294,78 @@ contract AlterVaultTest {
         wallet.setAgent(STRANGER);
         vm.expectRevert(AlterVault.NotAgent.selector);
         vm.prank(AGENT);
-        wallet.swap(SAUCE, 1 * HBAR, 1);
+        wallet.swap(TOKEN, 1 * ETH, 1);
         vm.prank(STRANGER);
-        wallet.swap(SAUCE, 1 * HBAR, 1);
+        wallet.swap(TOKEN, 1 * ETH, 1);
     }
 
-    function test_AllowingATokenAssociatesIt() public {
+    function test_AllowingATokenJustSetsTheFlag() public {
         vm.prank(OWNER);
-        wallet.setTokenAllowed(address(0xA550C), true); // already associated: fine
+        wallet.setTokenAllowed(address(0xA550C), true);
         check(wallet.allowedToken(address(0xA550C)), "allowed");
+        vm.prank(OWNER);
+        wallet.setTokenAllowed(address(0xA550C), false);
+        check(!wallet.allowedToken(address(0xA550C)), "disallowed");
     }
 
-    function test_RevertWhen_AssociationFails() public {
-        vm.expectRevert(abi.encodeWithSelector(AlterVault.AssociationFailed.selector, int64(167)));
+    function test_RevokeAgentStopsTrading() public {
         vm.prank(OWNER);
-        wallet.setTokenAllowed(address(0xBAD), true);
+        wallet.setAgent(address(0));
+        check(wallet.agent() == address(0), "agent removed");
+        vm.expectRevert(AlterVault.NotAgent.selector);
+        vm.prank(AGENT);
+        wallet.swap(TOKEN, 1 * ETH, 1);
+        // The owner can put an agent back.
+        vm.prank(OWNER);
+        wallet.setAgent(AGENT);
+        vm.prank(AGENT);
+        wallet.swap(TOKEN, 1 * ETH, 1);
+    }
+
+    function test_WeiAmountsAtDemoScale() public {
+        // 0.0001 ETH trades against a 0.0002 ETH per-trade limit: amounts are wei, 18 decimals.
+        vm.prank(OWNER);
+        wallet.setLimits(2e14, 6e14);
+        vm.prank(AGENT);
+        wallet.swap(TOKEN, 1e14, 1);
+        check(wallet.spentToday() == 1e14, "0.0001 ETH spent");
+        vm.expectRevert(abi.encodeWithSelector(AlterVault.OverPerTradeLimit.selector, 3e14, 2e14));
+        vm.prank(AGENT);
+        wallet.swap(TOKEN, 3e14, 1);
     }
 
     function test_DepositAndWithdraw() public {
-        vm.deal(STRANGER, 10 * HBAR);
+        vm.deal(STRANGER, 10 * ETH);
         vm.prank(STRANGER);
-        wallet.deposit{value: 3 * HBAR}();
-        check(address(wallet).balance == 103 * HBAR, "deposit");
+        wallet.deposit{value: 3 * ETH}();
+        check(address(wallet).balance == 103 * ETH, "deposit");
 
         vm.prank(OWNER);
-        wallet.withdraw(103 * HBAR);
+        wallet.withdraw(103 * ETH);
         check(address(wallet).balance == 0, "wallet emptied");
-        check(OWNER.balance == 103 * HBAR, "owner received");
+        check(OWNER.balance == 103 * ETH, "owner received");
     }
 
     function test_RevertWhen_WithdrawMoreThanBalance() public {
-        vm.expectRevert(abi.encodeWithSelector(AlterVault.InsufficientBalance.selector, 101 * HBAR, 100 * HBAR));
+        vm.expectRevert(abi.encodeWithSelector(AlterVault.InsufficientBalance.selector, 101 * ETH, 100 * ETH));
         vm.prank(OWNER);
-        wallet.withdraw(101 * HBAR);
+        wallet.withdraw(101 * ETH);
     }
 
     function test_OwnerCanWithdrawWhilePaused() public {
         vm.prank(OWNER);
         wallet.setPaused(true);
         vm.prank(OWNER);
-        wallet.withdraw(1 * HBAR);
+        wallet.withdraw(1 * ETH);
     }
 
     // ---- sell ----
 
-    /// A real token at the allowlisted address, held by the wallet: 500 HBAR worth at 50 units per tinybar.
+    /// A real token at the allowlisted address, held by the wallet: 500 ETH worth at 50 units per wei.
     function sellable() internal returns (MockToken token) {
         token = new MockToken();
-        token.mint(address(wallet), 500 * 50 * HBAR);
-        vm.deal(address(router), 1000 * HBAR);
+        token.mint(address(wallet), 500 * 50 * ETH);
+        vm.deal(address(router), 1000 * ETH);
         vm.prank(OWNER);
         wallet.setTokenAllowed(address(token), true);
     }
@@ -364,19 +377,19 @@ contract AlterVaultTest {
     function test_AgentSellWithinLimits() public {
         MockToken token = sellable();
         vm.prank(AGENT);
-        uint256 out = wallet.sell(address(token), 50 * HBAR, 1);
-        check(out == 1 * HBAR, "hbarOut is what arrived");
-        check(address(wallet).balance == 101 * HBAR, "balance");
-        check(token.balanceOf(address(wallet)) == 500 * 50 * HBAR - 50 * HBAR, "tokens left");
+        uint256 out = wallet.sell(address(token), 50 * ETH, 1);
+        check(out == 1 * ETH, "ethOut is what arrived");
+        check(address(wallet).balance == 101 * ETH, "balance");
+        check(token.balanceOf(address(wallet)) == 500 * 50 * ETH - 50 * ETH, "tokens left");
         check(router.lastTo() == address(wallet), "paid to the wallet");
-        check(wallet.spentToday() == 1 * HBAR, "a sale counts against the daily cap");
+        check(wallet.spentToday() == 1 * ETH, "a sale counts against the daily cap");
     }
 
     function test_RevertWhen_SellCallerIsNotAgent() public {
         MockToken token = sellable();
         vm.expectRevert(AlterVault.NotAgent.selector);
         vm.prank(OWNER);
-        wallet.sell(address(token), 50 * HBAR, 1);
+        wallet.sell(address(token), 50 * ETH, 1);
     }
 
     function test_RevertWhen_SellPaused() public {
@@ -385,7 +398,7 @@ contract AlterVaultTest {
         wallet.setPaused(true);
         vm.expectRevert(AlterVault.WalletPaused.selector);
         vm.prank(AGENT);
-        wallet.sell(address(token), 50 * HBAR, 1);
+        wallet.sell(address(token), 50 * ETH, 1);
     }
 
     function test_RevertWhen_SellTokenNotAllowlisted() public {
@@ -396,28 +409,28 @@ contract AlterVaultTest {
 
     function test_RevertWhen_SellOverPerTradeLimit() public {
         MockToken token = sellable();
-        // 150 HBAR of tokens would bring 3 HBAR, over the 2 HBAR limit: nothing is sold.
-        vm.expectRevert(abi.encodeWithSelector(AlterVault.OverPerTradeLimit.selector, 3 * HBAR, PER_TRADE));
+        // 150 ETH of tokens would bring 3 ETH, over the 2 ETH limit: nothing is sold.
+        vm.expectRevert(abi.encodeWithSelector(AlterVault.OverPerTradeLimit.selector, 3 * ETH, PER_TRADE));
         vm.prank(AGENT);
-        wallet.sell(address(token), 150 * HBAR, 1);
-        check(token.balanceOf(address(wallet)) == 500 * 50 * HBAR, "tokens untouched");
+        wallet.sell(address(token), 150 * ETH, 1);
+        check(token.balanceOf(address(wallet)) == 500 * 50 * ETH, "tokens untouched");
     }
 
     function test_RevertWhen_SellOverDailyCap() public {
         MockToken token = sellable();
         vm.prank(AGENT);
-        wallet.swap(SAUCE, 2 * HBAR, 1);
+        wallet.swap(TOKEN, 2 * ETH, 1);
         vm.prank(AGENT);
-        wallet.sell(address(token), 100 * HBAR, 1);
+        wallet.sell(address(token), 100 * ETH, 1);
         // 4 spent, cap 5: a sale bringing 2 does not fit.
-        vm.expectRevert(abi.encodeWithSelector(AlterVault.OverDailyCap.selector, 4 * HBAR, 2 * HBAR, DAILY));
+        vm.expectRevert(abi.encodeWithSelector(AlterVault.OverDailyCap.selector, 4 * ETH, 2 * ETH, DAILY));
         vm.prank(AGENT);
-        wallet.sell(address(token), 100 * HBAR, 1);
+        wallet.sell(address(token), 100 * ETH, 1);
     }
 
     function test_RevertWhen_SellMoreThanHeld() public {
         MockToken token = sellable();
-        uint256 held = 500 * 50 * HBAR;
+        uint256 held = 500 * 50 * ETH;
         vm.expectRevert(abi.encodeWithSelector(AlterVault.InsufficientTokenBalance.selector, address(token), held + 1, held));
         vm.prank(AGENT);
         wallet.sell(address(token), held + 1, 1);
@@ -430,18 +443,18 @@ contract AlterVaultTest {
         wallet.sell(address(token), 0, 1);
     }
 
-    function test_RevertWhen_SellRouterRejectsMinHbarOut() public {
+    function test_RevertWhen_SellRouterRejectsMinEthOut() public {
         MockToken token = sellable();
         vm.expectRevert(bytes("INSUFFICIENT_OUTPUT_AMOUNT"));
         vm.prank(AGENT);
-        wallet.sell(address(token), 50 * HBAR, 2 * HBAR);
+        wallet.sell(address(token), 50 * ETH, 2 * ETH);
     }
 
     function test_OwnerSellIgnoresLimits() public {
         MockToken token = sellable();
         vm.prank(OWNER);
-        uint256 out = wallet.ownerSell(address(token), 500 * HBAR, 1);
-        check(out == 10 * HBAR, "hbarOut");
+        uint256 out = wallet.ownerSell(address(token), 500 * ETH, 1);
+        check(out == 10 * ETH, "ethOut");
         check(wallet.spentToday() == 0, "owner sales do not use the agent's cap");
     }
 
@@ -449,7 +462,7 @@ contract AlterVaultTest {
         MockToken token = sellable();
         vm.expectRevert(AlterVault.NotOwner.selector);
         vm.prank(AGENT);
-        wallet.ownerSell(address(token), 50 * HBAR, 1);
+        wallet.ownerSell(address(token), 50 * ETH, 1);
     }
 
     function test_WithdrawToken() public {

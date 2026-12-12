@@ -9,7 +9,7 @@ export function renderCard(card: { conditions: CardConditions; action: CardActio
   const { conditions: c, action: a } = card;
   const token = tokenSymbol ?? a.tokenOut;
   const move = c.priceChangePct < 0 ? "falls" : "rises";
-  const what = a.side === "sell" ? `sell ${formatAmount(a.sellPct)}% of the ${token} held` : `buy ${token} with ${formatAmount(a.sizeAmount)} HBAR`;
+  const what = a.side === "sell" ? `sell ${formatAmount(a.sellPct)}% of the ${token} held` : `buy ${token} with ${formatAmount(a.sizeAmount)} ETH`;
   const parts = [`When ${token} ${move} ${formatAmount(Math.abs(c.priceChangePct))}% or more within ${c.windowMin} minute${c.windowMin === 1 ? "" : "s"}, ${what}`];
   const limits: string[] = [];
   if (c.minMinutesSinceLastTrade > 0) {

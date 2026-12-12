@@ -6,9 +6,9 @@ import type { PricePoint, Trade } from "../schemas.js";
 // the price, the owner buys 20 seconds later (which lifts the price a little
 // and adds a price point of its own), and the other trader swaps back.
 
-export const TOKEN_A = "0.0.1183558";
-export const TOKEN_B = "0.0.731861";
-/** HBAR per token before anything moves. */
+export const TOKEN_A = "0x0000000000000000000000000000000000120f46";
+export const TOKEN_B = "0x00000000000000000000000000000000000b2ad5";
+/** ETH per token before anything moves. */
 export const BASE_PRICE = 0.05;
 /** How much the owner's own buy lifts the pool price. */
 const BUY_IMPACT = 1.0005;
@@ -22,25 +22,25 @@ export interface History {
 
 /** ISO time `min` minutes after the start of the fixture. */
 export const at = (min: number) => new Date(T0 + Math.round(min * 60_000)).toISOString();
-const txId = (account: string, min: number) => `${account}@${Math.round((T0 + min * 60_000) / 1000)}.000000000`;
+const txId = (_account: string, min: number) => `0xtx-${Math.round((T0 + min * 60_000) / 1000)}`;
 
 const buy = (token: string, min: number, size: number, price: number): Trade => ({
   ts: at(min),
-  tokenIn: "HBAR",
+  tokenIn: "ETH",
   tokenOut: token,
   amountIn: size,
   amountOut: size / price,
-  txId: txId("0.0.1001", min),
+  txId: txId("0x00000000000000000000000000000000000003e9", min),
 });
 
-/** A sell of `qty` tokens at `price` HBAR per token. */
+/** A sell of `qty` tokens at `price` ETH per token. */
 export const sell = (token: string, min: number, qty: number, price: number): Trade => ({
   ts: at(min),
   tokenIn: token,
-  tokenOut: "HBAR",
+  tokenOut: "ETH",
   amountIn: qty,
   amountOut: qty * price,
-  txId: txId("0.0.1001", min),
+  txId: txId("0x00000000000000000000000000000000000003e9", min),
 });
 
 export const merge = (...parts: History[]): History => ({

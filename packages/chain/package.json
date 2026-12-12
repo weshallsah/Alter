@@ -24,7 +24,7 @@
   },
   "dependencies": {
     "@alter/core": "workspace:*",
-    "@hashgraph/sdk": "^2.81.0",
+    "ox": "0.14.67",
     "viem": "^2.21.0"
   },
   "devDependencies": {

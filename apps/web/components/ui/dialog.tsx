@@ -357,7 +357,7 @@ function Layer({
       }
       if (e.key === "Tab" && !modal) trapTab(e, el);
     };
-    // WalletConnect's own picker lives outside this dialog; step out of the top layer while it is open
+    // The wallet's own picker lives outside this dialog; step out of the top layer while it is open
     let yielded = false;
     const thirdParty = (e: Event) => {
       const open = (e as CustomEvent<boolean>).detail;

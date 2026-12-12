@@ -5,7 +5,7 @@ import { Columns, StackedColumns, TimeChart } from "./chart";
 import { verdictColor } from "./decisions-panel";
 import { NumberMorph } from "./number-morph";
 import { Panel } from "./panel";
-import { ago, count, hbar, niceTicks } from "./scale";
+import { ago, count, eth, niceTicks } from "./scale";
 import { RANGES, VERDICTS, type Frame, type NetworkResponse, type Range } from "./types";
 
 const rate = (n: number) => (n === 0 ? "0" : n < 0.01 ? "<0.01" : n.toLocaleString(undefined, { maximumFractionDigits: n < 10 ? 2 : 0 }));
@@ -40,8 +40,7 @@ export function NetworkPanel({
           value: rate(perMin),
           sub: `${count(data.decisions.allow)} allowed, ${count(data.decisions.ask)} asked, ${count(data.decisions.refuse)} refused`,
         },
-        { id: "agent", label: "Agent balance", value: data.agentBalanceHbar === null ? null : hbar(data.agentBalanceHbar), unit: "HBAR", sub: "Pays for gas" },
-        { id: "hcs", label: "Messages on HCS", value: data.hcsMessages === null ? null : count(data.hcsMessages), sub: "The public log", roll: true },
+        { id: "agent", label: "Agent balance", value: data.agentBalanceEth === null ? null : eth(data.agentBalanceEth), unit: "ETH", sub: "Pays for gas" },
         { id: "last", label: "Since last check", value: last ? String(last.value) : null, unit: last?.unit },
       ]
     : [];

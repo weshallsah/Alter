@@ -1,64 +1,114 @@
-import { requireEnv } from "./env.js";
-import { getAccount, idToAddress, type Address } from "./mirror.js";
+import { encodeDeployData, type Hex } from "viem";
+import { walletAbi } from "./abi.js";
+import { BASE_SEPOLIA_CHAIN_ID, publicClient, type Address, type ChainClient } from "./env.js";
 import { VAULT_BYTECODE } from "./vault-bytecode.js";
-import { deployWallet } from "./wallet.js";
 
 export { VAULT_BYTECODE };
 
-export interface VaultDeployInput {
+/** The constructor arguments of AlterVault (contracts/contracts/AlterVault.sol). Limits are wei. */
+export interface VaultDeployTxInput {
   owner: Address;
+  agent: Address;
+  router: Address;
+  weth: Address;
   perTradeLimit: bigint;
   dailyCap: bigint;
 }
 
-export interface VaultDeployed {
-  contractId: string;
-  address: Address;
-  txHash: `0x${string}`;
+/**
+ * The deploy transaction for an AlterVault: `{ data }` is VAULT_BYTECODE plus the ABI-encoded constructor arguments.
+ * The owner's wallet sends it with no `to` (a contract creation), e.g. `walletClient.sendTransaction({ data, chain })`,
+ * then reports `{ vaultAddress, txHash }` to POST /vault/register. Pure; the browser and the scripts share it.
+ *
+ *   buildVaultDeployTx({ owner, agent, router, weth, perTradeLimit, dailyCap }): { data: Hex }
+ */
+export function buildVaultDeployTx(input: VaultDeployTxInput): { data: Hex } {
+  return {
+    data: encodeDeployData({
+      abi: walletAbi,
+      bytecode: VAULT_BYTECODE,
+      args: [input.owner, input.agent, input.router, input.weth, input.perTradeLimit, input.dailyCap],
+    }),
+  };
 }
 
-/** Which key pays for and sends vault deploys. */
-export interface Deployer {
-  key: string;
-  /** "deployer" when DEPLOYER_ACCOUNT_ID and DEPLOYER_KEY are set, else "agent". */
-  source: "deployer" | "agent";
+/** What a vault must be for Alter to accept it. Addresses compare case-insensitively. */
+export interface VaultExpectation {
+  vaultAddress: Address;
+  txHash: Hex;
+  owner: Address;
+  agent: Address;
+  router: Address;
+  weth: Address;
 }
 
-/** DEPLOYER_KEY when set (with DEPLOYER_ACCOUNT_ID), so the agent's trading key does not also pay for deploys; else AGENT_KEY. */
-export function deployerOf(env: NodeJS.ProcessEnv = process.env): Deployer {
-  const id = env.DEPLOYER_ACCOUNT_ID;
-  const key = env.DEPLOYER_KEY;
-  if (id || key) {
-    if (!id || !key) throw new Error("Set both DEPLOYER_ACCOUNT_ID and DEPLOYER_KEY, or neither. See .env.example.");
-    return { key, source: "deployer" };
+export type VaultVerifyCode =
+  | "wrong_chain"
+  | "tx_not_found"
+  | "tx_reverted"
+  | "not_a_deploy"
+  | "wrong_address"
+  | "no_code"
+  | "wrong_bytecode"
+  | "wrong_owner"
+  | "wrong_agent"
+  | "wrong_router"
+  | "wrong_weth";
+
+/** A vault that failed a check; `code` is stable, `message` is for the owner. */
+export class VaultVerifyError extends Error {
+  constructor(
+    readonly code: VaultVerifyCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = "VaultVerifyError";
   }
-  const agentKey = env.AGENT_KEY;
-  if (!agentKey) throw new Error("AGENT_KEY is not set. See .env.example.");
-  return { key: agentKey, source: "agent" };
 }
 
-/** Env names a vault deploy needs that are not set. The agent key is needed only without a deployer. */
-export function missingDeployEnv(env: NodeJS.ProcessEnv = process.env): string[] {
-  const names = ["AGENT_ACCOUNT_ID", "SAUCERSWAP_ROUTER", "WHBAR_TOKEN_ID", "HEDERA_RPC_URL"];
-  names.push(...(env.DEPLOYER_ACCOUNT_ID || env.DEPLOYER_KEY ? ["DEPLOYER_ACCOUNT_ID", "DEPLOYER_KEY"] : ["AGENT_KEY"]));
-  return names.filter((name) => !env[name]);
+export interface VerifiedVault {
+  address: Address;
+  txHash: Hex;
+  blockNumber: bigint;
 }
+
+const same = (a: string | null | undefined, b: string) => !!a && a.toLowerCase() === b.toLowerCase();
 
 /**
- * Deploy an AlterVault for `owner` with the agent as its agent. Sent and paid by
- * the deployer key (see deployerOf). Reads AGENT_ACCOUNT_ID, SAUCERSWAP_ROUTER,
- * WHBAR_TOKEN_ID and HEDERA_RPC_URL.
+ * Checks on chain that `txHash` deployed a genuine AlterVault at `vaultAddress` for `owner`: chain id 84532, a
+ * successful receipt whose contractAddress is the vault, a transaction whose input starts with VAULT_BYTECODE (so it
+ * is this contract), non-empty code at the address, and owner(), agent(), router(), weth() equal to the expectation.
+ * Throws VaultVerifyError on the first failure; a node error propagates. Reads only. Shared by the api and scripts.
  */
-export async function deployVaultWithAgent(input: VaultDeployInput, env: NodeJS.ProcessEnv = process.env): Promise<VaultDeployed> {
-  const need = (name: string) => env[name] || requireEnv(name);
-  const agent = (await getAccount(need("AGENT_ACCOUNT_ID"))).evm_address;
-  return deployWallet(deployerOf(env).key, {
-    bytecode: VAULT_BYTECODE,
-    owner: input.owner,
-    agent,
-    router: need("SAUCERSWAP_ROUTER") as Address,
-    whbar: idToAddress(need("WHBAR_TOKEN_ID")),
-    perTradeLimit: input.perTradeLimit,
-    dailyCap: input.dailyCap,
+export async function verifyVaultDeployment(expect: VaultExpectation, client: ChainClient = publicClient()): Promise<VerifiedVault> {
+  const chainId = await client.getChainId();
+  if (chainId !== BASE_SEPOLIA_CHAIN_ID) throw new VaultVerifyError("wrong_chain", `The node is on chain ${chainId}; Alter only runs on Base Sepolia (${BASE_SEPOLIA_CHAIN_ID}).`);
+
+  const receipt = await client.getTransactionReceipt({ hash: expect.txHash }).catch((err: unknown) => {
+    if (err instanceof Error && /not.?found|could not be found/i.test(`${err.name} ${err.message}`)) return null;
+    throw err;
   });
+  if (!receipt) throw new VaultVerifyError("tx_not_found", "That transaction is not mined on Base Sepolia yet. Wait for it to confirm and try again.");
+  if (receipt.status !== "success") throw new VaultVerifyError("tx_reverted", "That deploy transaction reverted, so there is no vault.");
+  if (!receipt.contractAddress) throw new VaultVerifyError("not_a_deploy", "That transaction did not create a contract.");
+  if (!same(receipt.contractAddress, expect.vaultAddress)) {
+    throw new VaultVerifyError("wrong_address", "That transaction created a different contract than the vault address you gave.");
+  }
+
+  const tx = await client.getTransaction({ hash: expect.txHash });
+  if (!tx.input.toLowerCase().startsWith(VAULT_BYTECODE.toLowerCase())) {
+    throw new VaultVerifyError("wrong_bytecode", "That contract was not made from the Alter vault code.");
+  }
+  const code = await client.getCode({ address: expect.vaultAddress });
+  if (!code || code === "0x") throw new VaultVerifyError("no_code", "There is no contract code at that vault address.");
+
+  const read = (functionName: "owner" | "agent" | "router" | "weth") =>
+    client.readContract({ address: expect.vaultAddress, abi: walletAbi, functionName }) as Promise<Address>;
+  const [owner, agent, router, weth] = await Promise.all([read("owner"), read("agent"), read("router"), read("weth")]);
+  if (!same(owner, expect.owner)) throw new VaultVerifyError("wrong_owner", "That vault is owned by a different wallet than the one you are signed in with.");
+  if (!same(agent, expect.agent)) throw new VaultVerifyError("wrong_agent", "That vault's agent is not Alter's agent.");
+  if (!same(router, expect.router)) throw new VaultVerifyError("wrong_router", "That vault uses a different swap router than Alter's.");
+  if (!same(weth, expect.weth)) throw new VaultVerifyError("wrong_weth", "That vault uses a different WETH than Alter's.");
+
+  return { address: expect.vaultAddress.toLowerCase() as Address, txHash: expect.txHash, blockNumber: receipt.blockNumber };
 }

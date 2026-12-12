@@ -1,10 +1,12 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { Disclaimers } from "@/components/disclaimers";
 import { CopyId, TxError, TxReview, TxSending, TxSuccess, useInlineIds } from "@/components/tx";
-import { api } from "@/lib/client";
 import { cx } from "@/lib/cx";
 import type { Vault } from "@/lib/types";
+import type { Wallet } from "@/lib/wallet";
+import { shortAddress } from "@/lib/address";
 import { depositCall, parseAmount, parseLimits } from "./model";
 
 // The new-vault steps (why a vault, limits, deploy, fund), shared by arming a first card and by the chat's vault setup.
@@ -14,32 +16,32 @@ export interface Limits {
   daily: string;
 }
 
-export const roundUp = (n: number) => Math.ceil(n * 100) / 100;
+export const roundUp = (n: number) => Math.ceil(n * 1e8) / 1e8;
 
-/** Limits that fit a card of `size` HBAR: one trade at the size, three a day. */
+/** Limits that fit a card of `size` ETH: one trade at the size, three a day. */
 export const limitsFor = (size: number): Limits => ({ perTrade: String(size), daily: String(roundUp(size * 3)) });
 
 /** Limits the owner asked for in words: both kept, or the missing one filled so the cap is never under the per-trade limit. */
 export function setupLimits(perTrade: number | null, daily: number | null): Limits {
   if (perTrade && daily) return { perTrade: String(perTrade), daily: String(Math.max(daily, perTrade)) };
   if (perTrade) return { perTrade: String(perTrade), daily: String(roundUp(perTrade * 3)) };
-  if (daily) return { perTrade: String(Math.min(2, daily)), daily: String(daily) };
-  return limitsFor(2);
+  if (daily) return { perTrade: String(Math.min(0.001, daily)), daily: String(daily) };
+  return limitsFor(0.001);
 }
 
-/** POST /vault with the typed limits. Alter pays the deploy. */
-export async function deployVault(limits: Limits): Promise<Vault> {
+/** The owner's wallet deploys the vault with the typed limits and pays the fee; Alter's api then verifies and saves it. */
+export async function deployVault(wallet: Pick<Wallet, "deployVault">, limits: Limits): Promise<Vault> {
   const parsed = parseLimits(limits.perTrade, limits.daily);
   if (!parsed.ok) throw new Error(parsed.error);
-  const r = await api<{ vault: Vault; deployTx: string }>("/vault", "POST", parsed.value);
-  return r.vault;
+  return wallet.deployVault({ perTradeEth: limits.perTrade.trim(), dailyEth: limits.daily.trim() });
 }
 
 export function ExplainContent({ lead }: { lead: string }) {
   return (
     <div>
       <p className="text-[16px] leading-[1.4] tracking-[-0.01em] text-[var(--tx-ink)]">{lead}</p>
-      <p className="mt-4 text-[14px] leading-[1.4] text-[var(--tx-sub)]">The agent cannot go past the limits you set in it. Alter pays the deploy, about 2.1 HBAR.</p>
+      <p className="mt-4 text-[14px] leading-[1.4] text-[var(--tx-sub)]">The agent cannot go past the limits you set in it. Your wallet deploys it and pays the small network fee.</p>
+      <Disclaimers className="mt-4 text-[12px] leading-[16px] text-[var(--tx-sub)]" />
     </div>
   );
 }
@@ -57,7 +59,7 @@ export function LimitsContent({ limits, setLimits, note }: { limits: Limits; set
 export function DeployContent({ vault, busy, error, celebrate }: { vault: Vault | null; busy: boolean; error: string | null; celebrate: boolean }) {
   if (vault) {
     return (
-      <TxSuccess title="Your vault is on Hedera testnet" illustration="vault-created" confetti={celebrate}>
+      <TxSuccess title="Your vault is on Base Sepolia" illustration="vault-created" confetti={celebrate}>
         <span className="mt-3 block">
           <IdLink href={vault.url} id={vault.contractId} />
         </span>
@@ -65,7 +67,7 @@ export function DeployContent({ vault, busy, error, celebrate }: { vault: Vault 
     );
   }
   if (error && !busy) return <TxError reason={error} title="The vault wasn't deployed" />;
-  return <TxSending text="Deploying with your limits on Hedera testnet. About 15 seconds." />;
+  return <TxSending text="Confirm the new vault in your wallet. It deploys with your limits on Base Sepolia, about 15 seconds." />;
 }
 
 export function FundContent({
@@ -106,13 +108,13 @@ export function Lead({ icon, children }: { icon: ReactNode; children: ReactNode 
   );
 }
 
-/** A contract ID: a HashScan link in the app, copyable text inside the chat. */
+/** A contract ID: a Basescan link in the app, copyable text inside the chat. */
 export function IdLink({ href, id, small }: { href: string; id: string; small?: boolean }) {
   const inline = useInlineIds();
   if (inline) return <CopyId id={id} className="text-[var(--tx-ink)]" />;
   return (
     <a href={href} target="_blank" rel="noreferrer" className={cx("font-mono text-[var(--tx-ink)] underline-offset-4 hover:underline", small ? "text-[13px]" : "text-[14px]")}>
-      {id}
+      {shortAddress(id)}
     </a>
   );
 }
@@ -129,7 +131,7 @@ export function AmountField({ label, value, onChange, name }: { label: string; v
         autoComplete="off"
         className="tx-serif w-0 min-w-0 flex-1 bg-transparent text-right text-[32px] text-[var(--tx-ink)] outline-none placeholder:text-[var(--tx-sub)]"
       />
-      <span className="flex-none text-[15px] text-[var(--tx-sub)]">HBAR</span>
+      <span className="flex-none text-[15px] text-[var(--tx-sub)]">ETH</span>
     </label>
   );
 }
