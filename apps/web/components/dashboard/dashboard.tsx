@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { useLive, useNow } from "@/components/activity/use-live";
 import type { ActivityResponse } from "@/components/activity/types";
 import { AccountChip } from "@/components/account-chip";
+import { VaultSetupTray } from "@/components/arm/vault-setup-tray";
 import { Avatar } from "@/components/avatar";
 import { ConnectTray } from "@/components/connect-tray";
 import { Illustration } from "@/components/illustration";
@@ -593,6 +594,15 @@ function SignedOut() {
   );
 }
 
+/** Deploy your own vault straight away: your wallet signs the deployment, Alter never holds your keys. */
+function DeployVault({ className }: { className?: string }) {
+  return (
+    <div className={className}>
+      <VaultSetupTray amount="" perTrade={null} daily={null} lead="Your vault holds your ETH and your stocks. Only you can withdraw; Alter's agent trades inside the limits you sign." label="Deploy your vault" onDone={() => {}} />
+    </div>
+  );
+}
+
 function NoVault() {
   const wallet = useWallet();
   return (
@@ -603,9 +613,12 @@ function NoVault() {
         <p className="mt-4 max-w-[520px] text-[17px] leading-[1.45] text-sub">
           Alter reads your trade history and shows the habits it finds. Your vault is made when you arm the first one, and it is yours: Alter only holds a key you can revoke.
         </p>
-        <Link href="/habits" className="pill pill-primary mt-8 w-full sm:w-auto">
-          Find a habit
-        </Link>
+        <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+          <DeployVault />
+          <Link href="/habits" className="pill w-full sm:w-auto">
+            Find a habit
+          </Link>
+        </div>
       </Tile>
       <Tile index={1} label="Your vault">
         <TileHead title="Your vault" />
@@ -619,7 +632,8 @@ function NoVault() {
             <Illustration name="no-vault" size={96} className="-mr-2 -mb-2" />
           </div>
         </VaultCard>
-        <Link href="/habits" className="pill pill-primary mt-5 w-full">
+        <DeployVault className="mt-5" />
+        <Link href="/habits" className="pill mt-3 w-full">
           Find a habit
         </Link>
       </Tile>
