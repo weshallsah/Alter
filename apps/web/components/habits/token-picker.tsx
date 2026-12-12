@@ -5,7 +5,9 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import { Disclaimers, TestStockTag } from "@/components/disclaimers";
 import { ReferencePrice } from "@/components/reference-price";
+import { TokenIcon } from "@/components/token-icon";
 import { cx } from "@/lib/cx";
+import { loadDemoTokens, resetDemoTokens, type DemoToken } from "@/lib/demo-tokens";
 import type { TokenPool } from "@/lib/token-pool";
 import { ethBig } from "@/lib/vault-calls";
 
@@ -34,19 +36,7 @@ export function poolLine(pool: TokenPool, buyEth: number | null): { text: string
   }
 }
 
-export interface DemoToken {
-  symbol: string;
-  name: string;
-  address: string;
-}
-
-let demoCache: Promise<DemoToken[]> | undefined;
-/** GET /demo-tokens: the test tokens Alter deployed, so nobody has to look up an address. Empty until they exist. */
-export function loadDemoTokens(): Promise<DemoToken[]> {
-  demoCache ??= api<{ tokens: DemoToken[] }>("/demo-tokens").then((b) => b.tokens, () => []);
-  return demoCache;
-}
-export const resetDemoTokens = () => (demoCache = undefined);
+export { loadDemoTokens, resetDemoTokens, type DemoToken };
 
 /**
  * The token a made card trades: any token, by its address. Below it, the token's
@@ -105,11 +95,11 @@ export function TokenPicker({
               data-testid={`token-${t.symbol}`}
               onClick={() => pick(t.address)}
               className={cx(
-                "h-[44px] rounded-full px-4 text-[15px] font-medium outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink",
+                "inline-flex h-[44px] items-center rounded-full px-4 text-[15px] font-medium outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink",
                 (multi ? selected!.includes(t.address) : chosen?.address === t.address) ? "bg-ink text-white" : "bg-field text-ink",
               )}
             >
-              {t.symbol}
+              <TokenIcon symbol={t.symbol} src={t.iconUrl} size={22} className="mr-2 inline-block align-middle" />{t.symbol}
             </button>
           ))}
           <button type="button" onClick={() => setOther((o) => !o)} className="h-[44px] rounded-full px-3 text-[13px] text-sub underline">
@@ -146,6 +136,7 @@ interface StockHit {
   name: string;
   testnetAddress?: string;
   testnetSymbol?: string;
+  iconUrl?: string;
 }
 
 /** Search stocks by name (Coinbase's tokenized-stock list, through the API). Only stocks with a Base Sepolia test version can be picked. */
@@ -181,7 +172,7 @@ function StockSearch({ onPick, isPicked }: { onPick: (address: string) => void; 
               onClick={() => h.testnetAddress && onPick(h.testnetAddress)}
               className={cx("flex w-full items-center justify-between rounded-[12px] px-3 py-2 text-left text-[15px]", h.testnetAddress ? "text-ink hover:bg-field" : "cursor-not-allowed text-grey")}
             >
-              <span>{h.name} <span className="text-sub">{h.ticker}</span></span>
+              <span className="flex items-center gap-2"><TokenIcon symbol={h.ticker} src={h.iconUrl} size={24} />{h.name} <span className="text-sub">{h.ticker}</span></span>
               <span className="text-[12px] text-sub">{h.testnetAddress ? (isPicked(h.testnetAddress) ? "Picked" : "Practice stock") : "Not on the test list yet"}</span>
             </button>
           </li>

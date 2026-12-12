@@ -13,7 +13,7 @@ import { sideOf, type CardRow, type TradeSide } from "@/lib/types";
 import { SideSwitch } from "./side-switch";
 import { loadDemoTokens, TokenPicker, type DemoToken } from "./token-picker";
 import { NumberField } from "./edit-tray";
-import { MAKE_CARD_DEFAULTS, PLACEHOLDER_TOKEN_ID, SIDE_DEFAULTS, madeTokenSymbol, parseMakeCard, type MakeCardForm } from "./make-card";
+import { MAKE_CARD_DEFAULTS, PLACEHOLDER_TOKEN_ID, SIDE_DEFAULTS, parseMakeCard, type MakeCardForm } from "./make-card";
 import { useLocal } from "./use-local";
 
 const DEFAULT_CARD = parseMakeCard({ ...MAKE_CARD_DEFAULTS, token: PLACEHOLDER_TOKEN_ID });
@@ -59,7 +59,7 @@ export function MakeCardBody({
 }) {
   const [form, setForm] = useState<MakeCardForm>(initial);
   const [armedHere, setArmedHere] = useState<string | null>(savedKey ?? null);
-  // Several test tokens at once: the first drives the form above, each further one gets its own Arm button below.
+  // Several test stocks at once: the first drives the form above, each further one gets its own Arm button below.
   const [selected, setSelected] = useState<string[]>([]);
   const [demo, setDemo] = useState<DemoToken[]>([]);
   useEffect(() => {
@@ -72,7 +72,9 @@ export function MakeCardBody({
   const cantSell = useWallet().me?.vault?.canSell === false;
   const pool = useTokenPool(form.token);
   // The symbol read from the token contract.
-  const parsed = parseMakeCard(form, pool.state === "ready" ? pool.symbol : undefined);
+  // Until the pool is read, a stock Alter lists is named from that list, so the sentence never flashes a 0x address.
+  const listed = demo.find((t) => t.address === form.token.trim().toLowerCase())?.symbol;
+  const parsed = parseMakeCard(form, pool.state === "ready" ? pool.symbol : listed);
   const card = parsed.ok ? parsed : DEFAULT_CARD.ok ? DEFAULT_CARD : null;
   if (!card) return null;
   const request = customArmRequest(card.draft, card.sentence);
@@ -100,7 +102,6 @@ export function MakeCardBody({
       const { rise: _r, exposure: _e, ...rest } = f;
       return { ...rest, side, ...SIDE_DEFAULTS[side] };
     });
-  const symbol = parsed.ok ? parsed.tokenSymbol : madeTokenSymbol(form.token);
   const buyEth = !sell && Number.isFinite(Number(form.size)) && Number(form.size) > 0 ? Number(form.size) : null;
   // Arming waits for a pool Alter can trade; a pool that could not be read is left to the api to check.
   const blocked = !parsed.ok ? "Fix the numbers above to arm it." : pool.state === "none" ? pool.message : null;
@@ -150,7 +151,7 @@ export function MakeCardBody({
       </p>
       {notes ? <p className="mt-2 text-[13px] leading-[1.4] text-sub">{notes}</p> : null}
       <p className="mt-2 text-[13px] leading-[1.4] text-sub">
-        It runs beside your other cards, also other {parsed.ok ? parsed.tokenSymbol : symbol} cards. When several match one price move, only the one with the deepest trigger trades.
+        It runs beside your other cards. When several match one price move, only the one with the deepest trigger trades.
         {sell ? " A sale counts the ETH it brings against your per-trade limit and daily cap, and needs a vault made since selling was added." : ""}
       </p>
       <div className={cx(narrow ? "mt-5" : "mt-6 sm:max-w-[320px]")}>

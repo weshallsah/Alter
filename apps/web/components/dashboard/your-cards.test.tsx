@@ -24,7 +24,7 @@ describe("deleting a card from Your cards", () => {
     expect(screen.getByText("Delete this card?")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Keep" }));
     expect(screen.queryByText("Delete this card?")).toBeNull();
-    expect(api).not.toHaveBeenCalled();
+    expect(api.mock.calls.filter(([path]) => path !== "/demo-tokens")).toEqual([]);
   });
 
   it("deletes on confirm and refreshes the list", async () => {

@@ -2,11 +2,13 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { FastifyPluginAsync } from "fastify";
 import type { AppDeps } from "../deps.js";
+import { fetchCatalog } from "./stocks.js";
 
 export interface DemoToken {
   symbol: string;
   name: string;
   address: string;
+  iconUrl?: string;
 }
 
 /** The test tokens Alter deployed, from docs/base/deployed.json (public addresses only; written by scripts/base-deploy.ts). */
@@ -23,5 +25,15 @@ export function readDemoTokens(file = process.env.DEMO_TOKENS_FILE || resolve(pr
 
 /** GET /demo-tokens: the tokens the app offers so nobody has to look up an address. Empty until the test tokens are deployed. */
 export const demoTokenRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
-  app.get("/demo-tokens", async () => ({ tokens: deps.demoTokens ? deps.demoTokens() : readDemoTokens() }));
+  app.get("/demo-tokens", async () => {
+    const tokens: DemoToken[] = deps.demoTokens ? deps.demoTokens() : readDemoTokens();
+    // Add each real stock's logo from Coinbase's list; without it (offline, tests) the app draws a coin.
+    if (deps.demoTokens && !deps.stockCatalog) return { tokens };
+    try {
+      const catalog = await (deps.stockCatalog ?? fetchCatalog)();
+      return { tokens: tokens.map((t) => ({ ...t, iconUrl: catalog.find((c) => c.ticker === t.symbol.replace(/^t/, ""))?.iconUrl })) };
+    } catch {
+      return { tokens };
+    }
+  });
 };

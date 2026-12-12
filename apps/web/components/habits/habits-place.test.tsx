@@ -81,7 +81,7 @@ describe("HabitsPlace", () => {
     await screen.findByText(/^When ACME falls/);
     const sentence = await screen.findByTestId("made-sentence");
     expect(sentence.textContent).toBe("When ACME falls 0.5% or more within 1 minute, buy ACME with 0.0001 ETH, at most once every 5 minutes and only while ACME is under 50% of the wallet.");
-    expect(screen.getByText("It runs beside your other cards, also other ACME cards. When several match one price move, only the one with the deepest trigger trades.")).toBeTruthy();
+    expect(screen.getByText("It runs beside your other cards. When several match one price move, only the one with the deepest trigger trades.")).toBeTruthy();
 
     const wait = screen.getByTestId("make-card").querySelector<HTMLInputElement>('input[name="wait"]')!;
     fireEvent.change(wait, { target: { value: "2" } });
