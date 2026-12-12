@@ -32,7 +32,7 @@ describe("schemas", () => {
     expect(sameTokenId(WETH, TOKEN_A)).toBe(false);
   });
   it("rejects a token that is not an address", () => {
-    expect(CharterInputSchema.safeParse({ ...charter, allowedTokens: ["SAUCE"] }).success).toBe(false);
+    expect(CharterInputSchema.safeParse({ ...charter, allowedTokens: ["ACME"] }).success).toBe(false);
   });
   it("rejects a card with a non-positive size", () => {
     const result = CardInputSchema.safeParse({

@@ -135,9 +135,9 @@ test("5. habits: read, arm, armed", async ({ page, baseURL }) => {
   await expect(art(d, "card-armed")).toBeVisible();
   await d.getByRole("button", { name: "Arm card" }).click();
 
-  await expect(d.getByRole("heading", { name: "Allow SAUCE" })).toBeVisible();
+  await expect(d.getByRole("heading", { name: "Allow ACME" })).toBeVisible();
   await d.getByRole("button", { name: "Sign" }).click();
-  await expect(d.getByRole("heading", { name: "SAUCE card armed" })).toBeVisible();
+  await expect(d.getByRole("heading", { name: "ACME card armed" })).toBeVisible();
   await expect(art(d, "card-armed")).toBeVisible();
   expect(state.posts.some((p) => /\/cards\/.+\/confirm/.test(p.path))).toBe(true);
   clean(errors);
@@ -153,7 +153,7 @@ test("6. approvals: sign one, decline one", async ({ page, baseURL }) => {
   await hold(page, holdPill);
   await expect(first.getByText("Confirm in your wallet")).toBeVisible();
   await expect(art(first, "wallet-wait")).toBeVisible();
-  await expect(page.getByText("The SAUCE buy is approved")).toBeVisible();
+  await expect(page.getByText("The ACME buy is approved")).toBeVisible();
   await expect(art(page, "success")).toBeVisible();
 
   await page.locator('[data-approval="a2"]').getByRole("button", { name: "Decline" }).click();
@@ -193,7 +193,7 @@ test("8. chat: an answer with its sources, then a command, reviewed and signed",
   await page.goto("/chat");
   await expect(art(page, "chat")).toBeVisible();
   await expect(page.getByRole("button", { name: "Send" })).toBeDisabled();
-  await page.getByLabel("Message Alter").fill("Why did my SAUCE card not buy?");
+  await page.getByLabel("Message Alter").fill("Why did my ACME card not buy?");
   await page.getByRole("button", { name: "Send" }).click();
   // Sources read as words in the sentence; a tap opens their facts in place. Nothing links away.
   const chatPanel = page.getByRole("dialog", { name: "Alter" });
@@ -303,22 +303,22 @@ test("12. chat: add new card shows the form, and Arm runs the whole flow in plac
   await ask(page, "i want to add new card");
   const block = chat.getByTestId("chat-make-card");
   await expect(block).toBeVisible();
-  await expect(block.getByTestId("made-sentence")).toHaveText(/^When SAUCE falls 0\.5% or more within 1 minute, buy SAUCE with 2 ETH, at most once every 5 minutes/);
+  await expect(block.getByTestId("made-sentence")).toHaveText(/^When ACME falls 0\.5% or more within 1 minute, buy ACME with 2 ETH, at most once every 5 minutes/);
   await expect(chat.getByText("Here is a card to start from.")).toBeVisible();
   await page.waitForTimeout(600);
   await page.screenshot({ path: `${SHOTS}make-card-defaults.png`, clip: (await chat.boundingBox())! });
   // Changing a number rewrites the sentence.
   await block.locator('input[name="size"]').fill("3");
-  await expect(block.getByTestId("made-sentence")).toHaveText(/buy SAUCE with 3 ETH/);
+  await expect(block.getByTestId("made-sentence")).toHaveText(/buy ACME with 3 ETH/);
 
   await block.getByTestId("arm-trigger").click();
   const d = dialog(page);
   await d.getByRole("button", { name: "Arm card" }).click();
-  await expect(d.getByRole("heading", { name: "Allow SAUCE" })).toBeVisible();
+  await expect(d.getByRole("heading", { name: "Allow ACME" })).toBeVisible();
   await page.waitForTimeout(500);
   await page.screenshot({ path: `${SHOTS}make-card-arm-tray.png` });
   await d.getByRole("button", { name: "Sign" }).click();
-  await expect(d.getByRole("heading", { name: "SAUCE card armed" })).toBeVisible();
+  await expect(d.getByRole("heading", { name: "ACME card armed" })).toBeVisible();
   await d.getByRole("button", { name: "Done" }).click();
   await expect(block.getByRole("button", { name: "Armed" })).toBeDisabled();
   await page.waitForTimeout(400);
@@ -391,7 +391,7 @@ test("15. chat blocks: one screenshot each", async ({ page, baseURL }) => {
     if (el) Object.assign(el.style, { height: "1780px", maxHeight: "none" });
   });
   const shots: [string, string, string][] = [
-    ["Buy SAUCE when it drops 8% in a day, 2 ETH, at most twice a week", "chat-make-card", "make-card-prefilled"],
+    ["Buy ACME when it drops 8% in a day, 2 ETH, at most twice a week", "chat-make-card", "make-card-prefilled"],
     ["Find my habits", "chat-habits", "habits-own"],
     ["What habits does 0x0000000000000000000000000000000000b2e078 have?", "chat-habits", "habits-other-account"],
     ["Show my vault", "chat-vault", "vault"],
@@ -411,7 +411,7 @@ test("15. chat blocks: one screenshot each", async ({ page, baseURL }) => {
     await page.screenshot({ path: `${SHOTS}${name}.png`, clip: (await chat.boundingBox())! });
   }
   await chat.getByRole("button", { name: "New chat" }).click();
-  await ask(page, "Why did my SAUCE card not buy?");
+  await ask(page, "Why did my ACME card not buy?");
   await page.getByRole("button", { name: "4 Dec at 14:02" }).click();
   await expect(page.getByTestId("source-detail")).toBeVisible();
   await page.waitForTimeout(400);

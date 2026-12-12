@@ -23,7 +23,7 @@ vi.mock("@/lib/rpc", () => ({
 const fly = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/fly-to-place", () => ({ flyToPlace: fly }));
 
-const SAUCE = "0x0000000000000000000000000000000000120f46";
+const ACME = "0x0000000000000000000000000000000000120f46";
 const VAULT = "0x0000000000000000000000000000000000001b59";
 const HASH = "0x" + "ab".repeat(32);
 const HASH2 = "0x" + "cd".repeat(32);
@@ -33,8 +33,8 @@ const approval: ApprovalRow = {
   minAmountOut: "9900",
   createdAt: new Date().toISOString(),
   expiresAt: new Date(Date.now() + 20 * 60_000).toISOString(),
-  intent: { amountIn: 0.005, tokenOut: SAUCE, tokenOutSymbol: "SAUCE", reason: "dip" },
-  card: { id: "c1", sentence: "Buy SAUCE when it drops 8% in a day." },
+  intent: { amountIn: 0.005, tokenOut: ACME, tokenOutSymbol: "ACME", reason: "dip" },
+  card: { id: "c1", sentence: "Buy ACME when it drops 8% in a day." },
 };
 
 function serve(record: () => Response = () => new Response(JSON.stringify({ approval: { ...approval, status: "approved" } }))) {
@@ -73,7 +73,7 @@ describe("ApprovalsInbox", () => {
     mount();
     expect(hold().getAttribute("aria-disabled")).toBe("true");
     await screen.findByText("The exact call your wallet sends");
-    expect(screen.getAllByText("Buy SAUCE with 0.005 ETH from your vault").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Buy ACME with 0.005 ETH from your vault").length).toBeGreaterThan(0);
     await waitFor(() => expect(hold().getAttribute("aria-disabled")).toBe("false"));
     expect(screen.getByText(/Expires in 2\d min/)).toBeTruthy();
   });
@@ -85,7 +85,7 @@ describe("ApprovalsInbox", () => {
     fireEvent.keyDown(hold(), { key: " " });
     await waitFor(() => expect(fly).toHaveBeenCalled(), { timeout: 6000 });
     const call = vi.mocked(w.wallet.signCall).mock.calls[0]![0];
-    expect(call).toMatchObject({ contractId: VAULT, fn: "ownerSwap", args: [SAUCE, "5000000000000000", "9900"] });
+    expect(call).toMatchObject({ contractId: VAULT, fn: "ownerSwap", args: [ACME, "5000000000000000", "9900"] });
     expect(vi.mocked(w.wallet.signCall).mock.calls[0]![1]).toMatchObject({ vault: VAULT });
     expect(JSON.parse(String(posts()[0]![1]!.body))).toEqual({ approved: true, txId: HASH });
     expect(fly.mock.calls[0]![1]).toBe("/activity");
@@ -99,11 +99,11 @@ describe("ApprovalsInbox", () => {
     await waitFor(() => expect(hold().getAttribute("aria-disabled")).toBe("false"));
     fireEvent.keyDown(hold(), { key: " " });
     await waitFor(() => expect(w.wallet.signCall).toHaveBeenCalled(), { timeout: 6000 });
-    expect(vi.mocked(w.wallet.signCall).mock.calls[0]![0]).toMatchObject({ fn: "ownerSell", args: [SAUCE, "2500000", "4000000000000000"] });
+    expect(vi.mocked(w.wallet.signCall).mock.calls[0]![0]).toMatchObject({ fn: "ownerSell", args: [ACME, "2500000", "4000000000000000"] });
   });
 
   it("uses the api's own call when it sends one", async () => {
-    const call = { contractId: VAULT, fn: "ownerSwap" as const, args: [SAUCE, "5000000000000000", "9900"], gas: 500_000, label: "x" };
+    const call = { contractId: VAULT, fn: "ownerSwap" as const, args: [ACME, "5000000000000000", "9900"], gas: 500_000, label: "x" };
     w.vault = { ...w.vault, pending: [{ ...approval, call }] };
     w.wallet.signCall = vi.fn(async () => HASH);
     mount();
@@ -183,7 +183,7 @@ describe("ApprovalsInbox", () => {
   it("says where the ask came from once, and keeps the vault address for Advanced", async () => {
     w.vault = { ...w.vault, view: { perTradeLimit: 0.001 } as VaultState["view"] };
     mount();
-    expect(screen.getByText("From your SAUCE card · over your 0.001 ETH limit")).toBeTruthy();
+    expect(screen.getByText("From your ACME card · over your 0.001 ETH limit")).toBeTruthy();
     expect(screen.queryByText(approval.card.sentence)).toBeNull();
     cleanup();
     document.documentElement.dataset.advanced = "on";

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { TICK_LOCK_KEY, tick, type AgentDeps, type AgentWalletClient, type ChainOps } from "./agent.js";
 import { resetPruneClock } from "./trace.js";
 
-const SAUCE = "0x00000000000000000000000000000000000000a1";
+const ACME = "0x00000000000000000000000000000000000000a1";
 const A = { owner: "0x00000000000000000000000000000000000000d1", vault: "0x00000000000000000000000000000000000a0001" as Address };
 const B = { owner: "0x00000000000000000000000000000000000000d2", vault: "0x00000000000000000000000000000000000b0002" as Address };
 const PRICE = 0.00002;
@@ -28,7 +28,7 @@ const wallet = (address: Address, over: Partial<WalletState> = {}): WalletState 
 });
 
 const pool = (): PoolState => ({
-  token: { tokenId: SAUCE, address: SAUCE as Address, symbol: "SAUCE", decimals: 18 },
+  token: { tokenId: ACME, address: ACME as Address, symbol: "ACME", decimals: 18 },
   pair: "0x00000000000000000000000000000000000ffff1",
   reserveEth: 1n,
   reserveToken: 1n,
@@ -79,7 +79,7 @@ async function owner(o: { owner: string; vault: Address }, maxTradeAmount: numbe
     version: 1,
     hash: `charter-${o.owner}`,
     statement: "test",
-    allowedTokens: [SAUCE],
+    allowedTokens: [ACME],
     bannedTokens,
     maxTradeAmount,
     dailyCapAmount: 0.01,
@@ -91,7 +91,7 @@ async function owner(o: { owner: string; vault: Address }, maxTradeAmount: numbe
       ownerAccountId: o.owner,
       sourceText: `card of ${o.owner}`,
       conditions: { priceChangePct: 0.5, windowMin: 5, minMinutesSinceLastTrade: 2, maxExposurePct: 60 },
-      action: { tokenOut: SAUCE, sizeAmount: 0.001 },
+      action: { tokenOut: ACME, sizeAmount: 0.001 },
       status: "armed",
     })
     .returning();
@@ -100,7 +100,7 @@ async function owner(o: { owner: string; vault: Address }, maxTradeAmount: numbe
 
 /** One older price in the window; the tick adds the pool's price, a 1% rise. */
 const seedRise = () =>
-  db.db.insert(schema.pricePoints).values({ tokenId: SAUCE, price: 0.0000198, reserveEth: "1", reserveToken: "1", at: new Date(Date.now() - 2 * 60_000) });
+  db.db.insert(schema.pricePoints).values({ tokenId: ACME, price: 0.0000198, reserveEth: "1", reserveToken: "1", at: new Date(Date.now() - 2 * 60_000) });
 
 const events = () => db.db.select().from(schema.agentEvents).orderBy(asc(schema.agentEvents.id));
 type Row = Awaited<ReturnType<typeof events>>[number];
@@ -151,7 +151,7 @@ describe("agent events written by a tick", () => {
 
     const by = (k: string) => rows.filter((r) => r.kind === k);
     expect(by("lock")[0]).toMatchObject({ ownerAccountId: null, status: "ok", detail: { acquired: true } });
-    expect(by("price_read")[0]).toMatchObject({ ownerAccountId: null, status: "ok", detail: { tokenId: SAUCE, symbol: "SAUCE", priceEth: PRICE } });
+    expect(by("price_read")[0]).toMatchObject({ ownerAccountId: null, status: "ok", detail: { tokenId: ACME, symbol: "ACME", priceEth: PRICE } });
     expect(by("price_read")[0]!.ms).not.toBeNull();
     expect(by("vault_read")[0]).toMatchObject({
       ownerAccountId: A.owner,
@@ -160,7 +160,7 @@ describe("agent events written by a tick", () => {
       detail: { balanceEth: 0.1, paused: false, agentSet: true, spentTodayEth: 0, perTradeLimitEth: 0.002, dailyCapEth: 0.01 },
     });
     const evalRow = by("card_eval")[0]!;
-    expect(evalRow).toMatchObject({ ownerAccountId: A.owner, cardId: card.id, status: "ok", detail: { tokenId: SAUCE, outcome: "trigger" } });
+    expect(evalRow).toMatchObject({ ownerAccountId: A.owner, cardId: card.id, status: "ok", detail: { tokenId: ACME, outcome: "trigger" } });
     expect(evalRow.detail).toMatchObject({
       trigger: { changePct: 1.01, thresholdPct: 0.5, windowMin: 5, pass: true },
       cooldown: { pass: true, minutesSince: null, waitMin: 2 },
@@ -192,7 +192,7 @@ describe("agent events written by a tick", () => {
   });
 
   it("a refusal: no swap and no approval, only the decision", async () => {
-    await owner(A, 0.002, [SAUCE]);
+    await owner(A, 0.002, [ACME]);
     await seedRise();
     await tick(deps(fakeChain(new Map([[A.vault, wallet(A.vault)]]))));
 

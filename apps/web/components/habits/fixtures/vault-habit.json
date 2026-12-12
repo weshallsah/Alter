@@ -28,9 +28,9 @@
 ],
 "windowMin": 1
 },
-"sentence": "In 16 trades over 28 minutes you bought SAUCE after it fell about 0.5% within 1 minute, usually with 1 ETH, about every 1.5 minutes.",
+"sentence": "In 16 trades over 28 minutes you bought ACME after it fell about 0.5% within 1 minute, usually with 1 ETH, about every 1.5 minutes.",
 "wordedBy": "code",
-"tokenSymbol": "SAUCE",
+"tokenSymbol": "ACME",
 "evidenceHash": "045e84583409e3ed3edcfe79b71877dfd828dd3bca753684a8e7366b6aae129b",
 "seeded": true,
 "evidence": [
@@ -430,7 +430,7 @@
 "sizeAmount": 1
 }
 },
-"draftSentence": "When SAUCE falls 0.4% or more within 1 minute, buy SAUCE with 1 ETH, at most once a minute.",
+"draftSentence": "When ACME falls 0.4% or more within 1 minute, buy ACME with 1 ETH, at most once a minute.",
 "replay": {
 "fired": 16,
 "coincided": 16,

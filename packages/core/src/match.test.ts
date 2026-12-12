@@ -85,8 +85,8 @@ describe("priceChangePct", () => {
 
 describe("renderCard", () => {
   it("renders a drop card as one sentence", () => {
-    expect(renderCard(card, "SAUCE")).toBe(
-      "When SAUCE falls 2% or more within 10 minutes, buy SAUCE with 1 ETH, at most once every 5 minutes and only while SAUCE is under 50% of the wallet.",
+    expect(renderCard(card, "ACME")).toBe(
+      "When ACME falls 2% or more within 10 minutes, buy ACME with 1 ETH, at most once every 5 minutes and only while ACME is under 50% of the wallet.",
     );
   });
   it("leaves out limits that do not bind", () => {
@@ -114,11 +114,11 @@ describe("sell cards", () => {
     expect(checkCard(noFloor, market, { lastTradeAt: null, exposurePct: 0 }).find((r) => r.name === "exposure")!.detail).toMatch(/nothing to sell/);
   });
   it("read as a sentence", () => {
-    expect(renderCard(sellCard, "SAUCE")).toBe(
-      "When SAUCE rises 1% or more within 5 minutes, sell 25% of the SAUCE held, at most once every 5 minutes and only while SAUCE is over 10% of the wallet.",
+    expect(renderCard(sellCard, "ACME")).toBe(
+      "When ACME rises 1% or more within 5 minutes, sell 25% of the ACME held, at most once every 5 minutes and only while ACME is over 10% of the wallet.",
     );
-    expect(renderCard({ ...sellCard, conditions: { ...sellCard.conditions, maxExposurePct: 0 } }, "SAUCE")).toBe(
-      "When SAUCE rises 1% or more within 5 minutes, sell 25% of the SAUCE held, at most once every 5 minutes.",
+    expect(renderCard({ ...sellCard, conditions: { ...sellCard.conditions, maxExposurePct: 0 } }, "ACME")).toBe(
+      "When ACME rises 1% or more within 5 minutes, sell 25% of the ACME held, at most once every 5 minutes.",
     );
   });
   it("parse; a sell action takes no ETH size and a buy action no share", () => {

@@ -42,7 +42,7 @@ beforeEach(() => {
     vi.fn(async (url: string) => {
       if (url.startsWith("/api/habits?")) return new Response(JSON.stringify(response));
       if (url.startsWith("/habits/prices?")) return new Response(JSON.stringify({ points: recorded.prices }));
-      if (url.startsWith("/tokens/price?")) return new Response(JSON.stringify({ symbol: "SAUCE", poolEth: 12 }));
+      if (url.startsWith("/tokens/price?")) return new Response(JSON.stringify({ symbol: "ACME", poolEth: 12 }));
       if (url === "/api/cards") return new Response(JSON.stringify({ cards: [] }));
       return new Response("{}", { status: 404 });
     }),
@@ -78,10 +78,10 @@ describe("HabitsPlace", () => {
     const add = await screen.findByRole("button", { name: "Make your own card" });
     expect(screen.queryByTestId("make-card")).toBeNull();
     fireEvent.click(add);
-    await screen.findByText(/^When SAUCE falls/);
+    await screen.findByText(/^When ACME falls/);
     const sentence = await screen.findByTestId("made-sentence");
-    expect(sentence.textContent).toBe("When SAUCE falls 0.5% or more within 1 minute, buy SAUCE with 0.0001 ETH, at most once every 5 minutes and only while SAUCE is under 50% of the wallet.");
-    expect(screen.getByText("It runs beside your other cards, also other SAUCE cards. When several match one price move, only the one with the deepest trigger trades.")).toBeTruthy();
+    expect(sentence.textContent).toBe("When ACME falls 0.5% or more within 1 minute, buy ACME with 0.0001 ETH, at most once every 5 minutes and only while ACME is under 50% of the wallet.");
+    expect(screen.getByText("It runs beside your other cards, also other ACME cards. When several match one price move, only the one with the deepest trigger trades.")).toBeTruthy();
 
     const wait = screen.getByTestId("make-card").querySelector<HTMLInputElement>('input[name="wait"]')!;
     fireEvent.change(wait, { target: { value: "2" } });

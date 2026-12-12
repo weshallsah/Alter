@@ -5,7 +5,7 @@ import type { AgentStream } from "@/lib/agent-events";
 import { CardsTable } from "./cards-table";
 import { DecisionMix } from "./decision-mix";
 import { ErrorsPanel } from "./errors-panel";
-import { ev, SAUCE } from "./fixtures";
+import { ev, ACME } from "./fixtures";
 import { filterTicks, groupTicks, triggerLine } from "./model";
 import { PricePanel } from "./price-panel";
 import { TickTimeline } from "./tick-timeline";
@@ -113,7 +113,7 @@ describe("the trace", () => {
   };
 
   it("groups by tick in step order, filters, and shows errors only", () => {
-    const failRead = ev(0, "price_read", { tokenId: SAUCE, category: "rpc" }, { status: "fail" });
+    const failRead = ev(0, "price_read", { tokenId: ACME, category: "rpc" }, { status: "fail" });
     const events = [...tick(1), ...tick(2, [failRead])].reverse();
     const ticks = groupTicks(events);
     expect(ticks.map((t) => t.tickId.slice(0, 9))).toEqual(["tick-0002", "tick-0001"]);
@@ -143,7 +143,7 @@ describe("the trace", () => {
 
 describe("triggerLine", () => {
   it("moves the oldest price inside the window by the threshold", () => {
-    const series = { tokenId: SAUCE, symbol: "SAUCE", points: [0, 60, 120, 180, 240].map((s, i) => ({ t: s * 1000, price: [1, 1.1, 1, 0.98, 0.97][i]! })) };
+    const series = { tokenId: ACME, symbol: "ACME", points: [0, 60, 120, 180, 240].map((s, i) => ({ t: s * 1000, price: [1, 1.1, 1, 0.98, 0.97][i]! })) };
     expect(triggerLine(series, { thresholdPct: -1, windowMin: 3 })!.price).toBeCloseTo(1.1 * 0.99);
     expect(triggerLine(series, null)).toBeNull();
   });

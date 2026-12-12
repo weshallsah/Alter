@@ -7,7 +7,7 @@ import { CallReview as ChatCallReview } from "@/app/(app)/chat/call-review";
 
 const V = "0x0000000000000000000000000000000000007001";
 const ME = "0x1234567890abcdef1234567890abcdef12345678";
-const allow = { contractId: V, fn: "setTokenAllowed" as const, args: ["0x0000000000000000000000000000000000120f46", true], gas: 100_000, label: "Allow SAUCE in your vault" };
+const allow = { contractId: V, fn: "setTokenAllowed" as const, args: ["0x0000000000000000000000000000000000120f46", true], gas: 100_000, label: "Allow ACME in your vault" };
 const deposit = { contractId: V, fn: "deposit" as const, args: [], gas: 100_000, payableEth: "0.002", label: "Deposit 0.002 ETH" };
 
 afterEach(() => {
@@ -18,7 +18,7 @@ afterEach(() => {
 describe("CallReview", () => {
   it("shows plain words and folds the exact call away until asked, with no hidden rows in the DOM", () => {
     render(<CallReview calls={[allow, deposit]} payer={ME} />);
-    expect(screen.getByText("Allow SAUCE in your vault")).toBeTruthy();
+    expect(screen.getByText("Allow ACME in your vault")).toBeTruthy();
     expect(screen.getByText("Allowed")).toBeTruthy();
     expect(screen.getByText("0.002 ETH")).toBeTruthy();
     expect(screen.getAllByText("0x1234…5678")).toHaveLength(2);
@@ -36,9 +36,9 @@ describe("CallReview", () => {
   });
 
   it("is the same component the chat uses, and links a signed call", () => {
-    render(<ChatCallReview call={allow} index={0} total={2} txId="0xabc123" notes={{ token: "SAUCE" }} />);
+    render(<ChatCallReview call={allow} index={0} total={2} txId="0xabc123" notes={{ token: "ACME" }} />);
     expect(screen.getByText("1.")).toBeTruthy();
-    expect(screen.getByText(/\(SAUCE\)/)).toBeTruthy();
+    expect(screen.getByText(/\(ACME\)/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "0xabc123" }).getAttribute("href")).toBe("https://sepolia.basescan.org/tx/0xabc123");
   });
 });

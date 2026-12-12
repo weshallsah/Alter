@@ -151,11 +151,11 @@ export async function mock(page, state, base) {
       return json({
         vault: { ...F.me.vault, ...state.vaultExtra },
         calls: [
-          { contractId: F.NEW_VAULT, fn: "setTokenAllowed", args: [F.SAUCE_EVM, true], gas: 100000, label: "Allow SAUCE (0x0000000000000000000000000000000000120f46) in your new vault" },
+          { contractId: F.NEW_VAULT, fn: "setTokenAllowed", args: [F.ACME_EVM, true], gas: 100000, label: "Allow ACME (0x0000000000000000000000000000000000120f46) in your new vault" },
           { contractId: F.VAULT, fn: "withdraw", args: [F.wei(3)], gas: 100000, label: "Take 3 ETH out of your old vault" },
           { contractId: F.NEW_VAULT, fn: "deposit", args: [], gas: 100000, payableEth: "3", label: "Put 3 ETH into your new vault" },
-          { contractId: F.VAULT, fn: "withdrawToken", args: [F.SAUCE_EVM, "2000000"], gas: 150000, label: "Take 2 SAUCE out of your old vault" },
-          { contractId: F.NEW_VAULT, fn: "depositToken", args: [F.SAUCE_EVM, "2000000"], gas: 150000, label: "Put 2 SAUCE into your new vault" },
+          { contractId: F.VAULT, fn: "withdrawToken", args: [F.ACME_EVM, "2000000"], gas: 150000, label: "Take 2 ACME out of your old vault" },
+          { contractId: F.NEW_VAULT, fn: "depositToken", args: [F.ACME_EVM, "2000000"], gas: 150000, label: "Put 2 ACME into your new vault" },
         ],
         left: [],
       });
@@ -218,7 +218,7 @@ export async function mock(page, state, base) {
       state.cards = [...state.cards, { ...F.cards()[0], id, status: "pending_allow", sentence: habit.draftSentence }];
       return json({
         card: { id, status: "pending_allow" },
-        calls: [{ contractId: F.VAULT, fn: "setTokenAllowed", args: [F.SAUCE_EVM, true], gas: 100000, label: "Let your vault trade SAUCE" }],
+        calls: [{ contractId: F.VAULT, fn: "setTokenAllowed", args: [F.ACME_EVM, true], gas: 100000, label: "Let your vault trade ACME" }],
       });
     }
     if (p === "/suggestions" && m === "GET") return json({ suggestions: state.suggestions, lastRunAt: "2026-12-06T06:00:00.000Z" });
@@ -251,15 +251,15 @@ export async function mock(page, state, base) {
     // A chat trade: the agent may send a buy within the vault's per-trade limit; over it, the owner signs.
     if (p === "/trade/prepare" || (p === "/trade/orders" && m === "POST")) {
       const amount = Number(body?.amount);
-      const quote = { side: "buy", tokenId: F.SAUCE, symbol: "SAUCE", amountIn: String(body?.amount), expectedOut: String(amount * 20), minOut: String(amount * 19.8), outUnit: "SAUCE", slippageBps: 100 };
+      const quote = { side: "buy", tokenId: F.ACME, symbol: "ACME", amountIn: String(body?.amount), expectedOut: String(amount * 20), minOut: String(amount * 19.8), outUnit: "ACME", slippageBps: 100 };
       const over = amount > state.wallet.perTradeLimit;
       const reason = `${amount} ETH is over the agent's per-trade limit of ${state.wallet.perTradeLimit} ETH, so you sign this one.`;
       if (p === "/trade/prepare") {
-        const calls = [{ contractId: F.VAULT, fn: "ownerSwap", args: [F.SAUCE_EVM, F.wei(amount), "1"], gas: 500000, label: `Buy SAUCE with ${amount} ETH from your vault` }];
+        const calls = [{ contractId: F.VAULT, fn: "ownerSwap", args: [F.ACME_EVM, F.wei(amount), "1"], gas: 500000, label: `Buy ACME with ${amount} ETH from your vault` }];
         return json({ calls, quote, agent: over ? { can: false, reason } : { can: true } });
       }
       if (over) return json({ error: reason }, 409);
-      state.order = { id: "0b7e3f0e-6f0e-4b3c-9d52-0f3d2a9d1c11", side: "buy", tokenId: F.SAUCE, tokenSymbol: "SAUCE", amount: String(body?.amount), status: "pending", txId: null, error: null, polls: 0 };
+      state.order = { id: "0b7e3f0e-6f0e-4b3c-9d52-0f3d2a9d1c11", side: "buy", tokenId: F.ACME, tokenSymbol: "ACME", amount: String(body?.amount), status: "pending", txId: null, error: null, polls: 0 };
       return json({ order: state.order, quote }, 201);
     }
     if (p.startsWith("/trade/orders/") && state.order) {

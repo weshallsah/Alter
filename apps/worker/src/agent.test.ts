@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ASK_EXPIRED_NOTE, LockLost, TICK_LOCK_KEY, tick, type AgentDeps, type AgentWalletClient, type ChainOps } from "./agent.js";
 
-const SAUCE = "0x00000000000000000000000000000000000000a1";
+const ACME = "0x00000000000000000000000000000000000000a1";
 const OTHER = "0x00000000000000000000000000000000000000a2";
 const A = { owner: "0x00000000000000000000000000000000000000d1", vault: "0x00000000000000000000000000000000000a0001" as Address };
 const B = { owner: "0x00000000000000000000000000000000000000d2", vault: "0x00000000000000000000000000000000000b0002" as Address };
@@ -39,7 +39,7 @@ function wallet(address: Address, over: Partial<WalletState> = {}): WalletState 
 }
 
 const pool = (): PoolState => ({
-  token: { tokenId: SAUCE, address: SAUCE as Address, symbol: "SAUCE", decimals: 18 },
+  token: { tokenId: ACME, address: ACME as Address, symbol: "ACME", decimals: 18 },
   pair: "0x00000000000000000000000000000000000ffff1",
   reserveEth: 1n,
   reserveToken: 1n,
@@ -113,7 +113,7 @@ describe("worker tick with per-user vaults", () => {
       version,
       hash: `charter-${owner}-v${version}`,
       statement: "test",
-      allowedTokens: [SAUCE],
+      allowedTokens: [ACME],
       bannedTokens: [],
       maxTradeAmount,
       dailyCapAmount: 0.01,
@@ -121,7 +121,7 @@ describe("worker tick with per-user vaults", () => {
     });
   }
 
-  async function addCard(owner: string, status: "armed" | "pending_allow" | "paused" = "armed", tokenOut = SAUCE, priceChangePct = 0.5) {
+  async function addCard(owner: string, status: "armed" | "pending_allow" | "paused" = "armed", tokenOut = ACME, priceChangePct = 0.5) {
     const [row] = await db.db
       .insert(schema.cards)
       .values({
@@ -137,7 +137,7 @@ describe("worker tick with per-user vaults", () => {
 
   async function seedRise() {
     // One older price in the window; the tick adds the current pool price (+1%).
-    for (const tokenId of [SAUCE, OTHER]) {
+    for (const tokenId of [ACME, OTHER]) {
       await db.db.insert(schema.pricePoints).values({ tokenId, price: 0.0000198, reserveEth: "1", reserveToken: "1", at: new Date(Date.now() - 2 * 60_000) });
     }
   }
@@ -216,7 +216,7 @@ describe("worker tick with per-user vaults", () => {
     expect(ask).toMatchObject({ intentId: intent!.id, status: "pending" });
     // 0.001 ETH at 0.00002 ETH/token is 50 tokens; the 1% Charter slippage leaves 49.5.
     expect(ask!.minAmountOut).toBe("49500000000000000000");
-    expect(intent).toMatchObject({ tokenOut: SAUCE, tokenIn: "ETH", amountIn: 0.001 });
+    expect(intent).toMatchObject({ tokenOut: ACME, tokenIn: "ETH", amountIn: 0.001 });
     expect(ask!.expiresAt.getTime()).toBeGreaterThanOrEqual(before + 30 * 60_000);
     expect(ask!.expiresAt.getTime()).toBeLessThanOrEqual(Date.now() + 30 * 60_000);
     expect(calls.swaps).toEqual([]);
@@ -232,10 +232,10 @@ describe("worker tick with per-user vaults", () => {
     await addVault(B);
     await addCharter(A.owner, 0.002);
     await addCharter(B.owner, 0.002);
-    // Both of A's SAUCE cards match the +1% move; the older one has the shallower trigger.
-    const shallow = await addCard(A.owner, "armed", SAUCE, 0.5);
-    const deep = await addCard(A.owner, "armed", SAUCE, 0.8);
-    const other = await addCard(B.owner, "armed", SAUCE, 0.5);
+    // Both of A's ACME cards match the +1% move; the older one has the shallower trigger.
+    const shallow = await addCard(A.owner, "armed", ACME, 0.5);
+    const deep = await addCard(A.owner, "armed", ACME, 0.8);
+    const other = await addCard(B.owner, "armed", ACME, 0.5);
     await seedRise();
     const { ops, calls } = fakeChain(new Map([[A.vault, wallet(A.vault)], [B.vault, wallet(B.vault)]]));
 
@@ -249,7 +249,7 @@ describe("worker tick with per-user vaults", () => {
     expect(calls.swaps.map((s) => s.wallet).sort()).toEqual([A.vault, B.vault].sort());
     expect(await outcomes(shallow.id)).toEqual(["token_busy"]);
 
-    // Next tick, still inside the move: the shallow card never traded, but SAUCE just did, so it waits too.
+    // Next tick, still inside the move: the shallow card never traded, but ACME just did, so it waits too.
     await tick(deps(ops));
     expect(calls.swaps).toHaveLength(2);
     expect((await outcomes(shallow.id)).at(-1)).toBe("trade_gap");
@@ -263,14 +263,14 @@ describe("worker tick with per-user vaults", () => {
         ownerAccountId: owner,
         sourceText: `sell card of ${owner}`,
         conditions: { priceChangePct: 0.5, windowMin: 5, minMinutesSinceLastTrade: 5, maxExposurePct: floor },
-        action: { side: "sell", tokenOut: SAUCE, sellPct },
+        action: { side: "sell", tokenOut: ACME, sellPct },
         status: "armed",
       })
       .returning();
     return row!;
   }
-  // 1000 SAUCE at 0.00002 ETH is 0.02 ETH of a 0.12 ETH vault.
-  const holding = { balance: ETH / 10n, tokens: [{ tokenId: SAUCE, balance: 1000n * ETH }] };
+  // 1000 ACME at 0.00002 ETH is 0.02 ETH of a 0.12 ETH vault.
+  const holding = { balance: ETH / 10n, tokens: [{ tokenId: ACME, balance: 1000n * ETH }] };
 
   it("sells a share of the holding after a rise, held to the same ETH limits", async () => {
     await addVault(A);
@@ -281,11 +281,11 @@ describe("worker tick with per-user vaults", () => {
 
     await tick(deps(ops));
 
-    // 5% of 1000 SAUCE = 50 SAUCE, about 0.001 ETH: under the 0.002 ETH limit, so the agent sells.
+    // 5% of 1000 ACME = 50 ACME, about 0.001 ETH: under the 0.002 ETH limit, so the agent sells.
     expect(calls.sells).toEqual([{ wallet: A.vault, units: 50n * ETH, minOut: ((ETH / 1000n) * 99n) / 100n }]);
     expect(calls.swaps).toEqual([]);
     const [intent] = await db.db.select().from(schema.intents).where(eq(schema.intents.cardId, card.id));
-    expect(intent).toMatchObject({ side: "sell", tokenOut: SAUCE, amountIn: 0.001, tokenAmount: 50 });
+    expect(intent).toMatchObject({ side: "sell", tokenOut: ACME, amountIn: 0.001, tokenAmount: 50 });
     expect((await decisionsByCard()).get(card.id)).toMatchObject({ verdict: "allow", txId: hash(101) });
   });
 
@@ -301,7 +301,7 @@ describe("worker tick with per-user vaults", () => {
     expect((await decisionsByCard()).get(card.id)).toMatchObject({ verdict: "ask", failedCheck: "per_trade_limit" });
     const [ask] = await db.db.select().from(schema.approvals);
     const [intent] = await db.db.select().from(schema.intents);
-    expect(intent).toMatchObject({ side: "sell", tokenAmount: 50, tokenOut: SAUCE });
+    expect(intent).toMatchObject({ side: "sell", tokenAmount: 50, tokenOut: ACME });
     // Least ETH back: the 0.001 ETH quote less the 1% Charter slippage, in wei.
     expect(ask).toMatchObject({ intentId: intent!.id, status: "pending", minAmountOut: String(((ETH / 1000n) * 99n) / 100n) });
     expect(calls.sells).toEqual([]);
@@ -312,11 +312,11 @@ describe("worker tick with per-user vaults", () => {
     await addVault(B);
     await addCharter(A.owner, 0.002);
     await addCharter(B.owner, 0.002);
-    const tiny = await addSellCard(A.owner, 1); // 1 SAUCE of 100, about 0.00002 ETH
+    const tiny = await addSellCard(A.owner, 1); // 1 ACME of 100, about 0.00002 ETH
     const old1 = await addSellCard(B.owner, 5);
     const old2 = await addSellCard(B.owner, 10);
     await seedRise();
-    const small = { balance: ETH / 10n, tokens: [{ tokenId: SAUCE, balance: 100n * ETH }] };
+    const small = { balance: ETH / 10n, tokens: [{ tokenId: ACME, balance: 100n * ETH }] };
     const { ops, calls } = fakeChain(new Map([[A.vault, wallet(A.vault, small)], [B.vault, wallet(B.vault, holding)]]), { [B.vault]: 1 });
 
     await tick(deps(ops));
@@ -355,8 +355,8 @@ describe("worker tick with per-user vaults", () => {
         [A.vault, wallet(A.vault)],
         // B already spent 0.0095 of its 0.01 ETH today.
         [B.vault, wallet(B.vault, { spentToday: (ETH * 95n) / 10_000n })],
-        // C is almost all SAUCE already: over the card's 60% exposure.
-        [C.vault, wallet(C.vault, { balance: ETH / 1000n, tokens: [{ tokenId: SAUCE, balance: 5000n * ETH }] })],
+        // C is almost all ACME already: over the card's 60% exposure.
+        [C.vault, wallet(C.vault, { balance: ETH / 1000n, tokens: [{ tokenId: ACME, balance: 5000n * ETH }] })],
       ]),
     );
 
@@ -383,7 +383,7 @@ describe("worker tick with per-user vaults", () => {
     for (let n = 0; n < 3; n++) {
       const [intent] = await db.db
         .insert(schema.intents)
-        .values({ cardId: cardA.id, tokenIn: "ETH", tokenOut: SAUCE, amountIn: 0.001, expectedSlippageBps: 1, hash: `past-${n}`, reason: "r", createdAt: past })
+        .values({ cardId: cardA.id, tokenIn: "ETH", tokenOut: ACME, amountIn: 0.001, expectedSlippageBps: 1, hash: `past-${n}`, reason: "r", createdAt: past })
         .returning();
       await db.db
         .insert(schema.decisions)
@@ -515,7 +515,7 @@ describe("worker tick with per-user vaults", () => {
     // What a worker that died after sending the swap leaves behind.
     await db.db
       .insert(schema.intents)
-      .values({ cardId: card.id, tokenIn: "ETH", tokenOut: SAUCE, amountIn: 0.001, expectedSlippageBps: 1, hash: "crashed", reason: "r", createdAt: new Date(Date.now() - 60_000) });
+      .values({ cardId: card.id, tokenIn: "ETH", tokenOut: ACME, amountIn: 0.001, expectedSlippageBps: 1, hash: "crashed", reason: "r", createdAt: new Date(Date.now() - 60_000) });
     const { ops, calls } = fakeChain(new Map([[A.vault, wallet(A.vault)]]));
 
     await tick(deps(ops));
@@ -576,14 +576,14 @@ describe("worker tick with per-user vaults", () => {
           ownerAccountId: owner,
           sourceText: `refused ${minutesAgo} min ago`,
           conditions: { priceChangePct: 0.5, windowMin: 5, minMinutesSinceLastTrade: 0, maxExposurePct: 60 },
-          action: { tokenOut: SAUCE, sizeAmount: 0.001 },
+          action: { tokenOut: ACME, sizeAmount: 0.001 },
           status: "armed",
         })
         .returning();
       const at = new Date(Date.now() - minutesAgo * 60_000);
       const [intent] = await db.db
         .insert(schema.intents)
-        .values({ cardId: card!.id, tokenIn: "ETH", tokenOut: SAUCE, amountIn: 0.001, expectedSlippageBps: 1, hash: `r${minutesAgo}`, reason: "r", createdAt: at })
+        .values({ cardId: card!.id, tokenIn: "ETH", tokenOut: ACME, amountIn: 0.001, expectedSlippageBps: 1, hash: `r${minutesAgo}`, reason: "r", createdAt: at })
         .returning();
       await db.db
         .insert(schema.decisions)
@@ -723,7 +723,7 @@ describe("worker tick with per-user vaults", () => {
       const at = new Date(Date.now() - minutesAgo * 60_000);
       const [intent] = await db.db
         .insert(schema.intents)
-        .values({ cardId, tokenIn: "ETH", tokenOut: SAUCE, amountIn: 0.001, expectedSlippageBps: 1, hash: `done-${minutesAgo}`, reason: "r", createdAt: at })
+        .values({ cardId, tokenIn: "ETH", tokenOut: ACME, amountIn: 0.001, expectedSlippageBps: 1, hash: `done-${minutesAgo}`, reason: "r", createdAt: at })
         .returning();
       await db.db.insert(schema.decisions).values({
         intentId: intent!.id,
@@ -769,7 +769,7 @@ describe("worker tick with per-user vaults", () => {
       const at = new Date(Date.now() - 20 * 60_000);
       const [intent] = await db.db
         .insert(schema.intents)
-        .values({ cardId: card.id, tokenIn: "ETH", tokenOut: SAUCE, amountIn: 0.001, expectedSlippageBps: 1, hash: "unknown", reason: "r", createdAt: at })
+        .values({ cardId: card.id, tokenIn: "ETH", tokenOut: ACME, amountIn: 0.001, expectedSlippageBps: 1, hash: "unknown", reason: "r", createdAt: at })
         .returning();
       await db.db
         .insert(schema.decisions)
@@ -789,7 +789,7 @@ describe("worker tick with per-user vaults", () => {
       const card = await addCard(A.owner);
       const [orphan] = await db.db
         .insert(schema.intents)
-        .values({ cardId: card.id, tokenIn: "ETH", tokenOut: SAUCE, amountIn: 0.001, expectedSlippageBps: 1, hash: "crashed", reason: "r", createdAt: new Date(Date.now() - 3 * 60_000) })
+        .values({ cardId: card.id, tokenIn: "ETH", tokenOut: ACME, amountIn: 0.001, expectedSlippageBps: 1, hash: "crashed", reason: "r", createdAt: new Date(Date.now() - 3 * 60_000) })
         .returning();
       const { ops } = fakeChain(new Map([[A.vault, wallet(A.vault)]]));
 

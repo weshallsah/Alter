@@ -2,8 +2,8 @@ import { CARD_MIN_SIZE_ETH, CARD_MIN_WAIT_MIN, CardInputSchema } from "@alter/co
 import { describe, expect, it } from "vitest";
 import { formFromDraft, MADE_MAX_EXPOSURE_PCT, MAKE_CARD_DEFAULTS, madeTokenSymbol, parseMakeCard } from "./make-card";
 
-const SAUCE_TOKEN_ID = "0x0000000000000000000000000000000000120f46";
-const withToken = { ...MAKE_CARD_DEFAULTS, token: SAUCE_TOKEN_ID };
+const ACME_TOKEN_ID = "0x0000000000000000000000000000000000120f46";
+const withToken = { ...MAKE_CARD_DEFAULTS, token: ACME_TOKEN_ID };
 
 const form = (patch: Partial<typeof MAKE_CARD_DEFAULTS>) => ({ ...withToken, ...patch });
 const errorOf = (patch: Partial<typeof MAKE_CARD_DEFAULTS>) => {
@@ -13,25 +13,25 @@ const errorOf = (patch: Partial<typeof MAKE_CARD_DEFAULTS>) => {
 
 describe("make your own card", () => {
   it("turns the defaults into a card the api accepts, with the habit drafts' exposure cap", () => {
-    const r = parseMakeCard(withToken, "SAUCE");
+    const r = parseMakeCard(withToken, "ACME");
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.draft.conditions).toEqual({ priceChangePct: -0.5, windowMin: 1, minMinutesSinceLastTrade: CARD_MIN_WAIT_MIN, maxExposurePct: MADE_MAX_EXPOSURE_PCT });
-    expect(r.draft.action).toEqual({ tokenOut: SAUCE_TOKEN_ID, sizeAmount: 0.0001 });
-    expect(r.tokenSymbol).toBe("SAUCE");
-    expect(r.sentence).toBe("When SAUCE falls 0.5% or more within 1 minute, buy SAUCE with 0.0001 ETH, at most once every 5 minutes and only while SAUCE is under 50% of the wallet.");
+    expect(r.draft.action).toEqual({ tokenOut: ACME_TOKEN_ID, sizeAmount: 0.0001 });
+    expect(r.tokenSymbol).toBe("ACME");
+    expect(r.sentence).toBe("When ACME falls 0.5% or more within 1 minute, buy ACME with 0.0001 ETH, at most once every 5 minutes and only while ACME is under 50% of the wallet.");
     expect(r.draft.sourceText).toBe(`Made by you: ${r.sentence}`);
     expect(CardInputSchema.safeParse(r.draft).success).toBe(true);
   });
 
   it("writes token addresses in lowercase and shows a token by its address", () => {
     const r = parseMakeCard(form({ token: " 0x0000000000000000000000000000000000120f46 " }));
-    expect(r.ok && r.draft.action.tokenOut).toBe(SAUCE_TOKEN_ID);
+    expect(r.ok && r.draft.action.tokenOut).toBe(ACME_TOKEN_ID);
     expect(madeTokenSymbol("0x000000000000000000000000000000000006F89A")).toBe("0x000000000000000000000000000000000006f89a");
   });
 
   it("refuses what the core schema refuses, in plain words", () => {
-    expect(errorOf({ token: "sauce" })).toBe("A token address is 0x followed by 40 hex digits.");
+    expect(errorOf({ token: "acme" })).toBe("A token address is 0x followed by 40 hex digits.");
     expect(errorOf({ drop: "0" })).toBe("The drop must be a percent above 0, like 0.5.");
     expect(errorOf({ drop: "" })).toBe("The drop must be a percent above 0, like 0.5.");
     expect(errorOf({ window: "1.5" })).toBe("The window must be whole minutes, from 1 to 1440.");
@@ -43,12 +43,12 @@ describe("make your own card", () => {
   });
 
   it("opens a card taught in words with its own numbers, a rise and its exposure kept", () => {
-    const drop = { conditions: { priceChangePct: -8, windowMin: 1440, minMinutesSinceLastTrade: 5040, maxExposurePct: 50 }, action: { tokenOut: SAUCE_TOKEN_ID, sizeAmount: 0.002 } };
-    expect(formFromDraft(drop)).toEqual({ side: "buy", token: SAUCE_TOKEN_ID, drop: "8", window: "1440", size: "0.002", wait: "5040" });
+    const drop = { conditions: { priceChangePct: -8, windowMin: 1440, minMinutesSinceLastTrade: 5040, maxExposurePct: 50 }, action: { tokenOut: ACME_TOKEN_ID, sizeAmount: 0.002 } };
+    expect(formFromDraft(drop)).toEqual({ side: "buy", token: ACME_TOKEN_ID, drop: "8", window: "1440", size: "0.002", wait: "5040" });
     const back = parseMakeCard(formFromDraft(drop));
     expect(back.ok && back.draft.conditions).toEqual(drop.conditions);
 
-    const rise = { conditions: { priceChangePct: 3, windowMin: 60, minMinutesSinceLastTrade: 30, maxExposurePct: 40 }, action: { tokenOut: SAUCE_TOKEN_ID, sizeAmount: 1 } };
+    const rise = { conditions: { priceChangePct: 3, windowMin: 60, minMinutesSinceLastTrade: 30, maxExposurePct: 40 }, action: { tokenOut: ACME_TOKEN_ID, sizeAmount: 1 } };
     const form = formFromDraft(rise);
     expect(form).toMatchObject({ rise: true, exposure: 40, drop: "3" });
     const r = parseMakeCard(form);
@@ -58,9 +58,9 @@ describe("make your own card", () => {
   });
 
   it("opens a sell card taught in words as a sell, with its share of the holding", () => {
-    const sell = { conditions: { priceChangePct: 4, windowMin: 60, minMinutesSinceLastTrade: 30, maxExposurePct: 0 }, action: { side: "sell" as const, tokenOut: SAUCE_TOKEN_ID, sellPct: 30 } };
+    const sell = { conditions: { priceChangePct: 4, windowMin: 60, minMinutesSinceLastTrade: 30, maxExposurePct: 0 }, action: { side: "sell" as const, tokenOut: ACME_TOKEN_ID, sellPct: 30 } };
     const form = formFromDraft(sell);
-    expect(form).toEqual({ side: "sell", token: SAUCE_TOKEN_ID, drop: "4", window: "60", size: "30", wait: "30" });
+    expect(form).toEqual({ side: "sell", token: ACME_TOKEN_ID, drop: "4", window: "60", size: "30", wait: "30" });
     const r = parseMakeCard(form);
     expect(r.ok && r.draft.conditions).toEqual(sell.conditions);
     expect(r.ok && r.draft.action).toEqual(sell.action);
@@ -69,12 +69,12 @@ describe("make your own card", () => {
 
 describe("making a sell card", () => {
   it("sells a share of the holding after a rise, with no floor", () => {
-    const r = parseMakeCard({ ...withToken, side: "sell", drop: "2", size: "25" }, "SAUCE");
+    const r = parseMakeCard({ ...withToken, side: "sell", drop: "2", size: "25" }, "ACME");
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.draft.action).toEqual({ side: "sell", tokenOut: "0x0000000000000000000000000000000000120f46", sellPct: 25 });
     expect(r.draft.conditions).toMatchObject({ priceChangePct: 2, maxExposurePct: 0 });
-    expect(r.sentence).toBe("When SAUCE rises 2% or more within 1 minute, sell 25% of the SAUCE held, at most once every 5 minutes.");
+    expect(r.sentence).toBe("When ACME rises 2% or more within 1 minute, sell 25% of the ACME held, at most once every 5 minutes.");
   });
   it("refuses a share outside 1 to 100 percent", () => {
     expect(parseMakeCard({ ...withToken, side: "sell", size: "0.5" })).toEqual({ ok: false, error: "A sell card must sell at least 1% of the holding each time." });

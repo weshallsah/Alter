@@ -10,8 +10,8 @@ vi.mock("@/lib/client", async (orig) => ({ ...(await orig<object>()), api }));
 const card = {
   id: "c1",
   status: "armed",
-  sentence: "When SAUCE falls 0.5% or more within 1 minute, buy SAUCE with 2 ETH",
-  tokenSymbol: "SAUCE",
+  sentence: "When ACME falls 0.5% or more within 1 minute, buy ACME with 2 ETH",
+  tokenSymbol: "ACME",
 } as unknown as CardRow;
 
 beforeEach(() => api.mockReset());
@@ -52,20 +52,20 @@ describe("deleting a card from Your cards", () => {
 });
 
 describe("telling buy cards from sell cards", () => {
-  const SAUCE = "0x0000000000000000000000000000000000120f46";
+  const ACME = "0x0000000000000000000000000000000000120f46";
   const make = (id: string, side: "buy" | "sell", status = "armed") =>
     ({
       id,
       status,
       sentence: `${side} card ${id}`,
-      tokenSymbol: "SAUCE",
-      action: side === "sell" ? { side: "sell", tokenOut: SAUCE, sellPct: 25 } : { tokenOut: SAUCE, sizeAmount: 1 },
+      tokenSymbol: "ACME",
+      action: side === "sell" ? { side: "sell", tokenOut: ACME, sellPct: 25 } : { tokenOut: ACME, sizeAmount: 1 },
     }) as unknown as CardRow;
 
   it("reads the side from the action; a card saved before selling existed is a buy", () => {
     expect(cardSide(make("a", "sell"))).toBe("sell");
     expect(cardSide(make("b", "buy"))).toBe("buy");
-    expect(cardSide({ action: { side: "buy", tokenOut: SAUCE, sizeAmount: 1 } })).toBe("buy");
+    expect(cardSide({ action: { side: "buy", tokenOut: ACME, sizeAmount: 1 } })).toBe("buy");
     expect(cardSide(card)).toBe("buy"); // no action at all
   });
 

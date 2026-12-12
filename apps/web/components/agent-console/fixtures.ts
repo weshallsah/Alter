@@ -20,4 +20,4 @@ export function ev<K extends Kind>(id: number, kind: K, detail: DetailOf<K>, ext
   } as Extract<AgentEvent, { kind: K }>;
 }
 
-export const SAUCE = "0x0000000000000000000000000000000000120f46";
+export const ACME = "0x0000000000000000000000000000000000120f46";

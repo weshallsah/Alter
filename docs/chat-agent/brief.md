@@ -15,11 +15,11 @@ tools. Gaps found in the code, against the routes the app already has:
 | Suggestions (`suggestions`) | `suggest` is only chips | cannot read or accept Alter's own suggestions |
 | Cards | read, make, pause, arm | cannot edit a card's numbers, reject or delete a card |
 | Charter | show, `set_limits`, allow, disallow | no ban token, no max slippage change via command |
-| Approvals | `show_approvals` | cannot decline or sign one by name ("decline the SAUCE one") |
-| Several asks in one message | one at a time, by luck | no plan for "deposit 50, buy SAUCE, set a stop" |
+| Approvals | `show_approvals` | cannot decline or sign one by name ("decline the ACME one") |
+| Several asks in one message | one at a time, by luck | no plan for "deposit 50, buy ACME, set a stop" |
 
 ## Who drives it
-The signed-in owner of a vault, on Hedera testnet, in the web chat. Not a crypto engineer.
+The signed-in owner of a vault, on Base Sepolia, in the web chat. Not a crypto engineer.
 
 ## Good output
 - Every ask gets an action or a fact, never "I can't". If truly no tool exists, one honest sentence and a tappable alternative.
@@ -43,7 +43,7 @@ calls per dry-run round on the current chat model. Hosted API stays behind the p
 
 ## Sample jobs (to prove it; drawn from `chat.test.ts` and `e2e/chat-trade.spec.ts`)
 1. **"What did the agent do today, and is it healthy?"** Needs the new activity/status read tools. Expect: cited counts, no guesses.
-2. **"Raise my per-trade limit to 5 HBAR, then buy 2 HBAR of SAUCE."** Two steps, the second depends on the first. Expect: set_limits block, then a trade that, once inside the Charter, runs without a tap.
-3. **"Change my SAUCE card to 3% and decline the pending trade for it."** Card edit plus an approval action by description. Expect: the right card and approval picked, not a guess.
+2. **"Raise my per-trade limit to 5 ETH, then buy 2 ETH of ACME."** Two steps, the second depends on the first. Expect: set_limits block, then a trade that, once inside the Charter, runs without a tap.
+3. **"Change my ACME card to 3% and decline the pending trade for it."** Card edit plus an approval action by description. Expect: the right card and approval picked, not a guess.
 
 Out of scope: price advice, news, leaving the chat, profit talk, mainnet.

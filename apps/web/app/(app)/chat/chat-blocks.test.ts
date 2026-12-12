@@ -12,12 +12,12 @@ const block = (payload: BlockPayload): ChatEvent => ({ event: "tool", data: { na
 
 const PREFILL = {
   card: {
-    sourceText: "buy SAUCE when it drops 8% in a day",
+    sourceText: "buy ACME when it drops 8% in a day",
     conditions: { priceChangePct: -8, windowMin: 1440, minMinutesSinceLastTrade: 5040, maxExposurePct: 50 },
     action: { tokenOut: "0x0000000000000000000000000000000000120f46", sizeAmount: 2 },
   },
-  sentence: "When SAUCE falls 8% or more within 1 day, buy SAUCE with 2 ETH.",
-  tokenSymbol: "SAUCE",
+  sentence: "When ACME falls 8% or more within 1 day, buy ACME with 2 ETH.",
+  tokenSymbol: "ACME",
   assumptions: [],
 };
 

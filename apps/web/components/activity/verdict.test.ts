@@ -26,7 +26,7 @@ describe("shownVerdict", () => {
 describe("shownExplanation", () => {
   const base = { event: "evaluated", verdict: "allow" as const, failedCheck: null };
   it("leads with the vault's reason when the vault refused the trade", () => {
-    const explanation = "Allowed. SAUCE is on the allowed list. Your vault refused it: Alter's agent no longer holds its key.";
+    const explanation = "Allowed. ACME is on the allowed list. Your vault refused it: Alter's agent no longer holds its key.";
     expect(shownExplanation({ ...base, txStatus: "CONTRACT_REVERT_EXECUTED", explanation })).toBe(
       "Your vault refused it: Alter's agent no longer holds its key. Your Charter would have allowed it.",
     );
@@ -38,7 +38,7 @@ describe("shownExplanation", () => {
 });
 
 describe("plainLine", () => {
-  const intent = { amountIn: 1, tokenOut: "0x0000000000000000000000000000000000120f46", tokenOutSymbol: "SAUCE" };
+  const intent = { amountIn: 1, tokenOut: "0x0000000000000000000000000000000000120f46", tokenOutSymbol: "ACME" };
   const d = (over: Partial<Parameters<typeof plainLine>[0]>) => ({
     event: "evaluated",
     verdict: "allow" as const,
@@ -54,11 +54,11 @@ describe("plainLine", () => {
     expect(shownExplanation({ ...d({ txStatus: "UNKNOWN" }), explanation: "Allowed. Fine." })).toBe("Allowed. Fine.");
   });
   it("says what you signed and what Alter bought", () => {
-    expect(plainLine(d({ event: "approved" }))).toBe("You signed. Alter bought 1 ETH of SAUCE.");
-    expect(plainLine(d({}))).toBe("Alter bought 1 ETH of SAUCE.");
+    expect(plainLine(d({ event: "approved" }))).toBe("You signed. Alter bought 1 ETH of ACME.");
+    expect(plainLine(d({}))).toBe("Alter bought 1 ETH of ACME.");
   });
   it("names the vault's reason for an on-chain refusal", () => {
-    const explanation = "Allowed. SAUCE is on the allowed list. Your vault refused it: Alter's agent no longer holds its key.";
+    const explanation = "Allowed. ACME is on the allowed list. Your vault refused it: Alter's agent no longer holds its key.";
     expect(plainLine(d({ txStatus: "CONTRACT_REVERT_EXECUTED", explanation }))).toBe("Refused by your vault: Alter's key was revoked.");
   });
   it("gives the per-trade limit when it asks", () => {

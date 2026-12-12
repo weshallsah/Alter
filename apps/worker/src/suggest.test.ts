@@ -6,11 +6,11 @@ import { parseSuggestIntervalMs, refreshSuggestions, SUGGEST_MAX_TOKENS, SUGGEST
 
 const H = 3_600_000;
 const NOW = new Date("2026-12-01T00:00:00Z");
-const SAUCE = "0x00000000000000000000000000000000000000a1";
+const ACME = "0x00000000000000000000000000000000000000a1";
 const OTHER_TOKEN = "0x00000000000000000000000000000000000000a2";
 const OWNER = "0x00000000000000000000000000000000000000d1";
 const OWNER2 = "0x00000000000000000000000000000000000000d2";
-const LISTED = [{ tokenId: SAUCE, symbol: "tAAPL", name: "Test AAPL" }];
+const LISTED = [{ tokenId: ACME, symbol: "tAAPL", name: "Test AAPL" }];
 
 /** 30 days of daily 6% dips that recover 2% above the day before: a buy-the-dip rule wins every time. */
 function dips(end = NOW.getTime()): PricePoint[] {
@@ -29,13 +29,13 @@ const flat = (): PricePoint[] => Array.from({ length: 24 * 30 }, (_, i) => ({ at
 describe("tokensFor", () => {
   it("takes the Charter's tokens first, then the listed ones, less banned ones, at most 8", () => {
     const first = "0x00000000000000000000000000000000000000B0";
-    const t = tokensFor({ allowedTokens: [first, SAUCE], bannedTokens: [OTHER_TOKEN] }, [...LISTED, { tokenId: OTHER_TOKEN, symbol: "x", name: "x" }]);
+    const t = tokensFor({ allowedTokens: [first, ACME], bannedTokens: [OTHER_TOKEN] }, [...LISTED, { tokenId: OTHER_TOKEN, symbol: "x", name: "x" }]);
     expect(t[0]).toBe(first.toLowerCase());
-    expect(t).toContain(SAUCE);
+    expect(t).toContain(ACME);
     expect(t).not.toContain(OTHER_TOKEN);
     expect(new Set(t).size).toBe(t.length);
     expect(tokensFor({ allowedTokens: Array.from({ length: 20 }, (_, i) => `0x${(9000 + i).toString(16).padStart(40, "0")}`), bannedTokens: [] })).toHaveLength(SUGGEST_MAX_TOKENS);
-    expect(tokensFor(null, LISTED)).toContain(SAUCE);
+    expect(tokensFor(null, LISTED)).toContain(ACME);
     // No TEST_STOCKS and no Charter: nothing to look at.
     expect(tokensFor(null)).toEqual([]);
   });
@@ -63,8 +63,8 @@ describe("refreshSuggestions", () => {
     logs = [];
     reads = [];
     clock = NOW;
-    // SAUCE dips and recovers; every other token is flat.
-    series = { [SAUCE]: dips() };
+    // ACME dips and recovers; every other token is flat.
+    series = { [ACME]: dips() };
   });
   afterEach(async () => {
     await db.drop();
@@ -111,8 +111,8 @@ describe("refreshSuggestions", () => {
     const out = await refreshSuggestions(deps());
     expect(out).toMatchObject({ owners: 1, found: 1, failed: [] });
     const [s] = await pending();
-    expect(s).toMatchObject({ tokenId: SAUCE, side: "buy", status: "pending", cardId: null });
-    expect(s!.action).toEqual({ tokenOut: SAUCE, sizeAmount: 0.001 });
+    expect(s).toMatchObject({ tokenId: ACME, side: "buy", status: "pending", cardId: null });
+    expect(s!.action).toEqual({ tokenOut: ACME, sizeAmount: 0.001 });
     expect(s!.ruleKey).toBe(ruleKeyOf(s!));
     expect(s!.evidence.winRate).toBe(1);
     expect(s!.expiresAt.getTime()).toBe(NOW.getTime() + SUGGEST_TTL_MS);
@@ -124,7 +124,7 @@ describe("refreshSuggestions", () => {
     await addOwner(OWNER);
     await addOwner(OWNER2);
     await refreshSuggestions(deps());
-    expect(reads.filter((t) => t === SAUCE)).toHaveLength(1);
+    expect(reads.filter((t) => t === ACME)).toHaveLength(1);
     expect(await pending(OWNER2)).toHaveLength(1);
   });
 
@@ -154,7 +154,7 @@ describe("refreshSuggestions", () => {
   it("expires a rule that no longer qualifies", async () => {
     await addOwner(OWNER);
     await refreshSuggestions(deps());
-    series[SAUCE] = flat();
+    series[ACME] = flat();
     clock = new Date(NOW.getTime() + SUGGEST_STALE_MS + 1);
     await refreshSuggestions(deps());
     expect(await pending()).toEqual([]);
@@ -165,12 +165,12 @@ describe("refreshSuggestions", () => {
   it("keeps a token's suggestion when its prices fail to load, and says so", async () => {
     await addOwner(OWNER);
     await refreshSuggestions(deps());
-    series[SAUCE] = new Error("rpc down");
+    series[ACME] = new Error("rpc down");
     clock = new Date(NOW.getTime() + SUGGEST_STALE_MS + 1);
     const out = await refreshSuggestions(deps());
-    expect(out.failed).toEqual([SAUCE]);
+    expect(out.failed).toEqual([ACME]);
     expect(await pending()).toHaveLength(1);
-    expect(logs.some((l) => l.includes(`could not read prices of ${SAUCE}`))).toBe(true);
+    expect(logs.some((l) => l.includes(`could not read prices of ${ACME}`))).toBe(true);
   });
 
   it("does not offer a rule the owner dismissed, or one already on as a card", async () => {
@@ -183,7 +183,7 @@ describe("refreshSuggestions", () => {
     expect(await pending()).toEqual([]);
 
     // Another owner already runs the same rule as a card.
-    const [rule] = suggestRules(SAUCE, dips(), { maxTradeAmount: 4 });
+    const [rule] = suggestRules(ACME, dips(), { maxTradeAmount: 4 });
     await addOwner(OWNER2, { maxTrade: 4 });
     await db.db.insert(schema.cards).values({ ownerAccountId: OWNER2, sourceText: "mine", conditions: rule!.conditions, action: rule!.action, status: "armed" });
     await refreshSuggestions(deps());
@@ -191,9 +191,9 @@ describe("refreshSuggestions", () => {
   });
 
   it("never suggests a token the Charter bans", async () => {
-    await addOwner(OWNER, { banned: [SAUCE] });
+    await addOwner(OWNER, { banned: [ACME] });
     await refreshSuggestions(deps());
-    expect(reads).not.toContain(SAUCE);
+    expect(reads).not.toContain(ACME);
     expect(await pending()).toEqual([]);
   });
 });

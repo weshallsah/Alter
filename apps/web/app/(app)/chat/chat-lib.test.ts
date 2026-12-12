@@ -98,9 +98,9 @@ describe("starterPrompts", () => {
     expect(
       starterPrompts([
         { status: "paused", tokenSymbol: "ETHX" },
-        { status: "armed", tokenSymbol: "SAUCE" },
+        { status: "armed", tokenSymbol: "ACME" },
       ])[0],
-    ).toBe("Why didn't the SAUCE card buy the last dip?");
+    ).toBe("Why didn't the ACME card buy the last dip?");
     expect(starterPrompts([{ status: "paused", tokenSymbol: "ETHX" }])[1]).toBe("Arm the ETHX card");
     expect(starterPrompts([])[0]).toMatch(/^Buy tAAPL when it drops 8% in a day/);
   });

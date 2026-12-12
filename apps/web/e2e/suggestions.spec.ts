@@ -27,7 +27,7 @@ test("a suggestion shows its rule and evidence; Dismiss removes it", async ({ pa
   const tile = page.getByTestId("suggestions");
   const row = tile.getByTestId("suggestion");
   await expect(row).toHaveCount(1);
-  await expect(row).toContainText("When SAUCE falls 5% or more within 240 minutes, buy SAUCE with 1 ETH");
+  await expect(row).toContainText("When ACME falls 5% or more within 240 minutes, buy ACME with 1 ETH");
   await expect(row).toContainText("Right 7 of 8 times in 30 days · median 2.4% higher 24 h later");
   await expect(tile).toContainText("Found in past prices, not a forecast.");
   await tile.scrollIntoViewIfNeeded();
@@ -48,7 +48,7 @@ test("Accept opens the Arm tray, arms the card, and it joins Your cards", async 
   await tile.getByTestId("arm-trigger").click();
   const tray = page.locator("dialog[open]");
   await expect(tray.getByText("Accept this suggestion")).toBeVisible();
-  await expect(tray).toContainText("When SAUCE falls 5% or more within 240 minutes");
+  await expect(tray).toContainText("When ACME falls 5% or more within 240 minutes");
   await expect(tray).toContainText("It is not a forecast");
   await tray.screenshot({ path: "test-results/suggestions-accept-tray.png" });
   await tray.getByRole("button", { name: "Accept and arm" }).click();
@@ -56,7 +56,7 @@ test("Accept opens the Arm tray, arms the card, and it joins Your cards", async 
   // The tray ends on its armed step; the card is a normal card from here on.
   await expect(tray.getByRole("button", { name: "Done" })).toBeVisible();
   await tray.getByRole("button", { name: "Done" }).click();
-  await expect(page.getByTestId("your-cards")).toContainText("When SAUCE falls 5% or more within 240 minutes");
+  await expect(page.getByTestId("your-cards")).toContainText("When ACME falls 5% or more within 240 minutes");
   await expect(tile.getByTestId("arm-trigger")).toContainText("Armed");
   await expect(tile.getByRole("button", { name: /^Dismiss suggestion/ })).toHaveCount(0);
   expect(state.suggestions).toEqual([]);

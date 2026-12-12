@@ -1,17 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { CHECK_NAMES, evaluate, type AgentState, type Charter, type CheckName, type Intent, type Verdict } from "./index.js";
 
-const SAUCE = "0x0000000000000000000000000000000000120f46";
+const ACME = "0x0000000000000000000000000000000000120f46";
 const BANNED = "0x00000000000000000000000000000000000003e7";
 const UNKNOWN = "0x000000000000000000000000000000000000022b";
 
 const charter: Charter = {
-  allowedTokens: [SAUCE],
+  allowedTokens: [ACME],
   bannedTokens: [BANNED],
   maxTradeAmount: 2,
   dailyCapAmount: 10,
   maxSlippageBps: 100,
-  statement: "Small SAUCE buys only.",
+  statement: "Small ACME buys only.",
   hash: "charter-hash",
   version: 1,
 };
@@ -20,8 +20,8 @@ const baseIntent: Intent = {
   id: "11111111-1111-4111-8111-111111111111",
   cardId: "22222222-2222-4222-8222-222222222222",
   tokenIn: "ETH",
-  tokenOut: SAUCE,
-  tokenOutSymbol: "SAUCE",
+  tokenOut: ACME,
+  tokenOutSymbol: "ACME",
   amountIn: 1,
   expectedSlippageBps: 40,
   reason: "card matched",
@@ -43,7 +43,7 @@ interface Row {
 
 const table: Row[] = [
   // allow
-  { name: "inside every limit", verdict: "allow", explains: /Allowed\. SAUCE is on the allowed list/ },
+  { name: "inside every limit", verdict: "allow", explains: /Allowed\. ACME is on the allowed list/ },
   { name: "exactly at the per-trade limit", intent: { amountIn: 2 }, verdict: "allow", explains: /per-trade limit \(2 ETH\)/ },
   { name: "exactly fills the daily cap", state: { spentTodayAmount: 9 }, verdict: "allow", explains: /daily cap \(10 ETH\)/ },
   { name: "slippage exactly at the maximum", intent: { expectedSlippageBps: 100 }, verdict: "allow", explains: /Allowed/ },
@@ -106,7 +106,7 @@ const table: Row[] = [
   },
   {
     name: "a token both banned and allowed is banned",
-    charter: { allowedTokens: [SAUCE, BANNED] },
+    charter: { allowedTokens: [ACME, BANNED] },
     intent: { tokenOut: BANNED },
     verdict: "refuse",
     failedCheck: "token_banned",
@@ -181,7 +181,7 @@ describe("a sell intent", () => {
       side: "sell" as const,
       tokenIn: "ETH" as const,
       tokenOut: "0x0000000000000000000000000000000000120f46",
-      tokenOutSymbol: "SAUCE",
+      tokenOutSymbol: "ACME",
       amountIn: 3,
       tokenAmount: 150,
       expectedSlippageBps: 30,
@@ -192,7 +192,7 @@ describe("a sell intent", () => {
     expect(ask.verdict).toBe("ask");
     expect(ask.checks.at(-1)!.detail).toBe("This sale brings about 3 ETH; the Charter's per-trade limit is 2 ETH.");
     const ok = evaluate({ ...intent, amountIn: 1.5 }, charter, { paused: false, spentTodayAmount: 0 });
-    expect(ok.explanation).toMatch(/^Allowed\. SAUCE is on the allowed list and selling for about 1.5 ETH is within/);
+    expect(ok.explanation).toMatch(/^Allowed\. ACME is on the allowed list and selling for about 1.5 ETH is within/);
     expect(evaluate({ ...intent, amountIn: 1.5 }, charter, { paused: false, spentTodayAmount: 9 }).failedCheck).toBe("daily_cap");
   });
 });

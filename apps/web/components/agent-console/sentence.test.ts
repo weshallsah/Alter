@@ -1,9 +1,9 @@
 import { AGENT_EVENT_KINDS, type AgentEvent } from "@alter/core";
 import { describe as group, expect, it } from "vitest";
-import { ev, SAUCE } from "./fixtures";
+import { ev, ACME } from "./fixtures";
 import { describe, describeText, type SentenceContext } from "./sentence";
 
-const ctx: SentenceContext = { symbolOf: (id) => (id === SAUCE ? "SAUCE" : undefined), perTradeLimitEth: 0.5, dailyCapEth: 5 };
+const ctx: SentenceContext = { symbolOf: (id) => (id === ACME ? "ACME" : undefined), perTradeLimitEth: 0.5, dailyCapEth: 5 };
 const TX = "0x" + "6a".repeat(32);
 const SHORT = "0x6a6a6a6a…6a6a";
 const g = { scope: "global" as const, vault: null };
@@ -16,8 +16,8 @@ const cases: [string, AgentEvent, string][] = [
   ["tick_end fail", ev(4, "tick_end", { vaultsRead: 0, cardsEvaluated: 0, triggers: 0, decisions: 0, durationMs: 900, error: "rpc" }, { ...g, status: "fail" }), "The tick failed (RPC) after 900 ms"],
   ["lock", ev(5, "lock", { acquired: true }, g), "Took the worker lock"],
   ["lock skip", ev(6, "lock", { acquired: false }, { ...g, status: "skip" }), "Another worker holds the lock"],
-  ["price_read", ev(7, "price_read", { tokenId: SAUCE, symbol: "SAUCE", priceEth: 0.42131234, pool: "0x0000000000000000000000000000000000165e09" }, g), "SAUCE is 0.421312 ETH on pool 0x0000000000000000000000000000000000165e09"],
-  ["price_read fail", ev(8, "price_read", { tokenId: SAUCE, category: "rpc" }, { ...g, status: "fail" }), "Could not read the SAUCE price (RPC)"],
+  ["price_read", ev(7, "price_read", { tokenId: ACME, symbol: "ACME", priceEth: 0.42131234, pool: "0x0000000000000000000000000000000000165e09" }, g), "ACME is 0.421312 ETH on pool 0x0000000000000000000000000000000000165e09"],
+  ["price_read fail", ev(8, "price_read", { tokenId: ACME, category: "rpc" }, { ...g, status: "fail" }), "Could not read the ACME price (RPC)"],
   [
     "vault_read",
     ev(9, "vault_read", { vault: "0x00000000000000000000000000000000006ad3a8", balanceEth: 12.4, spentTodayEth: 1, dailyCapEth: 5, perTradeLimitEth: 0.5, paused: false, agentSet: true }),
@@ -28,28 +28,28 @@ const cases: [string, AgentEvent, string][] = [
   [
     "card_eval trigger",
     ev(12, "card_eval", {
-      tokenId: SAUCE,
+      tokenId: ACME,
       outcome: "trigger",
       trigger: { changePct: -0.52, thresholdPct: -0.5, windowMin: 3, pass: true },
       cooldown: { pass: true, minutesSince: 9, waitMin: 2 },
       exposure: { pct: 10, maxPct: 50, pass: true },
     }),
-    "SAUCE −0.52% in 3 min · threshold 0.5% · trigger",
+    "ACME −0.52% in 3 min · threshold 0.5% · trigger",
   ],
   [
     "card_eval no trigger",
-    ev(13, "card_eval", { tokenId: SAUCE, outcome: "no_trigger", trigger: { changePct: 0.1, thresholdPct: -0.5, windowMin: 3, pass: false } }, { status: "skip" }),
-    "SAUCE +0.1% in 3 min · threshold 0.5% · no trigger",
+    ev(13, "card_eval", { tokenId: ACME, outcome: "no_trigger", trigger: { changePct: 0.1, thresholdPct: -0.5, windowMin: 3, pass: false } }, { status: "skip" }),
+    "ACME +0.1% in 3 min · threshold 0.5% · no trigger",
   ],
   [
     "card_eval cooldown",
     ev(
       14,
       "card_eval",
-      { tokenId: SAUCE, outcome: "no_trigger", trigger: { changePct: -0.8, thresholdPct: -0.5, windowMin: 3, pass: true }, cooldown: { pass: false, minutesSince: 1.2, waitMin: 2 } },
+      { tokenId: ACME, outcome: "no_trigger", trigger: { changePct: -0.8, thresholdPct: -0.5, windowMin: 3, pass: true }, cooldown: { pass: false, minutesSince: 1.2, waitMin: 2 } },
       { status: "skip" },
     ),
-    "SAUCE −0.8% in 3 min · threshold 0.5% · waiting out the 2 min cooldown (1.2 min so far)",
+    "ACME −0.8% in 3 min · threshold 0.5% · waiting out the 2 min cooldown (1.2 min so far)",
   ],
   [
     "card_eval exposure",
@@ -57,7 +57,7 @@ const cases: [string, AgentEvent, string][] = [
       15,
       "card_eval",
       {
-        tokenId: SAUCE,
+        tokenId: ACME,
         outcome: "no_trigger",
         trigger: { changePct: -0.8, thresholdPct: -0.5, windowMin: 1440, pass: true },
         cooldown: { pass: true, minutesSince: null, waitMin: 2 },
@@ -65,16 +65,16 @@ const cases: [string, AgentEvent, string][] = [
       },
       { status: "skip" },
     ),
-    "SAUCE −0.8% in 1 day · threshold 0.5% · SAUCE is already 62% of your vault, over 50%",
+    "ACME −0.8% in 1 day · threshold 0.5% · ACME is already 62% of your vault, over 50%",
   ],
-  ["card_eval no prices", ev(16, "card_eval", { tokenId: SAUCE, outcome: "no_trigger", trigger: { changePct: null, thresholdPct: -0.5, windowMin: 3, pass: false } }, { status: "skip" }), "SAUCE: not enough prices in the last 3 min · no trigger"],
-  ["card_eval waiting", ev(17, "card_eval", { tokenId: SAUCE, outcome: "waiting_approval" }, { status: "skip" }), "SAUCE card waits for your answer on an earlier ask"],
+  ["card_eval no prices", ev(16, "card_eval", { tokenId: ACME, outcome: "no_trigger", trigger: { changePct: null, thresholdPct: -0.5, windowMin: 3, pass: false } }, { status: "skip" }), "ACME: not enough prices in the last 3 min · no trigger"],
+  ["card_eval waiting", ev(17, "card_eval", { tokenId: ACME, outcome: "waiting_approval" }, { status: "skip" }), "ACME card waits for your answer on an earlier ask"],
   ["card_eval gas", ev(18, "card_eval", { tokenId: "0x0000000000000000000000000000000000000063", outcome: "gas_capped" }, { status: "skip" }), "Over today's fee allowance, so this card stays quiet"],
   ["charter_check", ev(19, "charter_check", { name: "per_trade_limit", pass: false, detail: "This trade is 1 ETH; the Charter's per-trade limit is 0.5 ETH." }, { status: "fail" }), "Per-trade limit: This trade is 1 ETH; the Charter's per-trade limit is 0.5 ETH"],
-  ["decision allow", ev(20, "decision", { verdict: "allow", rule: null, intentId: "i1", tokenId: SAUCE, amountEth: 0.5 }), "Allowed: buy SAUCE with 0.5 ETH"],
-  ["decision ask", ev(21, "decision", { verdict: "ask", rule: "per_trade_limit", intentId: "i2", tokenId: SAUCE, amountEth: 1 }), "Over your 0.5 ETH per-trade limit → ask"],
-  ["decision refuse", ev(22, "decision", { verdict: "refuse", rule: "daily_cap", intentId: "i3", tokenId: SAUCE, amountEth: 1 }), "Over your 5 ETH daily cap → refuse"],
-  ["decision odd rule", ev(23, "decision", { verdict: "refuse", rule: "onchain_rejected", intentId: "i4", tokenId: SAUCE, amountEth: 1 }), "Onchain rejected → refuse"],
+  ["decision allow", ev(20, "decision", { verdict: "allow", rule: null, intentId: "i1", tokenId: ACME, amountEth: 0.5 }), "Allowed: buy ACME with 0.5 ETH"],
+  ["decision ask", ev(21, "decision", { verdict: "ask", rule: "per_trade_limit", intentId: "i2", tokenId: ACME, amountEth: 1 }), "Over your 0.5 ETH per-trade limit → ask"],
+  ["decision refuse", ev(22, "decision", { verdict: "refuse", rule: "daily_cap", intentId: "i3", tokenId: ACME, amountEth: 1 }), "Over your 5 ETH daily cap → refuse"],
+  ["decision odd rule", ev(23, "decision", { verdict: "refuse", rule: "onchain_rejected", intentId: "i4", tokenId: ACME, amountEth: 1 }), "Onchain rejected → refuse"],
   ["swap ok", ev(24, "swap_sent", { intentId: "i1", txId: TX, txStatus: "success", amountEth: 0.5 }), `Swap sent ${SHORT} success`],
   ["swap unknown", ev(25, "swap_sent", { intentId: "i1", txId: TX, txStatus: "unknown", amountEth: 0.5 }, { status: "skip" }), `Swap sent ${SHORT} unknown · checking again later`],
   ["swap fail", ev(26, "swap_sent", { intentId: "i1", txId: null, txStatus: null, amountEth: 0.5, error: "execution reverted", category: "swap" }, { status: "fail" }), "Swap failed: execution reverted"],

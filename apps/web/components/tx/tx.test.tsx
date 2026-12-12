@@ -11,7 +11,7 @@ import { TxReview } from "./views";
 const VAULT = "0x0000000000000000000000000000000000007001";
 const VAULT_2 = "0x0000000000000000000000000000000000007002";
 const ME = "0x0000000000000000000000000000000000000042";
-const swap = { contractId: VAULT, fn: "ownerSwap", args: ["0x00000000000000000000000000000000001200ab", "5000000000000000", "9900"], gas: 500_000, label: "Buy SAUCE with 0.005 ETH from your vault" };
+const swap = { contractId: VAULT, fn: "ownerSwap", args: ["0x00000000000000000000000000000000001200ab", "5000000000000000", "9900"], gas: 500_000, label: "Buy ACME with 0.005 ETH from your vault" };
 const deposit = { contractId: VAULT, fn: "deposit", args: [], gas: 100_000, payableEth: "0.002", label: "Deposit 0.002 ETH" };
 
 beforeEach(() => vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 404 }))));
@@ -31,9 +31,9 @@ describe("usd", () => {
 
 describe("summarize", () => {
   it("says what you spend and get at least, and totals the gas", () => {
-    const s = summarize([swap], { minOut: "0.0099 SAUCE" });
+    const s = summarize([swap], { minOut: "0.0099 ACME" });
     expect(s.spend).toEqual({ eth: 0.005, from: "From your vault" });
-    expect(s.get).toEqual({ text: "0.0099 SAUCE", atLeast: true });
+    expect(s.get).toEqual({ text: "0.0099 ACME", atLeast: true });
     expect(s.gas).toBe(500_000);
     expect(summarize([deposit]).get?.text).toBe("0.002 ETH in your vault");
     // 100,000 gas at 0.01 gwei (10,000,000 wei) is 0.000001 ETH.
@@ -49,9 +49,9 @@ describe("summarize", () => {
 
   it("says what a sale sells from the vault and the least ETH it brings", () => {
     const sale = { ...swap, fn: "ownerSell", args: [swap.args[0], "500000000", "3900000000000000"] };
-    const s = summarize([sale], { sold: "5 SAUCE" });
+    const s = summarize([sale], { sold: "5 ACME" });
     expect(s.spend).toBeNull();
-    expect(s.sell).toEqual({ text: "5 SAUCE" });
+    expect(s.sell).toEqual({ text: "5 ACME" });
     expect(s.get).toEqual({ text: "0.0039 ETH", eth: 0.0039, atLeast: true });
   });
 });

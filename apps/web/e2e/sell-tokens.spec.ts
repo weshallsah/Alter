@@ -61,10 +61,10 @@ test("13. make your own card: pick a token, see its pool, make a sell card", asy
   const tile = page.getByTestId("make-card");
   await expect(tile).toBeVisible();
 
-  // Any token by address: it starts on NEXT_PUBLIC_DEFAULT_TOKEN (SAUCE in this run); its pool is read and worded under the field.
+  // Any token by address: it starts on NEXT_PUBLIC_DEFAULT_TOKEN (ACME in this run); its pool is read and worded under the field.
   const id = tile.getByPlaceholder("0x…");
-  await expect(id).toHaveValue(F.SAUCE);
-  await expect(tile.getByTestId("token-pool")).toHaveText("SAUCE · 76,281 ETH in its Uniswap pool");
+  await expect(id).toHaveValue(F.ACME);
+  await expect(tile.getByTestId("token-pool")).toHaveText("ACME · 76,281 ETH in its Uniswap pool");
   await id.fill("0x0000000000000000000000000000000000001549");
   await expect(tile.getByTestId("token-pool")).toHaveText("USDC · 130,081 ETH in its Uniswap pool");
   await expect(tile.getByTestId("made-sentence")).toContainText("When USDC falls 0.5% or more within 1 minute, buy USDC with 0.0001 ETH");
@@ -79,11 +79,11 @@ test("13. make your own card: pick a token, see its pool, make a sell card", asy
   await expect(tile.getByTestId("arm-trigger")).toBeDisabled();
 
   // Sell: a rise and a share of the holding; a vault from before selling is told to upgrade first.
-  await id.fill(F.SAUCE);
+  await id.fill(F.ACME);
   await tile.getByRole("radiogroup", { name: "Buy or sell" }).getByRole("radio", { name: "Sell" }).click();
   await expect(tile.getByTestId("vault-cant-sell")).toContainText("Upgrade it on the Dashboard");
-  await expect(tile.getByTestId("made-sentence")).toContainText("When SAUCE rises 1% or more within 1 minute, sell 25% of the SAUCE held");
-  await expect(tile.getByTestId("token-pool")).toHaveText("SAUCE · 76,281 ETH in its Uniswap pool");
+  await expect(tile.getByTestId("made-sentence")).toContainText("When ACME rises 1% or more within 1 minute, sell 25% of the ACME held");
+  await expect(tile.getByTestId("token-pool")).toHaveText("ACME · 76,281 ETH in its Uniswap pool");
   await tile.screenshot({ path: "test-results/make-card-sell.png" });
   clean(errors);
 });
@@ -98,7 +98,7 @@ test("14. upgrade a vault made before selling, moving everything across", async 
   await expect(d.getByRole("heading", { name: "Upgrade your vault" })).toBeVisible();
   await d.getByRole("button", { name: "Make the new vault" }).click();
   await expect(d.getByRole("heading", { name: "Move into your new vault" })).toBeVisible();
-  for (const step of ["Take 3 ETH out of your old vault", "Put 3 ETH into your new vault", "Take 2 SAUCE out of your old vault", "Put 2 SAUCE into your new vault"]) {
+  for (const step of ["Take 3 ETH out of your old vault", "Put 3 ETH into your new vault", "Take 2 ACME out of your old vault", "Put 2 ACME into your new vault"]) {
     await expect(d.getByText(step)).toBeVisible();
   }
   await d.screenshot({ path: "test-results/upgrade-review.png" });
@@ -117,14 +117,14 @@ test("15. approvals: a sale shows its exact ownerSell, then the owner wallet sen
   const { state, errors } = await open(page, baseURL, { approvals: [F.sellApproval("s1", 4)] });
   await page.goto("/approvals");
   const ask = page.locator('[data-approval="s1"]');
-  await expect(ask.getByText("Sell SAUCE", { exact: true })).toBeVisible();
-  await expect(ask.getByText("2 SAUCE, for about this much")).toBeVisible();
+  await expect(ask.getByText("Sell ACME", { exact: true })).toBeVisible();
+  await expect(ask.getByText("2 ACME, for about this much")).toBeVisible();
   await expect(ask.getByText("The exact call your wallet sends")).toBeVisible();
   const pill = ask.getByRole("button", { name: /Hold to approve/ });
   await expect(pill).toBeEnabled();
   await ask.screenshot({ path: "test-results/approval-sell.png" });
   await hold(page, pill);
-  await expect(page.getByText("The SAUCE sell is approved")).toBeVisible();
+  await expect(page.getByText("The ACME sell is approved")).toBeVisible();
   expect(state.signed_txs).toHaveLength(1);
   expect(state.posts.filter((p) => p.path === "/approvals/s1").map((p) => p.body)).toEqual([{ approved: true, txId: state.signed_txs[0] }]);
   clean(errors);
@@ -144,9 +144,9 @@ test("17. your cards: buys and sells are grouped and marked, on Habits and on th
   const sell = {
     ...buy!,
     id: "44444444-4444-4444-8444-444444444444",
-    sentence: "When SAUCE rises 4% or more within 60 minutes, sell 25% of the SAUCE held.",
+    sentence: "When ACME rises 4% or more within 60 minutes, sell 25% of the ACME held.",
     conditions: { priceChangePct: 4, windowMin: 60, minMinutesSinceLastTrade: 60, maxExposurePct: 0 },
-    action: { side: "sell", tokenOut: F.SAUCE, sellPct: 25 },
+    action: { side: "sell", tokenOut: F.ACME, sellPct: 25 },
   };
   // Given out of order: the list still shows buys first.
   const { errors } = await open(page, baseURL, { cards: [sell, buy!, paused!] });

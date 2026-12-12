@@ -6,17 +6,17 @@ import { encodeCall, ethToWei } from "./encode";
 import { callTx, contractCallTx } from "./transactions";
 
 const VAULT = "0x0000000000000000000000000000000000001b59";
-const SAUCE = "0x0000000000000000000000000000000000120f46";
+const ACME = "0x0000000000000000000000000000000000120f46";
 const call = (c: Partial<Call>): Call => ({ contractId: VAULT, fn: "setPaused", args: [true], gas: 100_000, label: "x", ...c });
 
 describe("call encoding", () => {
   it("encodes setTokenAllowed exactly like viem against the AlterVault ABI", () => {
-    const enc = encodeCall(call({ fn: "setTokenAllowed", args: [SAUCE, true] }));
-    expect(enc.data).toBe(encodeFunctionData({ abi: walletAbi, functionName: "setTokenAllowed", args: [SAUCE, true] }));
+    const enc = encodeCall(call({ fn: "setTokenAllowed", args: [ACME, true] }));
+    expect(enc.data).toBe(encodeFunctionData({ abi: walletAbi, functionName: "setTokenAllowed", args: [ACME, true] }));
     expect(enc.data.slice(0, 10)).toBe(toFunctionSelector("setTokenAllowed(address,bool)"));
     expect(enc.gas).toBe(100_000);
     expect(enc.valueWei).toBeNull();
-    expect(decodeFunctionData({ abi: walletAbi, data: enc.data })).toEqual({ functionName: "setTokenAllowed", args: [SAUCE, true] });
+    expect(decodeFunctionData({ abi: walletAbi, data: enc.data })).toEqual({ functionName: "setTokenAllowed", args: [ACME, true] });
   });
 
   it("reads uint256 args as exact decimal strings", () => {

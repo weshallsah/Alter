@@ -26,22 +26,22 @@ describe("which endpoint arms a card", () => {
       action: found.draft.action,
       confirmed: true,
     });
-    expect(armCopy(req, "SAUCE")).toMatchObject({ title: "Arm this pattern for your vault", source: "Learned from 0x0000000000000000000000000000000000b2e078. It trades from your vault, not theirs." });
+    expect(armCopy(req, "ACME")).toMatchObject({ title: "Arm this pattern for your vault", source: "Learned from 0x0000000000000000000000000000000000b2e078. It trades from your vault, not theirs." });
   });
 });
 
 describe("a card you made yourself", () => {
   it("arms through POST /cards as a confirmed card, titled as yours with no learned-from line", () => {
     const draft = { ...found.draft, conditions: { ...found.draft.conditions, minMinutesSinceLastTrade: 5, maxExposurePct: 50 } };
-    const req = customArmRequest(draft, "When SAUCE falls 0.4% or more within 1 minute, buy SAUCE with 1 ETH.");
+    const req = customArmRequest(draft, "When ACME falls 0.4% or more within 1 minute, buy ACME with 1 ETH.");
     expect(req.path).toBe("/cards");
     expect(req.body).toEqual({
-      sourceText: "Made by you: When SAUCE falls 0.4% or more within 1 minute, buy SAUCE with 1 ETH.",
+      sourceText: "Made by you: When ACME falls 0.4% or more within 1 minute, buy ACME with 1 ETH.",
       conditions: draft.conditions,
       action: draft.action,
       confirmed: true,
     });
-    expect(armCopy(req, "SAUCE")).toMatchObject({ title: "Arm your card", source: null });
+    expect(armCopy(req, "ACME")).toMatchObject({ title: "Arm your card", source: null });
   });
 });
 
@@ -69,10 +69,10 @@ describe("deposit and limits", () => {
 
 describe("a suggestion from Alter", () => {
   it("arms through its own accept endpoint with an empty body, and says where the rule came from", () => {
-    const req = suggestionArmRequest({ id: "s-1", conditions: found.draft.conditions, action: found.draft.action, sentence: "When SAUCE falls 5%." });
+    const req = suggestionArmRequest({ id: "s-1", conditions: found.draft.conditions, action: found.draft.action, sentence: "When ACME falls 5%." });
     expect(req).toMatchObject({ path: "/suggestions/s-1/accept", body: {}, suggested: true, own: false });
-    expect(req.draft).toEqual({ sourceText: "Suggested by Alter: When SAUCE falls 5%.", conditions: found.draft.conditions, action: found.draft.action });
-    const copy = armCopy(req, "SAUCE");
+    expect(req.draft).toEqual({ sourceText: "Suggested by Alter: When ACME falls 5%.", conditions: found.draft.conditions, action: found.draft.action });
+    const copy = armCopy(req, "ACME");
     expect(copy.title).toBe("Accept this suggestion");
     expect(copy.source).toMatch(/past prices.*not a forecast/);
   });

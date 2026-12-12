@@ -49,7 +49,7 @@ async function signIn() {
 const sse = (events) => events.map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join("");
 const words = (text) => text.split(/(?<= )/).map((delta) => ["text", { delta }]);
 
-const RULE = "Buy SAUCE when it drops 8% in a day, 2 ETH, at most twice a week";
+const RULE = "Buy ACME when it drops 8% in a day, 2 ETH, at most twice a week";
 const CARD = {
   status: "ok",
   card: {
@@ -57,15 +57,15 @@ const CARD = {
     conditions: { priceChangePct: -8, windowMin: 1440, minMinutesSinceLastTrade: 5040, maxExposurePct: 100 },
     action: { tokenOut: TOKEN, sizeAmount: 2 },
   },
-  sentence: "When SAUCE falls 8% or more within 1 day, buy SAUCE with 2 ETH, at most once every 3.5 days.",
-  tokenSymbol: "SAUCE",
+  sentence: "When ACME falls 8% or more within 1 day, buy ACME with 2 ETH, at most once every 3.5 days.",
+  tokenSymbol: "ACME",
   assumptions: ["You gave no exposure limit, so the card does not stop at any share of the wallet."],
 };
 const teach = sse([
   ["tool", { name: "step", payload: { tool: "compile_card", label: "Writing the card" } }],
   ["tool", { name: "card_preview", payload: CARD }],
   ...words(
-    "Here is your card: it buys 2 ETH of SAUCE after an 8% drop in a day, at most twice a week. I assumed no exposure limit. Nothing is saved until you arm it.",
+    "Here is your card: it buys 2 ETH of ACME after an 8% drop in a day, at most twice a week. I assumed no exposure limit. Nothing is saved until you arm it.",
   ),
   ["done", { stopReason: "end_turn" }],
 ]);
@@ -82,7 +82,7 @@ const ask = sse([
     },
   ],
   ...words(
-    "Your SAUCE card did fire yesterday, but the buy was refused [[decision:41]]: 3 ETH is over your per-trade limit of 2 ETH [[charter:v3]]. Raise the limit or lower the card's size and it will go through next time.",
+    "Your ACME card did fire yesterday, but the buy was refused [[decision:41]]: 3 ETH is over your per-trade limit of 2 ETH [[charter:v3]]. Raise the limit or lower the card's size and it will go through next time.",
   ),
   ["done", { stopReason: "end_turn" }],
 ]);

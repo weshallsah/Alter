@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AgentDeps, AgentWalletClient, ChainOps } from "./agent.js";
 import { ORDER_MAX_WAIT_MS, ORDER_NOT_FOUND_AFTER_MS, ORDER_UNSENT_AFTER_MS, runOrders, toUnits } from "./orders.js";
 
-const SAUCE = "0x00000000000000000000000000000000000000a1";
+const ACME = "0x00000000000000000000000000000000000000a1";
 const OWNER = "0x00000000000000000000000000000000000000d1";
 const VAULT = "0x00000000000000000000000000000000000a0001" as Address;
 const ETH = 10n ** 18n;
@@ -22,12 +22,12 @@ const walletOf = (over: Partial<WalletState> = {}): WalletState => ({
   dailyCap: ETH / 100n, // 0.01 ETH
   spentToday: 0n,
   balance: ETH / 10n, // 0.1 ETH
-  tokens: [{ tokenId: SAUCE, balance: 500n * ETH }],
+  tokens: [{ tokenId: ACME, balance: 500n * ETH }],
   ...over,
 });
 
 const pool: PoolState = {
-  token: { tokenId: SAUCE, address: SAUCE as Address, symbol: "SAUCE", decimals: 18 },
+  token: { tokenId: ACME, address: ACME as Address, symbol: "ACME", decimals: 18 },
   pair: "0x00000000000000000000000000000000000ffff1",
   reserveEth: 1n,
   reserveToken: 1n,
@@ -39,7 +39,7 @@ function fake(over: Partial<ChainOps> = {}, wallet: WalletState = walletOf()) {
   const ops = {
     readWallet: async () => wallet,
     getPool: async () => pool,
-    // 1 ETH -> 50000 SAUCE; 1 SAUCE -> 0.00002 ETH.
+    // 1 ETH -> 50000 ACME; 1 ACME -> 0.00002 ETH.
     quoteEthToToken: async (wei: bigint) => wei * 50_000n,
     quoteTokenToEth: async (units: bigint) => units / 50_000n,
     swap: async (_c: AgentWalletClient, _w: Address, [, amountIn, minOut]: [Address, bigint, bigint]) => {
@@ -76,7 +76,7 @@ describe("chat orders: the agent sends a trade the owner confirmed", () => {
     log: (m) => logs.push(m),
   });
   const order = async (over: Partial<typeof chatOrders.$inferInsert> = {}) =>
-    (await db.db.insert(chatOrders).values({ ownerAccountId: OWNER, side: "buy", tokenId: SAUCE, tokenSymbol: "SAUCE", amount: "0.0015", ...over }).returning())[0]!;
+    (await db.db.insert(chatOrders).values({ ownerAccountId: OWNER, side: "buy", tokenId: ACME, tokenSymbol: "ACME", amount: "0.0015", ...over }).returning())[0]!;
   const read = async (id: string) => (await db.db.select().from(chatOrders).where(eq(chatOrders.id, id)))[0]!;
 
   it("reads amounts without floating point", () => {
