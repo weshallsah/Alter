@@ -22,6 +22,7 @@ test("no Hedera or SaucerSwap wording on any screen, the chat pop-up, or a confi
   const state = createState({});
   await mock(page, state, baseURL!);
   await page.addInitScript(() => localStorage.setItem("alter.devSigner.connected", "1"));
+  await page.addInitScript(() => localStorage.setItem("alter.eligibility.v1", "2026-01-01T00:00:00.000Z"));
 
   for (const path of ["/dashboard", "/habits", "/agent", "/approvals", "/charter", "/activity", "/chat"]) {
     const res = await page.goto(path);
@@ -48,4 +49,17 @@ test("no Hedera or SaucerSwap wording on any screen, the chat pop-up, or a confi
   await expect(d.getByRole("heading", { name: "Review change" })).toBeVisible();
   await check(page, "confirm dialog (review change)");
   console.log("CONFIRM DIALOG TEXT:\n" + (await d.innerText()).slice(0, 500));
+});
+
+test("without the eligibility confirmation the gate blocks /dashboard and /chat", async ({ page, baseURL }) => {
+  const state = createState({ eligible: false });
+  await mock(page, state, baseURL!);
+  await page.addInitScript(() => localStorage.setItem("alter.devSigner.connected", "1"));
+  for (const path of ["/dashboard", "/chat"]) {
+    await page.goto(path);
+    const gate = page.getByRole("dialog", { name: "Before you continue" });
+    await expect(gate, path).toBeVisible();
+    await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: /Connect/i })).toHaveCount(0);
+  }
 });

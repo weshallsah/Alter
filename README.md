@@ -8,6 +8,8 @@ Alter was first built on Hedera for ETHGlobal Agentic Markets and was ported to 
 
 - **the test tokens are not real stocks.** `tAAPL`, `tNVDA` and `tTSLA` are play tokens we deploy on Base Sepolia for the demo. they are named "Test AAPL (testnet, not a real stock)" and so on. they carry no claim on any company's shares and have no value.
 - **tokenized stocks are only for eligible people outside the United States.** real tokenized stocks are not offered to people in the US. alter's test tokens are not that product, and nothing here invites anyone to buy a real one.
+- Coinbase tokenized stocks are only available to persons in eligible jurisdictions outside of the U.S.
+- **alter is not for people in the united states or in sanctioned or restricted jurisdictions, and not for anyone under 18.** the app asks you to confirm this before it shows anything.
 - **alter gives no investment advice.** it finds patterns in what you already did and runs the rule you approve. it makes no claim about profit, and a rule fitted to your past promises nothing about the future.
 - testnet only. test ETH has no value, and nothing here touches mainnet.
 

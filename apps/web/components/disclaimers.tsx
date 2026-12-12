@@ -1,12 +1,13 @@
 import { cx } from "@/lib/cx";
-import { DISCLAIMER_ELIGIBILITY, DISCLAIMER_NO_ADVICE, DISCLAIMER_TEST_TOKENS, isTestStock, TEST_STOCK_NOTE } from "@/lib/disclaimers";
+import { DISCLAIMER_COINBASE_VERBATIM, DISCLAIMER_ELIGIBILITY, DISCLAIMER_NO_ADVICE, DISCLAIMER_TEST_TOKENS, isTestStock, TEST_STOCK_NOTE } from "@/lib/disclaimers";
 
-/** The three disclaimers as a list; `only` picks a subset for a tight spot. */
-export function Disclaimers({ only, className }: { only?: (1 | 2 | 3)[]; className?: string }) {
-  const all: [1 | 2 | 3, string][] = [
+/** The disclaimers as a list; `only` picks a subset for a tight spot. */
+export function Disclaimers({ only, className }: { only?: (1 | 2 | 3 | 4)[]; className?: string }) {
+  const all: [1 | 2 | 3 | 4, string][] = [
     [1, DISCLAIMER_TEST_TOKENS],
     [2, DISCLAIMER_ELIGIBILITY],
     [3, DISCLAIMER_NO_ADVICE],
+    [4, DISCLAIMER_COINBASE_VERBATIM],
   ];
   return (
     <ul className={cx("flex flex-col gap-1", className)} data-testid="disclaimers">

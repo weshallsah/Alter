@@ -7,6 +7,8 @@ import * as F from "./fixtures.mjs";
 export function createState(o = {}) {
   return {
     signed: o.signed ?? true,
+    /** The eligibility gate is confirmed unless a test sets false. */
+    eligible: o.eligible ?? true,
     noVault: o.noVault ?? false,
     priced: o.priced ?? true,
     noPrices: o.noPrices ?? false,
@@ -71,6 +73,7 @@ export async function mock(page, state, base) {
     state.signed_txs.push(hash);
     return hash;
   });
+  if (state.eligible) await page.addInitScript(() => localStorage.setItem("alter.eligibility.v1", "2026-01-01T00:00:00.000Z"));
   await page.addInitScript((account) => {
     const receipts = new Set();
     window.ethereum = {

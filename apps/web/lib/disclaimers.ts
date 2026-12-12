@@ -1,7 +1,9 @@
-// The three disclaimers Alter shows. One place for the wording so every screen, test and the landing page agree.
+// The disclaimers Alter shows. One place for the wording so every screen, test and the landing page agree.
 
 export const DISCLAIMER_TEST_TOKENS = "tAAPL, tNVDA and tTSLA are test tokens on Base Sepolia. They are not real stocks and have no value.";
 export const DISCLAIMER_ELIGIBILITY = "Tokenized stocks are only for eligible people outside the United States. Alter's test tokens are not that product.";
+// Base requires this sentence verbatim wherever tokenized stocks are mentioned. Do not reword it.
+export const DISCLAIMER_COINBASE_VERBATIM = "Coinbase tokenized stocks are only available to persons in eligible jurisdictions outside of the U.S.";
 export const DISCLAIMER_NO_ADVICE = "Alter gives no investment advice.";
 
 export const TEST_STOCK_NOTE = "(testnet, not a real stock)";
