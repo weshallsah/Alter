@@ -59,7 +59,7 @@ export interface History {
 
 /**
  * The vault's own trades (from its Swapped and Sold events) plus the pool price series of every token traded,
- * from 24 h before the first trade to 1 h after the last. Trades by the owner on other venues are not included:
+ * from 6 h before the first trade to 1 h after the last. Trades by the owner on other venues are not included:
  * history is the vault's own trades plus seeded history (`opts.seeded` names the hashes a seeding script made).
  * `opts.sample` or ALTER_HISTORY_SOURCE=sample returns the labelled sample instead. A failed live read throws:
  * falling back is the caller's decision.
@@ -97,7 +97,7 @@ export async function getHistory(
   }
 
   const range = {
-    from: opts.from ?? new Date(Date.parse(trades[0]!.ts) - 24 * 3_600_000),
+    from: opts.from ?? new Date(Date.parse(trades[0]!.ts) - 6 * 3_600_000),
     to: opts.to ?? new Date(Date.parse(trades[trades.length - 1]!.ts) + 3_600_000),
   };
   const counts = new Map<string, number>();

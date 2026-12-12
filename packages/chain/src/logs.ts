@@ -137,8 +137,17 @@ export async function blockAtOrBefore(client: ChainClient, unixSeconds: number):
       throw err;
     }
   };
-  if ((await ts(hi)) <= unixSeconds) return hi;
+  const headTs = await ts(hi);
+  if (headTs <= unixSeconds) return hi;
   let lo = 0n;
+  // Blocks come about every 2 s on Base: guess from the head, check a window around the guess, and bisect inside it
+  // (a handful of calls instead of ~27). A guess that does not bracket the time falls back to the whole range.
+  const guess = hi - BigInt(Math.max(0, Math.ceil((headTs - unixSeconds) / 2)));
+  const pad = 3000n;
+  const gLo = guess > pad ? guess - pad : 0n;
+  const gHi = guess + pad < hi ? guess + pad : hi;
+  if (gLo > 0n && (await ts(gLo)) <= unixSeconds) lo = gLo;
+  if (gHi < hi && (await ts(gHi)) > unixSeconds) hi = gHi - 1n;
   while (lo < hi) {
     const mid = (lo + hi + 1n) / 2n;
     if ((await ts(mid)) <= unixSeconds) lo = mid;
