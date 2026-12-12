@@ -1,6 +1,6 @@
 # Live UI test report (Base Sepolia 84532)
 
-Playwright, headless chromium, fake EIP-1193/6963 wallet backed by an in-memory throwaway account. Harness: `apps/web/e2e-live/`, config `apps/web/playwright.live.config.ts`. Last full run: run 4 (about 12.7 min). Fixes made after run 4 are NOT re-verified live. Basescan base: https://sepolia.basescan.org/tx/<hash>
+Playwright, headless chromium, fake EIP-1193/6963 wallet backed by an in-memory throwaway account. Harness: `scripts/live-ui/`, config `scripts/live-ui/playwright.config.ts` (run: `pnpm --filter @alter/scripts live-ui`). Last full run: run 4 (about 12.7 min). Fixes made after run 4 are NOT re-verified live. Basescan base: https://sepolia.basescan.org/tx/<hash>
 
 ## Funds incident (read first)
 - Run 4's vault (about 0.0019 ETH) was stranded because the harness swept before withdrawing from the vault. Fixed: `recoverVaults()` now withdraws first.

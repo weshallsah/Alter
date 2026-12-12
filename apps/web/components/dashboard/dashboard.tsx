@@ -611,9 +611,9 @@ function NoVault({ onSetupOpenChange }: { onSetupOpenChange?: (open: boolean) =>
     <Grid>
       <Tile className="lg:col-span-2" label="Start">
         {wallet.me ? <AccountChip id={wallet.me.accountId} size="md" /> : null}
-        <h2 className="money mt-6 text-[40px] leading-[46px] text-ink md:text-[48px] md:leading-[54px]">Find a habit to start.</h2>
+        <h2 className="money mt-6 text-[40px] leading-[46px] text-ink md:text-[48px] md:leading-[54px]">Deploy your vault to start.</h2>
         <p className="mt-4 max-w-[520px] text-[17px] leading-[1.45] text-sub">
-          Alter reads your trade history and shows the habits it finds. Your vault is made when you arm the first one, and it is yours: Alter only holds a key you can revoke.
+          Your vault holds your ETH and your stocks, and it is yours: only you can withdraw, and Alter's agent holds a key you can revoke. Deploy it, then find a habit for the agent to run.
         </p>
         <div className="mt-8 flex flex-col gap-3 sm:flex-row">
           <DeployVault onOpenChange={onSetupOpenChange} />
@@ -634,10 +634,6 @@ function NoVault({ onSetupOpenChange }: { onSetupOpenChange?: (open: boolean) =>
             <Illustration name="no-vault" size={96} className="-mr-2 -mb-2" />
           </div>
         </VaultCard>
-        <DeployVault className="mt-5" onOpenChange={onSetupOpenChange} />
-        <Link href="/habits" className="pill mt-3 w-full">
-          Find a habit
-        </Link>
       </Tile>
     </Grid>
   );
