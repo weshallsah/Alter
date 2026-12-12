@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArmTray, type PendingArm } from "@/components/arm/arm-tray";
 import { customArmRequest } from "@/components/arm/model";
 import { Tile, TileHead } from "@/components/dashboard/tile";
@@ -11,7 +11,7 @@ import { useWallet } from "@/lib/wallet";
 import { sizeOf } from "@/lib/card-size";
 import { sideOf, type CardRow, type TradeSide } from "@/lib/types";
 import { SideSwitch } from "./side-switch";
-import { TokenPicker } from "./token-picker";
+import { loadDemoTokens, TokenPicker, type DemoToken } from "./token-picker";
 import { NumberField } from "./edit-tray";
 import { MAKE_CARD_DEFAULTS, PLACEHOLDER_TOKEN_ID, SIDE_DEFAULTS, madeTokenSymbol, parseMakeCard, type MakeCardForm } from "./make-card";
 import { useLocal } from "./use-local";
@@ -59,6 +59,16 @@ export function MakeCardBody({
 }) {
   const [form, setForm] = useState<MakeCardForm>(initial);
   const [armedHere, setArmedHere] = useState<string | null>(savedKey ?? null);
+  // Several test tokens at once: the first drives the form above, each further one gets its own Arm button below.
+  const [selected, setSelected] = useState<string[]>([]);
+  const [demo, setDemo] = useState<DemoToken[]>([]);
+  useEffect(() => {
+    let live = true;
+    loadDemoTokens().then((t) => live && setDemo(t));
+    return () => {
+      live = false;
+    };
+  }, []);
   const cantSell = useWallet().me?.vault?.canSell === false;
   const pool = useTokenPool(form.token);
   // The symbol read from the token contract.
@@ -107,7 +117,14 @@ export function MakeCardBody({
           first.
         </p>
       ) : null}
-      <TokenPicker value={form.token} onChange={set("token")} pool={pool} buyEth={buyEth} className="mt-4" />
+      <TokenPicker
+        value={form.token}
+        onChange={set("token")}
+        pool={pool}
+        buyEth={buyEth}
+        className="mt-4"
+        {...(narrow ? {} : { selected, onSelectedChange: setSelected })}
+      />
       <form onSubmit={(e) => e.preventDefault()} aria-label="Your card" className={cx("mt-1 grid gap-2", !narrow && "sm:grid-cols-2")}>
         <NumberField label={`${sell ? "Sell" : "Buy"} after a ${rise ? "rise" : "drop"} of`} unit="%" value={form.drop} onChange={set("drop")} name="drop" />
         <NumberField label="Within" unit="min" value={form.window} onChange={set("window")} name="window" step="1" />
@@ -158,7 +175,84 @@ export function MakeCardBody({
             onArmed(cardId, key);
           }}
         />
+        {selected
+          .filter((a) => a !== form.token.trim().toLowerCase())
+          .map((address) => (
+            <ExtraArm
+              key={address}
+              account={account}
+              cards={cards}
+              form={{ ...form, token: address }}
+              symbol={demo.find((t) => t.address === address)?.symbol}
+              pendings={pendings}
+              setPendings={setPendings}
+              onArmed={onArmed}
+            />
+          ))}
       </div>
     </>
+  );
+}
+
+/** One more token for the same habit: the same numbers as the form, armed on its own (each token is allowed on its own in the owner's wallet). */
+function ExtraArm({
+  account,
+  cards,
+  form,
+  symbol,
+  pendings,
+  setPendings,
+  onArmed,
+}: {
+  account: string;
+  cards: CardRow[] | null;
+  form: MakeCardForm;
+  symbol?: string;
+  pendings: Record<string, PendingArm>;
+  setPendings: (fn: (all: Record<string, PendingArm>) => Record<string, PendingArm>) => void;
+  onArmed: (cardId: string, key: string) => void;
+}) {
+  const [armedHere, setArmedHere] = useState<string | null>(null);
+  const parsed = parseMakeCard(form, symbol);
+  if (!parsed.ok) return null;
+  const d = parsed.draft;
+  const request = customArmRequest(d, parsed.sentence);
+  const key = `${account}|${JSON.stringify(request.body)}`;
+  const same = (cards ?? []).filter(
+    (c) =>
+      c.action.tokenOut === d.action.tokenOut &&
+      sideOf(c.action) === sideOf(d.action) &&
+      sizeOf(c.action) === sizeOf(d.action) &&
+      c.conditions.priceChangePct === d.conditions.priceChangePct &&
+      c.conditions.windowMin === d.conditions.windowMin &&
+      c.conditions.minMinutesSinceLastTrade === d.conditions.minMinutesSinceLastTrade &&
+      c.conditions.maxExposurePct === d.conditions.maxExposurePct,
+  );
+  const armed = same.length > 0 ? same.some((c) => c.status === "armed") : armedHere === key;
+  return (
+    <div className="mt-3" data-testid={`extra-arm-${parsed.tokenSymbol}`}>
+      <p className="px-1 pb-2 text-[13px] leading-[18px] text-sub">{parsed.sentence}</p>
+      <ArmTray
+        key={key}
+        request={request}
+        tokenSymbol={parsed.tokenSymbol}
+        label={`Arm for ${parsed.tokenSymbol}`}
+        armed={armed}
+        disabledReason={null}
+        pending={pendings[key] ?? null}
+        onPending={(p) =>
+          setPendings((all) => {
+            const next = { ...all };
+            if (p) next[key] = p;
+            else delete next[key];
+            return next;
+          })
+        }
+        onArmed={(cardId) => {
+          setArmedHere(key);
+          onArmed(cardId, key);
+        }}
+      />
+    </div>
   );
 }

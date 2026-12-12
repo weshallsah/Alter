@@ -58,6 +58,8 @@ export function TokenPicker({
   pool,
   buyEth,
   className,
+  selected,
+  onSelectedChange,
 }: {
   value: string;
   onChange: (tokenId: string) => void;
@@ -65,7 +67,11 @@ export function TokenPicker({
   /** The ETH a buy spends, for the small-pool estimate; null for a sell. */
   buyEth: number | null;
   className?: string;
+  /** With these two, the test tokens are checkboxes: one habit can cover several of them. `value` is the first one. */
+  selected?: string[];
+  onSelectedChange?: (addresses: string[]) => void;
 }) {
+  const multi = !!selected && !!onSelectedChange;
   const line = poolLine(pool, buyEth);
   const [tokens, setTokens] = useState<DemoToken[]>([]);
   const [other, setOther] = useState(false);
@@ -82,21 +88,25 @@ export function TokenPicker({
   return (
     <div className={className}>
       {tokens.length > 0 ? (
-        <div role="radiogroup" aria-label="Token" className="flex flex-wrap gap-2">
+        <div role={multi ? "group" : "radiogroup"} aria-label={multi ? "Tokens (pick one or more)" : "Token"} className="flex flex-wrap gap-2">
           {tokens.map((t) => (
             <button
               key={t.address}
               type="button"
-              role="radio"
-              aria-checked={chosen?.address === t.address}
+              role={multi ? "checkbox" : "radio"}
+              aria-checked={multi ? selected!.includes(t.address) : chosen?.address === t.address}
               data-testid={`token-${t.symbol}`}
               onClick={() => {
                 setOther(false);
-                onChange(t.address);
+                if (multi) {
+                  const next = selected!.includes(t.address) ? selected!.filter((a) => a !== t.address) : [...selected!, t.address];
+                  onSelectedChange!(next);
+                  onChange(next[0] ?? "");
+                } else onChange(t.address);
               }}
               className={cx(
                 "h-[44px] rounded-full px-4 text-[15px] font-medium outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink",
-                chosen?.address === t.address ? "bg-ink text-white" : "bg-field text-ink",
+                (multi ? selected!.includes(t.address) : chosen?.address === t.address) ? "bg-ink text-white" : "bg-field text-ink",
               )}
             >
               {t.symbol}

@@ -43,4 +43,24 @@ describe("TokenPicker", () => {
     fireEvent.click(await screen.findByText("Another token"));
     expect(screen.getByPlaceholderText("0x…")).toBeTruthy();
   });
+
+  it("with several selected: tokens are checkboxes, toggling reports the list and the first one", async () => {
+    mockTokens([
+      { symbol: "tAAPL", name: "Test AAPL", address: A },
+      { symbol: "tNVDA", name: "Test NVDA", address: B },
+    ]);
+    const onChange = vi.fn();
+    const onSelectedChange = vi.fn();
+    const { rerender } = render(<TokenPicker value="" onChange={onChange} pool={pool} buyEth={null} selected={[]} onSelectedChange={onSelectedChange} />);
+    fireEvent.click(await screen.findByTestId("token-tNVDA"));
+    expect(onSelectedChange).toHaveBeenLastCalledWith([B]);
+    expect(onChange).toHaveBeenLastCalledWith(B);
+    rerender(<TokenPicker value={B} onChange={onChange} pool={pool} buyEth={null} selected={[B]} onSelectedChange={onSelectedChange} />);
+    fireEvent.click(screen.getByTestId("token-tAAPL"));
+    expect(onSelectedChange).toHaveBeenLastCalledWith([B, A]);
+    expect(screen.getByTestId("token-tNVDA").getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByTestId("token-tNVDA"));
+    expect(onSelectedChange).toHaveBeenLastCalledWith([A]);
+    expect(onChange).toHaveBeenLastCalledWith(A);
+  });
 });
