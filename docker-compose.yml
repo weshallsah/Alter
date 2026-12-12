@@ -94,6 +94,8 @@ services:
       # The worker trades with the agent's key. It never gets a user's key.
       AGENT_KEY: ${AGENT_KEY:-}
       WORKER_INTERVAL_MS: ${WORKER_INTERVAL_MS:-5000}
+      # Base Builder Code (ERC-8021): attribution on the agent's transactions. Empty = none.
+      BUILDER_CODE: ${BUILDER_CODE:-}
       SUGGEST_INTERVAL_MS: ${SUGGEST_INTERVAL_MS:-600000}
     depends_on:
       migrate:
@@ -108,6 +110,7 @@ services:
         NEXT_PUBLIC_V2_ROUTER: ${V2_ROUTER:-0x1689E7B1F10000AE47eBfE339a4f69dECd19F602}
         NEXT_PUBLIC_WETH: ${WETH:-0x4200000000000000000000000000000000000006}
         NEXT_PUBLIC_BASESCAN_URL: ${BASESCAN_URL:-https://sepolia.basescan.org}
+        NEXT_PUBLIC_BUILDER_CODE: ${NEXT_PUBLIC_BUILDER_CODE:-${BUILDER_CODE:-}}
     init: true
     restart: unless-stopped
     environment:

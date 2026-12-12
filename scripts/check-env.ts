@@ -11,7 +11,7 @@ import { createPublicClient, formatEther, http, type Address, type Hex } from "v
 import { privateKeyToAddress } from "viem/accounts";
 import { baseSepolia } from "viem/chains";
 
-const ENV_PATHS = ["../.env", "../.env.base"].map((p) => fileURLToPath(new URL(p, import.meta.url)));
+const ENV_PATHS = ["../.env.base", "../.env"].map((p) => fileURLToPath(new URL(p, import.meta.url)));
 
 const SECRET_NAMES = new Set(["AGENT_KEY", "DEPLOYER_KEY", "MARKET_MOVER_KEY", "LLM_API_KEY", "POSTGRES_PASSWORD", "DATABASE_URL", "SESSION_SECRET", "PROXY_SECRET"]);
 const EXPECTED = [

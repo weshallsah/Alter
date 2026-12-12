@@ -5,6 +5,7 @@ export * from "./logs.js";
 export * from "./event-store.js";
 export * from "./tokens.js";
 export * from "./market.js";
+export * from "./builder-code.js";
 export * from "./wallet.js";
 export * from "./vault.js";
 export * from "./vault-events.js";

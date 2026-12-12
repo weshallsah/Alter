@@ -5,7 +5,7 @@ import { createPublicClient, formatEther, formatGwei, http, parseAbi, zeroAddres
 import { baseSepolia } from "viem/chains";
 
 // Router, WETH and RPC come from the environment (.env), never from code. Wallet addresses come from .env.base (ADDRESS lines only).
-for (const file of ["../.env", "../.env.base"]) {
+for (const file of ["../.env.base", "../.env"]) {
   try {
     for (const line of readFileSync(new URL(file, import.meta.url), "utf8").split(/\r?\n/)) {
       const m = /^([A-Z0-9_]+)=(.*)$/.exec(line);

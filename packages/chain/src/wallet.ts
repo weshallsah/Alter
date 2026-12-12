@@ -9,6 +9,7 @@ import {
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { erc20Abi, walletAbi } from "./abi.js";
+import { builderDataSuffix } from "./builder-code.js";
 import { assertBaseSepolia, chain, publicClient, rpcUrl, type Address, type ChainClient } from "./env.js";
 import { getVaultAllowlist, type LogReadOptions } from "./vault-events.js";
 
@@ -19,10 +20,19 @@ export function normalizeKey(text: string): Hex {
   return `0x${hex.toLowerCase()}`;
 }
 
-/** A wallet client that signs and pays as one account on Base Sepolia (BASE_RPC_URL). */
-export function makeWalletClient(privateKey: string): WalletClient {
+/**
+ * A wallet client that signs and pays as one account on Base Sepolia (BASE_RPC_URL).
+ * When BUILDER_CODE is set (or `builderCode` is given) every transaction it sends carries the ERC-8021 attribution suffix;
+ * otherwise calldata is unchanged. deployWallet never carries it.
+ */
+export function makeWalletClient(privateKey: string, builderCode: string | undefined = process.env.BUILDER_CODE): WalletClient {
   assertBaseSepolia();
-  return createWalletClient({ account: privateKeyToAccount(normalizeKey(privateKey)), chain, transport: http(rpcUrl()) });
+  return createWalletClient({
+    account: privateKeyToAccount(normalizeKey(privateKey)),
+    chain,
+    transport: http(rpcUrl()),
+    dataSuffix: builderDataSuffix(builderCode),
+  });
 }
 
 /** The transaction was sent but its receipt never came (e.g. a timeout): it may still have run. */
@@ -145,6 +155,8 @@ export async function deployWallet(walletClient: WalletClient, a: DeployArgs, cl
     args: [a.owner, a.agent, a.router, a.weth, a.perTradeLimit, a.dailyCap],
     account: walletClient.account!,
     chain,
+    // Trailing bytes would corrupt the constructor arguments: a deploy never carries the Builder Code suffix.
+    dataSuffix: "0x",
   });
   const receipt = await client.waitForTransactionReceipt({ hash: txHash, timeout: 120_000 });
   if (receipt.status !== "success" || !receipt.contractAddress) throw new Error(`deploy transaction ${txHash} failed`);

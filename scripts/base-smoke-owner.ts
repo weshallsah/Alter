@@ -123,7 +123,7 @@ export function describeSmokePlan(plan: Awaited<ReturnType<typeof planSmokeOwner
 // ---- execution (only called by the later smoke test; never by tests) ----
 export interface SmokeWallet {
   sendTransaction(args: { to?: Address; data?: Hex; value?: bigint }): Promise<Hex>;
-  writeContract(args: { address: Address; abi: unknown; functionName: string; args?: unknown[]; value?: bigint }): Promise<Hex>;
+  writeContract(args: { address: Address; abi: unknown; functionName: string; args?: unknown[]; value?: bigint; dataSuffix?: Hex }): Promise<Hex>;
 }
 export interface SmokeReceiptClient {
   waitForTransactionReceipt(args: { hash: Hex; timeout?: number }): Promise<{ status: string; contractAddress?: Address | null; blockNumber: bigint }>;
@@ -147,10 +147,13 @@ export async function setupOwnerVault(ownerWallet: SmokeWallet, client: SmokeRec
     if (r.status !== "success") throw new Error(`${label} reverted: ${hash}`);
     return r;
   };
+  // ERC-8021 Builder Code on the vault calls below; the deploy never carries it (trailing bytes would corrupt the constructor data).
+  const dataSuffix = chain.builderDataSuffix(env.BUILDER_CODE);
+  const attribution = dataSuffix ? { dataSuffix } : {};
   const deployed = await wait(await ownerWallet.sendTransaction({ data: tx.data }), "vault deploy");
   if (!deployed.contractAddress) throw new Error("vault deploy receipt has no contract address");
   const vault = deployed.contractAddress;
-  for (const token of input.tokens) await wait(await ownerWallet.writeContract({ address: vault, abi: walletAbi, functionName: "setTokenAllowed", args: [token, true] }), `allow ${token}`);
-  await wait(await ownerWallet.writeContract({ address: vault, abi: walletAbi, functionName: "deposit", value: input.depositWei ?? SMOKE_DEPOSIT }), "deposit");
+  for (const token of input.tokens) await wait(await ownerWallet.writeContract({ address: vault, abi: walletAbi, functionName: "setTokenAllowed", args: [token, true], ...attribution }), `allow ${token}`);
+  await wait(await ownerWallet.writeContract({ address: vault, abi: walletAbi, functionName: "deposit", value: input.depositWei ?? SMOKE_DEPOSIT, ...attribution }), "deposit");
   return { vault, deployBlock: deployed.blockNumber };
 }

@@ -241,6 +241,36 @@ describe("transactions and reverts", () => {
   });
 });
 
+describe("Base Builder Code attribution", () => {
+  const MARKER = "80218021802180218021802180218021";
+  const afterEach_ = () => vi.unstubAllEnvs();
+  it("appends the ERC-8021 suffix to execute but not to deploy, and changes nothing without a code", async () => {
+    try {
+      const run = async () => {
+        const f = fakeWallet();
+        f.state.contractAddress = VAULT;
+        const b = await createInjectedBackend({ provider: f.provider, storage: storage(), pollMs: 5 });
+        await b.execute(ACCOUNT, tx);
+        const w = "0x4200000000000000000000000000000000000006" as const;
+        await b.deploy(ACCOUNT, { agent: w, router: w, weth: w, perTradeLimit: 1n, dailyCap: 2n });
+        const sends = f.calls.filter((c) => c.method === "eth_sendTransaction").map((c) => (c.params as [{ data: string }])[0].data);
+        return { exec: sends[0]!, deploy: sends[1]! };
+      };
+      vi.stubEnv("NEXT_PUBLIC_BUILDER_CODE", "");
+      const plain = await run();
+      expect(plain.exec).toBe(tx.data);
+      vi.stubEnv("NEXT_PUBLIC_BUILDER_CODE", "bc_b7k3p9da");
+      const coded = await run();
+      expect(coded.exec).toBe(`${tx.data}62635f62376b33703964610b0080218021802180218021802180218021`);
+      expect(coded.exec.endsWith(MARKER)).toBe(true);
+      expect(coded.deploy).toBe(plain.deploy);
+      expect(coded.deploy.endsWith(MARKER)).toBe(false);
+    } finally {
+      afterEach_();
+    }
+  });
+});
+
 describe("provider discovery", () => {
   const announce = (win: EventTarget, rdns: string, provider: Eip1193) =>
     win.addEventListener("eip6963:requestProvider", () => win.dispatchEvent(new CustomEvent("eip6963:announceProvider", { detail: { info: { rdns, name: rdns }, provider } })));

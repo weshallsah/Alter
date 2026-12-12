@@ -1,7 +1,7 @@
 // Loads the repo-root .env and .env.base into process.env (existing variables win). Values are never printed.
 import { readFileSync } from "node:fs";
 
-export function loadEnvFiles(files: string[] = ["../.env", "../.env.base"], opts: { skipKeys?: boolean } = {}): void {
+export function loadEnvFiles(files: string[] = ["../.env.base", "../.env"], opts: { skipKeys?: boolean } = {}): void {
   for (const file of files) {
     try {
       for (const line of readFileSync(new URL(file, import.meta.url), "utf8").split(/\r?\n/)) {

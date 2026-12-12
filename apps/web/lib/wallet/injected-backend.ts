@@ -3,6 +3,8 @@ import { baseSepolia } from "viem/chains";
 import type { SendableTx, VaultDeployArgs, WalletBackend } from "./backend";
 import { BASE_CHAIN_HEX, BASE_CHAIN_ID, BASE_RPC_URL, basescanRoot } from "./config";
 import { failedTx, revertDataOf } from "./revert";
+// Pure helper (no node-only imports), imported by path like vault-bytecode below.
+import { builderDataSuffix } from "../../../../packages/chain/src/builder-code";
 
 /** The one signer Alter has: a browser wallet that injects an EIP-1193 provider (MetaMask, Coinbase Wallet). No static key and no relay. */
 export type Eip1193 = EIP1193Provider;
@@ -176,7 +178,9 @@ export async function createInjectedBackend(opts: InjectedOptions = {}): Promise
       const provider = await getProvider();
       const from = await guard(provider, account);
       const { wallet, reader } = clients(provider, from);
-      const hash = await wallet.sendTransaction({ account: from, chain: baseSepolia, to: tx.to, data: tx.data, value: tx.value, gas: tx.gas });
+      // Base Builder Code attribution (ERC-8021) on vault and token calls; absent code, calldata is unchanged. Never on deploy.
+      const dataSuffix = builderDataSuffix(process.env.NEXT_PUBLIC_BUILDER_CODE);
+      const hash = await wallet.sendTransaction({ account: from, chain: baseSepolia, to: tx.to, data: tx.data, value: tx.value, gas: tx.gas, ...(dataSuffix ? { dataSuffix } : {}) });
       const receipt = await reader.waitForTransactionReceipt({ hash, timeout: 120_000 });
       if (receipt.status !== "success") {
         // Replay the call at the failed block to read the vault's custom error.

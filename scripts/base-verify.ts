@@ -15,7 +15,7 @@ const vault = process.argv[2] as Address | undefined;
 if (!vault || !/^0x[0-9a-fA-F]{40}$/.test(vault)) throw new Error("usage: base-verify.ts <vaultAddress>");
 
 const need = (n: string) => process.env[n] || (console.error(`${n} is not set`), process.exit(1));
-for (const file of ["../.env", "../.env.base"]) {
+for (const file of ["../.env.base", "../.env"]) {
   try {
     for (const line of readFileSync(new URL(file, import.meta.url), "utf8").split(/\r?\n/)) {
       const m = /^([A-Z0-9_]+)=(.*)$/.exec(line);

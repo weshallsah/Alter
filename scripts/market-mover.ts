@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { createWalletClient, formatEther, http, parseAbi, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { baseSepolia } from "viem/chains";
-import { BASE_SEPOLIA_CHAIN_ID as BASE_SEPOLIA_ID, erc20Abi, ethInForPriceRise, getPool, minOutForSlippage, publicClient, quoteEthToToken, quoteTokenToEth, requireEnv, routerAbi, tokenInForPriceDrop } from "@alter/chain";
+import { BASE_SEPOLIA_CHAIN_ID as BASE_SEPOLIA_ID, builderDataSuffix, erc20Abi, ethInForPriceRise, getPool, minOutForSlippage, publicClient, quoteEthToToken, quoteTokenToEth, requireEnv, routerAbi, tokenInForPriceDrop } from "@alter/chain";
 import { loadEnvFiles } from "./load-env.js";
 
 loadEnvFiles();
@@ -51,7 +51,7 @@ const { token } = before;
 console.log(`pool before: 1 ${token.symbol} = ${before.priceEth.toFixed(8)} ETH`);
 
 const account = privateKeyToAccount(requireEnv("MARKET_MOVER_KEY") as Hex);
-const wallet = createWalletClient({ account, chain: baseSepolia, transport: http(process.env.BASE_RPC_URL) });
+const wallet = createWalletClient({ account, chain: baseSepolia, transport: http(process.env.BASE_RPC_URL), dataSuffix: builderDataSuffix(process.env.BUILDER_CODE) }); // ERC-8021 attribution when BUILDER_CODE is set
 const deadline = BigInt(Math.floor(Date.now() / 1000) + 300);
 const wait = async (hash: Hex, label: string) => {
   const r = await client.waitForTransactionReceipt({ hash, timeout: 120_000 });

@@ -95,3 +95,19 @@ test("setupOwnerVault sends deploy, 3 allowlists, deposit through the owner wall
   assert.deepEqual(calls, ["send:0xabcd", "setTokenAllowed", "setTokenAllowed", "setTokenAllowed", "deposit"]);
   await assert.rejects(setupOwnerVault(wallet, rc, { owner: addr(9), agent: addr(3), router: addr(4), weth: addr(5), tokens: [] }, { NODE_ENV: "production" }), /production/);
 });
+
+test("setupOwnerVault adds the Builder Code suffix to vault calls only, never the deploy, and only when BUILDER_CODE is set", async () => {
+  const run = async (env: Record<string, string | undefined>) => {
+    const seen: { fn: string; suffix?: Hex }[] = [];
+    const wallet: SmokeWallet = {
+      sendTransaction: async (a) => (seen.push({ fn: "deploy", suffix: (a as { dataSuffix?: Hex }).dataSuffix }), "0xaa" as Hex),
+      writeContract: async (a) => (seen.push({ fn: a.functionName, suffix: a.dataSuffix }), "0xbb" as Hex),
+    };
+    const rc = { waitForTransactionReceipt: async () => ({ status: "success", contractAddress: addr(0xff), blockNumber: 5n }) };
+    await setupOwnerVault(wallet, rc, { owner: addr(9), agent: addr(3), router: addr(4), weth: addr(5), tokens: [addr(6)], build: () => ({ data: "0xabcd" as Hex }) }, { ...dev, ...env });
+    return seen;
+  };
+  const suffix = "0x62635f62376b33703964610b0080218021802180218021802180218021";
+  assert.deepEqual(await run({ BUILDER_CODE: "bc_b7k3p9da" }), [{ fn: "deploy", suffix: undefined }, { fn: "setTokenAllowed", suffix }, { fn: "deposit", suffix }]);
+  assert.deepEqual(await run({ BUILDER_CODE: "" }), [{ fn: "deploy", suffix: undefined }, { fn: "setTokenAllowed", suffix: undefined }, { fn: "deposit", suffix: undefined }]);
+});
