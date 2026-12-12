@@ -39,7 +39,7 @@ export function AccountBar({
     <Tile label="Read an account" className={className}>
       <Illustration name="habits-read" size={96} className="absolute top-4 right-4 md:top-5 md:right-6" />
       <TileHead title="Read an account" serif className="pr-24" />
-      <p className="mt-2 max-w-[520px] pr-24 text-[15px] leading-[1.4] text-sub sm:pr-28">Alter reads the trades this wallet and its vault made on Base Sepolia and finds the buys it repeats. Nothing is signed.</p>
+      <p className="mt-2 max-w-[520px] pr-24 text-[15px] leading-[1.4] text-sub sm:pr-28">Alter reads the trades its vault made on Base Sepolia and finds the buys it repeats. Nothing is signed.</p>
       <form onSubmit={submit} aria-label="Account to learn from" className="mt-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
           <label className="flex h-14 min-w-0 items-center gap-3 rounded-full bg-bg pr-2 pl-6 sm:flex-1 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink">

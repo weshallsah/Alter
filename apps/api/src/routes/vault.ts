@@ -1,4 +1,4 @@
-import { VaultVerifyError, weiToEth, type Address, type VerifiedVault, type WalletState } from "@alter/chain";
+import { VaultVerifyError, weiToEth, type Address } from "@alter/chain";
 import type { Me } from "@alter/core";
 import { schema } from "@alter/db";
 import type { FastifyPluginAsync } from "fastify";
@@ -20,56 +20,9 @@ export const vaultRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
   const chain = chainOf(deps);
   const db = () => requireDb(deps);
 
-  /** Save a verified vault for its owner, with a first Charter taken from the vault's own limits. */
-  async function saveVault(accountId: string, verified: VerifiedVault, state: WalletState): Promise<VaultRow> {
-    app.log.info({ accountId, address: verified.address, txHash: verified.txHash, blockNumber: String(verified.blockNumber) }, "vault registered");
-    const row = await db().transaction(async (tx) => {
-      const [row] = await tx
-        .insert(vaults)
-        .values({ ownerAccountId: accountId, ownerEvm: accountId, contractId: verified.address, address: verified.address, deployTx: verified.txHash, deployBlock: verified.blockNumber })
-        .returning();
-      if (!(await latestCharter(tx, accountId))) {
-        const perTrade = weiToEth(state.perTradeLimit);
-        const daily = weiToEth(state.dailyCap);
-        await saveCharter(tx, accountId, {
-          allowedTokens: [],
-          bannedTokens: [],
-          maxTradeAmount: perTrade,
-          dailyCapAmount: daily,
-          maxSlippageBps: 100,
-          statement: `Set when the vault was made: up to ${perTrade} ETH per trade and ${daily} ETH per day.`,
-        });
-      }
-      return row!;
-    });
-    clearStatusCache(accountId);
-    return row;
-  }
-
-  // An account with no saved vault is looked up on chain at most once a minute.
-  const recoverAfter = new Map<string, number>();
-  /**
-   * A signed-in owner with no saved vault (a reconnect after the database lost it) gets the vault they already deployed
-   * back, found on chain by owner address, with Alter's agent wallet still bound to it. Never throws.
-   */
-  async function recoverVault(accountId: string): Promise<VaultRow | null> {
-    if (Date.now() < (recoverAfter.get(accountId) ?? 0)) return null;
-    recoverAfter.set(accountId, Date.now() + 60_000);
-    if (recoverAfter.size > 1000) recoverAfter.clear();
-    try {
-      const cfg = vaultDeployConfig();
-      const found = await chain.findOwnerVault({ owner: accountId as Address, agent: cfg.agent, router: cfg.router, weth: cfg.weth });
-      if (!found) return null;
-      return await saveVault(accountId, found, await chain.readWallet(found.address));
-    } catch (err) {
-      app.log.warn({ err, accountId }, "could not look for an existing vault");
-      return (await findVault(db(), accountId)) ?? null;
-    }
-  }
-
   app.get("/me", async (req): Promise<Me> => {
     const accountId = requireAccount(deps, req);
-    const vault = (await findVault(requireDb(deps), accountId)) ?? (await recoverVault(accountId));
+    const vault = await findVault(requireDb(deps), accountId);
     return {
       accountId: accountId as `0x${string}`,
       evmAddress: accountId as `0x${string}`,
@@ -116,8 +69,29 @@ export const vaultRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
       app.log.error(err);
       throw new HttpError(502, "Base Sepolia could not be read to check your vault. Nothing was saved; try again.");
     });
+    app.log.info({ accountId, address: verified.address, txHash: verified.txHash, blockNumber: String(verified.blockNumber) }, "vault registered");
     try {
-      return send(await saveVault(accountId, verified, state), true);
+      const row = await db().transaction(async (tx) => {
+        const [row] = await tx
+          .insert(vaults)
+          .values({ ownerAccountId: accountId, ownerEvm: accountId, contractId: verified.address, address: verified.address, deployTx: verified.txHash, deployBlock: verified.blockNumber })
+          .returning();
+        if (!(await latestCharter(tx, accountId))) {
+          const perTrade = weiToEth(state.perTradeLimit);
+          const daily = weiToEth(state.dailyCap);
+          await saveCharter(tx, accountId, {
+            allowedTokens: [],
+            bannedTokens: [],
+            maxTradeAmount: perTrade,
+            dailyCapAmount: daily,
+            maxSlippageBps: 100,
+            statement: `Set when the vault was made: up to ${perTrade} ETH per trade and ${daily} ETH per day.`,
+          });
+        }
+        return row!;
+      });
+      clearStatusCache(accountId);
+      return send(row, true);
     } catch (err) {
       // A parallel click registered the same vault first.
       const raced = await findVault(db(), accountId);

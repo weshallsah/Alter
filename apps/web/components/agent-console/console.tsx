@@ -264,7 +264,7 @@ function Kpis({ summary, stale, range }: { summary: AgentSummary | null; stale: 
       extra: <SplitBar parts={[d.allow, d.ask, d.refuse]} colors={[VERDICT.allow.color, VERDICT.ask.color, VERDICT.refuse.color]} />,
     },
     {
-      label: "Trades",
+      label: "Swaps",
       icon: ArrowsLeftRight,
       value: String(s.swaps.ok),
       sub: `${s.swaps.ok} ok · ${s.swaps.failed} failed · ${s.swaps.unknown} unknown`,

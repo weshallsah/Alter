@@ -32,21 +32,6 @@ const FLOWS: Record<Kind, Key[]> = {
 export interface PendingArm {
   cardId: string;
   calls: Call[];
-  /** Several stocks armed together: each card and the calls it waits for. `calls` holds them all, in order. */
-  parts?: ArmPart[];
-}
-
-/** One card of a combined arm. */
-export interface ArmPart {
-  cardId: string;
-  calls: Call[];
-  armed: boolean;
-}
-
-/** One more stock armed in the same flow as `request`. */
-export interface MoreArm {
-  request: ArmRequest;
-  tokenSymbol: string;
 }
 
 /** Keeps the flow chosen when the tray opened, so signing in or deploying mid-flow does not swap it. */
@@ -70,19 +55,15 @@ export function ArmTray({
   onArmed,
   label = "Arm card",
   pastel,
-  more = [],
 }: {
   request: ArmRequest;
   tokenSymbol: string;
-  /** More stocks with the same rule: one button, one flow, every allow call signed in a row. */
-  more?: MoreArm[];
   armed: boolean;
   /** Why arming is not offered (a mainnet habit); the pill is disabled and the reason shown beside it. */
   disabledReason?: string | null;
   pending: PendingArm | null;
   onPending: (p: PendingArm | null) => void;
-  /** Called once per card armed, with the request it was armed from (`request`, then each of `more`). */
-  onArmed: (cardId: string, request: ArmRequest) => void;
+  onArmed: (cardId: string) => void;
   /** The pill's words before arming. */
   label?: string;
   /** On a pastel tile: the pill stays black in both themes. */
@@ -104,11 +85,6 @@ export function ArmTray({
   const [vault, setVault] = useState<Vault | null>(null);
   const [view, setView] = useState<VaultView | null | "none">(null);
   const [arm, setArm] = useState<ArmResult | null>(null);
-  // Every card of this flow, made so far; a retry after a failed POST only makes the rest.
-  const [parts, setParts] = useState<ArmPart[]>([]);
-  // The stocks of this flow stay as they were when the tray opened, even as some show as armed meanwhile.
-  const requests = useFrozen(tray.open, [{ request, tokenSymbol }, ...more]);
-  const symbols = requests.map((r) => r.tokenSymbol).join(", ");
   const [allowTxs, setAllowTxs] = useState<string[]>([]);
   const [fund, setFund] = useState("");
   const [fundTx, setFundTx] = useState<string | null>(null);
@@ -129,7 +105,6 @@ export function ArmTray({
       setKey(FLOWS[liveKind][0]!);
       setNeedsAllow(pending ? true : null);
       setArm(pending ? { cardId: pending.cardId, calls: pending.calls, armed: false } : null);
-      setParts(pending ? (pending.parts ?? [{ cardId: pending.cardId, calls: pending.calls, armed: false }]) : []);
       setBusy(null);
       setError(null);
       setVault(null);
@@ -193,36 +168,23 @@ export function ArmTray({
       void wallet.refresh();
     });
 
-  /** Confirm every card of the flow that is not armed yet (the api checks the vault now allows its stock). */
-  async function confirmAll(all: ArmPart[], txIds: string[], alive: () => boolean): Promise<boolean> {
-    for (const part of all) {
-      if (part.armed) continue;
-      await api(`/cards/${part.cardId}/confirm`, "POST", { txIds });
-      if (!alive()) return false;
-    }
-    return true;
-  }
-
-  /** Ask the api for each card and the calls it needs signed; a pending flow already has them. */
+  /** Ask the api for the card and the calls it needs signed; a pending card already has them. */
   const prepare = (after: Key) =>
     task("Preparing", async (alive) => {
       let result = arm;
-      let all = parts;
       if (!result) {
-        all = [...parts];
-        for (const r of requests.slice(all.length)) {
-          const made = await api<{ card: { id: string; status: string }; calls: Call[] }>(r.request.path, "POST", r.request.body);
-          all.push({ cardId: made.card.id, calls: made.calls, armed: made.card.status === "armed" });
-          if (!alive()) return;
-          setParts([...all]);
-        }
-        result = { cardId: all[0]!.cardId, calls: all.flatMap((p) => p.calls), armed: all.every((p) => p.armed) };
+        const r = await api<{ card: { id: string; status: string }; calls: Call[] }>(request.path, "POST", request.body);
+        result = { cardId: r.card.id, calls: r.calls, armed: r.card.status === "armed" };
+        if (!alive()) return;
         setArm(result);
-        if (!result.armed) onPending({ cardId: result.cardId, calls: result.calls, ...(all.length > 1 ? { parts: all } : {}) });
+        if (!result.armed) onPending({ cardId: result.cardId, calls: result.calls });
       }
       if (result.armed || result.calls.length === 0) {
-        if (!result.armed && !(await confirmAll(all, [], alive))) return;
-        markArmed(all);
+        if (!result.armed) {
+          await api(`/cards/${result.cardId}/confirm`, "POST", { txIds: [] });
+          if (!alive()) return;
+        }
+        markArmed(result.cardId);
         setNeedsAllow(false);
         go(after);
         return;
@@ -231,11 +193,11 @@ export function ArmTray({
       go("allow");
     });
 
-  function markArmed(all: ArmPart[]) {
+  function markArmed(cardId: string) {
     setCelebrate((c) => ({ ...c, card: claimFirst(wallet.me?.accountId, "card") }));
     onPending(null);
-    all.forEach((p, i) => onArmed(p.cardId, requests[i]!.request));
-    toast({ title: `${symbols} ${all.length > 1 ? "cards" : "card"} armed`, view: theVault ? { href: theVault.url, label: "Vault" } : undefined });
+    onArmed(cardId);
+    toast({ title: `${tokenSymbol} card armed`, view: theVault ? { href: theVault.url, label: "Vault" } : undefined });
   }
 
   const signAllow = (after: Key) =>
@@ -251,8 +213,9 @@ export function ArmTray({
         if (!alive()) return;
       }
       setBusy("Confirming");
-      if (!(await confirmAll(parts, txIds, alive))) return;
-      markArmed(parts);
+      await api(`/cards/${arm.cardId}/confirm`, "POST", { txIds });
+      if (!alive()) return;
+      markArmed(arm.cardId);
       go(after);
     });
 
@@ -277,7 +240,6 @@ export function ArmTray({
   }
 
   const copy = armCopy(request, tokenSymbol);
-  const many = more.length > 0;
   const me = wallet.me;
   const allowCall = arm?.calls[0] ?? null;
   const parsedLimits = parseLimits(limits.perTrade, limits.daily);
@@ -340,12 +302,10 @@ export function ArmTray({
       illustration: "card-armed",
       content: (
         <div>
-          {requests.map((r) => (
-            <p key={r.tokenSymbol} className={cx("text-[17px] leading-[1.4] tracking-[-0.01em] text-[var(--tx-ink)]", many && "mt-2 first:mt-0")}>
-              {armCopy(r.request, r.tokenSymbol).sentence}
-              <TestStockTag symbol={r.tokenSymbol} />
-            </p>
-          ))}
+          <p className="text-[17px] leading-[1.4] tracking-[-0.01em] text-[var(--tx-ink)]">
+            {copy.sentence}
+            <TestStockTag symbol={tokenSymbol} />
+          </p>
           {copy.source ? <p className="mt-2 text-[13px] leading-[1.4] text-[var(--tx-sub)]">{copy.source}</p> : null}
           <dl className="tx-rows mt-5">
             <div className="tx-row">
@@ -370,11 +330,11 @@ export function ArmTray({
           <Disclaimers className="mt-4 text-[12px] leading-[16px] text-[var(--tx-sub)]" />
         </div>
       ),
-      primary: busy ? { label: busy, loading: true } : { label: request.suggested ? "Accept and arm" : many ? `Arm ${requests.length} cards` : "Arm card", onClick: () => prepare("armed") },
+      primary: busy ? { label: busy, loading: true } : { label: request.suggested ? "Accept and arm" : "Arm card", onClick: () => prepare("armed") },
     },
     allow: {
       key: `allow-${busy ?? (error ? "error" : "review")}`,
-      title: `Allow ${symbols}`,
+      title: `Allow ${tokenSymbol}`,
       illustration: busy === null && !error ? "card-armed" : undefined,
       content: allowCall ? (
         (signingView(allowTotal, allowTxs.length) ??
@@ -388,9 +348,9 @@ export function ArmTray({
           <TxReview
             calls={arm?.calls ?? [allowCall]}
             payer={me?.accountId ?? null}
-            notes={many ? undefined : { token: `${request.draft.action.tokenOut}, ${tokenSymbol}` }}
+            notes={{ token: `${request.draft.action.tokenOut}, ${tokenSymbol}` }}
             txIds={allowTxs}
-            note={allowDone ? (many ? "Signed. Your vault allows these stocks." : "Signed. Your vault allows this stock.") : `Your vault only trades stocks you allow. Your wallet signs this call and pays its fee. ${DISCLAIMER_TEST_TOKENS} ${DISCLAIMER_NO_ADVICE}`}
+            note={allowDone ? "Signed. Your vault allows this stock." : `Your vault only trades stocks you allow. Your wallet signs this call and pays its fee. ${DISCLAIMER_TEST_TOKENS} ${DISCLAIMER_NO_ADVICE}`}
           />
         )))
       ) : (
@@ -427,11 +387,11 @@ export function ArmTray({
     },
     armed: {
       key: "armed",
-      title: many ? `${requests.length} cards armed` : `${tokenSymbol} card armed`,
+      title: `${tokenSymbol} card armed`,
       content: (
         <TxSuccess
           illustration="card-armed"
-          text={many ? requests.map((r) => armCopy(r.request, r.tokenSymbol).sentence).join(" ") : copy.sentence}
+          text={copy.sentence}
           eth={fundTx ? Number(parseAmount(fund).ok ? fund : 0) || null : null}
           txIds={[...allowTxs, ...(fundTx ? [fundTx] : [])]}
           confetti={celebrate.card}

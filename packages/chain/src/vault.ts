@@ -1,7 +1,6 @@
-import { encodeDeployData, getContractAddress, type Hex } from "viem";
+import { encodeDeployData, type Hex } from "viem";
 import { walletAbi } from "./abi.js";
 import { BASE_SEPOLIA_CHAIN_ID, publicClient, type Address, type ChainClient } from "./env.js";
-import { findDeployBlock } from "./logs.js";
 import { VAULT_BYTECODE } from "./vault-bytecode.js";
 
 export { VAULT_BYTECODE };
@@ -108,39 +107,8 @@ export async function verifyVaultDeployment(expect: VaultExpectation, client: Ch
   const [owner, agent, router, weth] = await Promise.all([read("owner"), read("agent"), read("router"), read("weth")]);
   if (!same(owner, expect.owner)) throw new VaultVerifyError("wrong_owner", "That vault is owned by a different wallet than the one you are signed in with.");
   if (!same(agent, expect.agent)) throw new VaultVerifyError("wrong_agent", "That vault's agent is not Alter's agent.");
-  if (!same(router, expect.router)) throw new VaultVerifyError("wrong_router", "That vault uses a different trade router than Alter's.");
+  if (!same(router, expect.router)) throw new VaultVerifyError("wrong_router", "That vault uses a different swap router than Alter's.");
   if (!same(weth, expect.weth)) throw new VaultVerifyError("wrong_weth", "That vault uses a different WETH than Alter's.");
 
   return { address: expect.vaultAddress.toLowerCase() as Address, txHash: expect.txHash, blockNumber: receipt.blockNumber };
-}
-
-/** How many of the owner's latest transactions findOwnerVault looks through for the vault deploy. */
-export const OWNER_VAULT_NONCE_SCAN = 200;
-
-/**
- * Find the vault an owner already deployed, from the chain alone (no database): a vault is created straight from the owner's
- * wallet, so its address is fixed by (owner, nonce). Each of the owner's latest nonces is turned into that address, and the first
- * with Alter vault code that passes verifyVaultDeployment (right owner, agent, router and WETH) is the answer, newest first.
- * Returns null when there is none. Reads only.
- */
-export async function findOwnerVault(
-  expect: Omit<VaultExpectation, "vaultAddress" | "txHash">,
-  client: ChainClient = publicClient(),
-): Promise<VerifiedVault | null> {
-  const count = await client.getTransactionCount({ address: expect.owner });
-  for (let nonce = count - 1; nonce >= Math.max(0, count - OWNER_VAULT_NONCE_SCAN); nonce--) {
-    const candidate = getContractAddress({ from: expect.owner, nonce: BigInt(nonce) });
-    const code = await client.getCode({ address: candidate });
-    if (!code || code === "0x") continue;
-    const block = await findDeployBlock(candidate, client);
-    const { transactions } = await client.getBlock({ blockNumber: block, includeTransactions: true });
-    const tx = transactions.find((t) => same(t.from, expect.owner) && t.nonce === nonce && t.to === null);
-    if (!tx) continue;
-    try {
-      return await verifyVaultDeployment({ ...expect, vaultAddress: candidate.toLowerCase() as Address, txHash: tx.hash }, client);
-    } catch (err) {
-      if (!(err instanceof VaultVerifyError)) throw err;
-    }
-  }
-  return null;
 }

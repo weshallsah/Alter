@@ -49,7 +49,7 @@ describe("refreshCoach", () => {
   async function refusal(cardId: string, failedCheck: string, explanation: string, checks: { name: string; pass: boolean; detail: string }[] = []) {
     const [intent] = await db.db
       .insert(schema.intents)
-      .values({ cardId, tokenIn: "ETH", tokenOut: AAPL, tokenOutSymbol: "tAAPL", amountIn: "0.01", expectedSlippageBps: 3280, hash: `h${Math.random()}`, reason: "r" })
+      .values({ cardId, tokenIn: "ETH", tokenOut: AAPL, tokenOutSymbol: "tAAPL", amountIn: 0.01, expectedSlippageBps: 3280, hash: `h${Math.random()}`, reason: "r" })
       .returning();
     await db.db.insert(schema.decisions).values({ intentId: intent!.id, verdict: "refuse", failedCheck, checks: checks as never, charterHash: "h", explanation, createdAt: new Date(NOW.getTime() - 60_000) });
   }

@@ -1,10 +1,9 @@
 import { randomBytes } from "node:crypto";
-import { getHistory, getToken } from "@alter/chain";
+import { getHistory } from "@alter/chain";
 import { exitIfMissingInProduction, loadRootEnv } from "@alter/chain/node-env";
 import { createDb, requireDatabaseUrl } from "@alter/db";
 import { buildApp } from "./app.js";
 import { vaultScanOptions } from "./chain.js";
-import { readDemoTokens } from "./routes/demo-tokens.js";
 import { withRecordedPrices } from "./history.js";
 import { ExtractionSchema, compilePrompt } from "./compile.js";
 import { chatModelFromEnv } from "./llm/chat.js";
@@ -33,14 +32,7 @@ const app = buildApp({
   checkDb: db.ping,
   db: db.db,
   sessionSecret,
-  history: async (vault, owner) => {
-    // The owner's wallet is read for the stock tokens the app offers (docs/base/deployed.json).
-    const tokens = owner ? await Promise.all(readDemoTokens().map((t) => getToken(t.address))) : [];
-    // With an explorer key the wallet's whole history is read; without, recent blocks only.
-    const explorer = process.env.BASESCAN_API_KEY ? { apiKey: process.env.BASESCAN_API_KEY } : undefined;
-    const wallet = owner && tokens.length ? { owner, tokens: tokens.map((t) => ({ address: t.address, decimals: t.decimals })), explorer } : undefined;
-    return withRecordedPrices(db.db, await getHistory(vault, { ...(vault ? await scan(vault) : {}), wallet }));
-  },
+  history: async (vault) => withRecordedPrices(db.db, await getHistory(vault, await scan(vault))),
   word: process.env.LLM_API_KEY
     ? async (habit, symbol, sentence) => (await completeJson(WordingSchema, wordingPrompt(habit, symbol, sentence))).sentence
     : undefined,

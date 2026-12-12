@@ -2,7 +2,7 @@ import type { Address, PoolState, WalletState } from "@alter/chain";
 import { createDb, createTestDatabase, schema, type TestDatabase } from "@alter/db";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ASK_EXPIRED_NOTE, LockLost, pausesOnceCard, TICK_LOCK_KEY, tick, type AgentDeps, type AgentWalletClient, type ChainOps } from "./agent.js";
+import { ASK_EXPIRED_NOTE, LockLost, TICK_LOCK_KEY, tick, type AgentDeps, type AgentWalletClient, type ChainOps } from "./agent.js";
 
 const ACME = "0x00000000000000000000000000000000000000a1";
 const OTHER = "0x00000000000000000000000000000000000000a2";
@@ -628,91 +628,6 @@ describe("worker tick with per-user vaults", () => {
     expect(rows.filter((r) => r.cardId === sameDip.id)).toHaveLength(1);
     expect(rows.filter((r) => r.cardId === newDip.id)).toHaveLength(2);
     expect(calls.swaps).toEqual([]);
-  });
-
-  describe("one-shot cards (Watch, docs/watch/contract.md §3; green at stage 6)", () => {
-    it("pausesOnceCard: an ask or a sent trade that did not revert pauses; a revert or a refusal does not", () => {
-      expect(pausesOnceCard({ verdict: "allow", txId: hash(1), txStatus: "success" })).toBe(true);
-      expect(pausesOnceCard({ verdict: "allow", txId: hash(1), txStatus: "UNKNOWN" })).toBe(true);
-      expect(pausesOnceCard({ verdict: "ask", txId: null, txStatus: null })).toBe(true);
-      expect(pausesOnceCard({ verdict: "allow", txId: hash(1), txStatus: "reverted" })).toBe(false);
-      expect(pausesOnceCard({ verdict: "allow", txId: "", txStatus: "reverted" })).toBe(false);
-      expect(pausesOnceCard({ verdict: "refuse", txId: null, txStatus: null })).toBe(false);
-    });
-
-    /** A card with `once` set; red with "not implemented" until the stage 6 migration adds cards.once. */
-    async function addOnceCard(owner: string) {
-      if (!("once" in schema.cards)) throw new Error("not implemented: cards.once (contract §3, stage 6)");
-      const card = await addCard(owner);
-      await db.db.update(schema.cards).set({ once: true } as never).where(eq(schema.cards.id, card.id));
-      return card;
-    }
-    const statusOf = async (id: string) => (await db.db.select().from(schema.cards).where(eq(schema.cards.id, id)))[0]!.status;
-    const decisionsOf = async (cardId: string) => [...(await decisionsByCard()).values()].filter((d) => d.cardId === cardId);
-
-    it("a once card trades once: 1 decision with a txId, the card is paused, and a second move sends nothing", async () => {
-      await addVault(A);
-      await addCharter(A.owner, 0.002);
-      const card = await addOnceCard(A.owner);
-      await seedRise();
-      const { ops, calls } = fakeChain(new Map([[A.vault, wallet(A.vault)]]));
-
-      await tick(deps(ops));
-      expect(await decisionsOf(card.id)).toEqual([expect.objectContaining({ verdict: "allow", txId: hash(1) })]);
-      expect(await statusOf(card.id)).toBe("paused");
-
-      // A second move: the card is paused, so it is not evaluated and nothing is sent.
-      await db.db.insert(schema.pricePoints).values({ tokenId: ACME, price: 0.0000196, reserveEth: "1", reserveToken: "1", at: new Date(Date.now() - 60_000) });
-      await tick(deps(ops));
-      expect(calls.swaps).toHaveLength(1);
-      const rows = await db.db.select({ cardId: schema.intents.cardId }).from(schema.decisions).innerJoin(schema.intents, eq(schema.decisions.intentId, schema.intents.id));
-      expect(rows.filter((r) => r.cardId === card.id)).toHaveLength(1);
-    });
-
-    it("a once card whose trade timed out (UNKNOWN) is paused: a sent trade may have gone through", async () => {
-      await addVault(A);
-      await addCharter(A.owner, 0.002);
-      const card = await addOnceCard(A.owner);
-      await seedRise();
-      const { ops } = fakeChain(new Map([[A.vault, wallet(A.vault)]]));
-      ops.swap = async () => ({ ok: false, txId: hash(5), status: "UNKNOWN", error: "timeout" });
-      await tick(deps(ops));
-      expect(await statusOf(card.id)).toBe("paused");
-    });
-
-    it("a once card that asked the owner is paused", async () => {
-      await addVault(B);
-      await addCharter(B.owner, 0.0005);
-      const card = await addOnceCard(B.owner);
-      await seedRise();
-      const { ops } = fakeChain(new Map([[B.vault, wallet(B.vault)]]));
-      await tick(deps(ops));
-      expect(await decisionsOf(card.id)).toEqual([expect.objectContaining({ verdict: "ask" })]);
-      expect(await statusOf(card.id)).toBe("paused");
-    });
-
-    it("after a revert, a once card stays armed", async () => {
-      await addVault(A);
-      await addCharter(A.owner, 0.002);
-      const card = await addOnceCard(A.owner);
-      await seedRise();
-      const { ops } = fakeChain(new Map([[A.vault, wallet(A.vault)]]));
-      ops.swap = async () => ({ ok: false, txId: hash(7), status: "reverted", revert: "OverDailyCap(1, 1)" });
-      await tick(deps(ops));
-      expect(await statusOf(card.id)).toBe("armed");
-    });
-
-    it("after a Charter refusal (today's cap), a once card stays armed", async () => {
-      await addVault(B);
-      await addCharter(B.owner, 0.002);
-      const card = await addOnceCard(B.owner);
-      await seedRise();
-      const { ops, calls } = fakeChain(new Map([[B.vault, wallet(B.vault, { spentToday: (ETH * 95n) / 10_000n })]]));
-      await tick(deps(ops));
-      expect(await decisionsOf(card.id)).toEqual([expect.objectContaining({ verdict: "refuse", failedCheck: "daily_cap" })]);
-      expect(await statusOf(card.id)).toBe("armed");
-      expect(calls.swaps).toEqual([]);
-    });
   });
 
   describe("approvals", () => {

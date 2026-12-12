@@ -171,15 +171,11 @@ describe("GET /habits", () => {
     expect((await s.anon("/habits?account=12345")).statusCode).toBe(400);
   });
 
-  it("reads the wallet alone for an account without a vault", async () => {
-    const calls: unknown[][] = [];
-    const empty = { source: "live", trades: [], pricesByToken: {}, from: "2026-12-01T00:00:00.000Z", to: "2026-12-01T00:00:00.000Z", seededTxIds: [] } as HistoryResult;
-    const s = await setup(empty, undefined, { history: async (...args) => (calls.push(args), empty) });
-    const account = tokenAddr(0x77);
-    const res = await s.anon(`/habits?account=${account}`);
+  it("has nothing to read for an account without a vault", async () => {
+    const s = await setup(dipHistory(8));
+    const res = await s.anon(`/habits?account=${tokenAddr(0x77)}`);
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({ tradeCount: 0, habits: [] });
-    expect(calls).toEqual([[null, account.toLowerCase()]]);
   });
 });
 

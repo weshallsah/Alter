@@ -51,17 +51,3 @@ export function readListedTokens(env: NodeJS.ProcessEnv = process.env): ListedTo
   }
   return out;
 }
-
-/** Watch's settings (docs/watch/contract.md §5). STUB (stage 3): stage 6 implements. */
-export interface WatchConfig {
-  intervalMs: number;
-  model: string;
-  dailyUsd: number;
-  scoring: boolean;
-  fixtures: boolean;
-  fixtureOwner: string | null;
-  demoTokensFile: string;
-}
-export function readWatchConfig(_env: NodeJS.ProcessEnv = process.env): WatchConfig | { error: string } {
-  throw new Error("not implemented: readWatchConfig");
-}

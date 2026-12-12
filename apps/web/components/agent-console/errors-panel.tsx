@@ -12,7 +12,7 @@ import { Empty, Sentence, StepIcon } from "./ui";
 
 const CATEGORIES: { id: ErrorCategory; label: string }[] = [
   { id: "rpc", label: "RPC" },
-  { id: "swap", label: "Trade" },
+  { id: "swap", label: "Swap" },
   { id: "other", label: "Other" },
 ];
 

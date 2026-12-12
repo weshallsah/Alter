@@ -533,7 +533,7 @@ function chatTools(deps: AppDeps, account: string, inject: Inject) {
       if (!vaultRow) return fail("The owner has no vault yet, so there is no trade history to replay.");
       let history;
       try {
-        history = await deps.history(vaultRow.address as Address, vaultRow.ownerEvm as Address);
+        history = await deps.history(vaultRow.address as Address);
       } catch {
         return fail("The trade history could not be read from Base Sepolia just now.");
       }

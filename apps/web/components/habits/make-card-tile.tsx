@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ArmTray, type PendingArm } from "@/components/arm/arm-tray";
-import type { ArmRequest } from "@/components/arm/model";
 import { customArmRequest } from "@/components/arm/model";
 import { Tile, TileHead } from "@/components/dashboard/tile";
 import { cx } from "@/lib/cx";
@@ -59,9 +58,8 @@ export function MakeCardBody({
   armedKey?: string | null;
 }) {
   const [form, setForm] = useState<MakeCardForm>(initial);
-  // The requests armed from here (one key per stock), until the card list shows them.
-  const [armedHere, setArmedHere] = useState<string[]>(savedKey ? [savedKey] : []);
-  // Several test stocks at once: the first drives the form above; all of them arm together from one button.
+  const [armedHere, setArmedHere] = useState<string | null>(savedKey ?? null);
+  // Several test stocks at once: the first drives the form above, each further one gets its own Arm button below.
   const [selected, setSelected] = useState<string[]>([]);
   const [demo, setDemo] = useState<DemoToken[]>([]);
   useEffect(() => {
@@ -79,21 +77,21 @@ export function MakeCardBody({
   const parsed = parseMakeCard(form, pool.state === "ready" ? pool.symbol : listed);
   const card = parsed.ok ? parsed : DEFAULT_CARD.ok ? DEFAULT_CARD : null;
   if (!card) return null;
-  const main: Item = { ...itemFor(account, cards, card.draft, card.sentence, card.tokenSymbol, armedHere), ok: parsed.ok };
-  // The same numbers for every further stock picked.
-  const extras: Item[] = selected
-    .filter((a) => a !== form.token.trim().toLowerCase())
-    .flatMap((address) => {
-      const p = parseMakeCard({ ...form, token: address }, demo.find((t) => t.address === address)?.symbol);
-      return p.ok ? [{ ...itemFor(account, cards, p.draft, p.sentence, p.tokenSymbol, armedHere), ok: true }] : [];
-    });
-  const items = [main, ...extras];
-  // Only the stocks not armed yet go in the flow; all armed shows "Armed".
-  const toArm = items.filter((i) => !i.armed);
-  const lead = toArm[0] ?? main;
-  const armed = parsed.ok && toArm.length === 0;
-  // Stable while the stocks picked stay the same, so arming one of them does not restart the flow.
-  const key = items.map((i) => i.key).join("||");
+  const request = customArmRequest(card.draft, card.sentence);
+  const key = `${account}|${JSON.stringify(request.body)}`;
+  const d = card.draft;
+  // Your cards with exactly these numbers decide; until the list shows one, a card armed here just now counts.
+  const same = (cards ?? []).filter(
+    (c) =>
+      c.action.tokenOut === d.action.tokenOut &&
+      sideOf(c.action) === sideOf(d.action) &&
+      sizeOf(c.action) === sizeOf(d.action) &&
+      c.conditions.priceChangePct === d.conditions.priceChangePct &&
+      c.conditions.windowMin === d.conditions.windowMin &&
+      c.conditions.minMinutesSinceLastTrade === d.conditions.minMinutesSinceLastTrade &&
+      c.conditions.maxExposurePct === d.conditions.maxExposurePct,
+  );
+  const armed = parsed.ok && (same.length > 0 ? same.some((c) => c.status === "armed") : armedHere === key);
   const set = (k: keyof MakeCardForm) => (v: string) => setForm((f) => ({ ...f, [k]: v }));
   const sell = form.side === "sell";
   const rise = form.rise ?? sell;
@@ -157,22 +155,11 @@ export function MakeCardBody({
         {sell ? " A sale counts the ETH it brings against your per-trade limit and daily cap, and needs a vault made since selling was added." : ""}
       </p>
       <div className={cx(narrow ? "mt-5" : "mt-6 sm:max-w-[320px]")}>
-        {extras.length > 0 ? (
-          <ul className="mb-3 grid gap-1 px-1 text-[13px] leading-[18px] text-sub" data-testid="combined-arm-list">
-            {items.map((i) => (
-              <li key={i.key}>
-                {i.sentence}
-                {i.armed ? " Armed." : ""}
-              </li>
-            ))}
-          </ul>
-        ) : null}
         <ArmTray
           key={key}
-          request={lead.request}
-          tokenSymbol={lead.tokenSymbol}
-          more={toArm.slice(1).map((i) => ({ request: i.request, tokenSymbol: i.tokenSymbol }))}
-          label={toArm.length > 1 ? `Arm ${toArm.length} cards` : extras.length > 0 ? `Arm for ${lead.tokenSymbol}` : "Arm your card"}
+          request={request}
+          tokenSymbol={card.tokenSymbol}
+          label="Arm your card"
           armed={armed}
           disabledReason={blocked}
           pending={pendings[key] ?? null}
@@ -184,29 +171,53 @@ export function MakeCardBody({
               return next;
             })
           }
-          onArmed={(cardId, req) => {
-            const k = `${account}|${JSON.stringify(req.body)}`;
-            setArmedHere((list) => [...list, k]);
-            onArmed(cardId, k);
+          onArmed={(cardId) => {
+            setArmedHere(key);
+            onArmed(cardId, key);
           }}
         />
+        {selected
+          .filter((a) => a !== form.token.trim().toLowerCase())
+          .map((address) => (
+            <ExtraArm
+              key={address}
+              account={account}
+              cards={cards}
+              form={{ ...form, token: address }}
+              symbol={demo.find((t) => t.address === address)?.symbol}
+              pendings={pendings}
+              setPendings={setPendings}
+              onArmed={onArmed}
+            />
+          ))}
       </div>
     </>
   );
 }
 
-interface Item {
-  request: ArmRequest;
-  tokenSymbol: string;
-  sentence: string;
-  key: string;
-  armed: boolean;
-  ok: boolean;
-}
-
-/** One stock's request, its key, and whether it is armed: by your cards with exactly these numbers, or, until the list shows one, armed here just now. */
-function itemFor(account: string, cards: CardRow[] | null, d: CardDraftOf, sentence: string, tokenSymbol: string, armedHere: string[]): Omit<Item, "ok"> {
-  const request = customArmRequest(d, sentence);
+/** One more token for the same habit: the same numbers as the form, armed on its own (each token is allowed on its own in the owner's wallet). */
+function ExtraArm({
+  account,
+  cards,
+  form,
+  symbol,
+  pendings,
+  setPendings,
+  onArmed,
+}: {
+  account: string;
+  cards: CardRow[] | null;
+  form: MakeCardForm;
+  symbol?: string;
+  pendings: Record<string, PendingArm>;
+  setPendings: (fn: (all: Record<string, PendingArm>) => Record<string, PendingArm>) => void;
+  onArmed: (cardId: string, key: string) => void;
+}) {
+  const [armedHere, setArmedHere] = useState<string | null>(null);
+  const parsed = parseMakeCard(form, symbol);
+  if (!parsed.ok) return null;
+  const d = parsed.draft;
+  const request = customArmRequest(d, parsed.sentence);
   const key = `${account}|${JSON.stringify(request.body)}`;
   const same = (cards ?? []).filter(
     (c) =>
@@ -218,8 +229,31 @@ function itemFor(account: string, cards: CardRow[] | null, d: CardDraftOf, sente
       c.conditions.minMinutesSinceLastTrade === d.conditions.minMinutesSinceLastTrade &&
       c.conditions.maxExposurePct === d.conditions.maxExposurePct,
   );
-  const armed = same.length > 0 ? same.some((c) => c.status === "armed") : armedHere.includes(key);
-  return { request, tokenSymbol, sentence, key, armed };
+  const armed = same.length > 0 ? same.some((c) => c.status === "armed") : armedHere === key;
+  return (
+    <div className="mt-3" data-testid={`extra-arm-${parsed.tokenSymbol}`}>
+      <p className="px-1 pb-2 text-[13px] leading-[18px] text-sub">{parsed.sentence}</p>
+      <ArmTray
+        key={key}
+        request={request}
+        tokenSymbol={parsed.tokenSymbol}
+        label={`Arm for ${parsed.tokenSymbol}`}
+        armed={armed}
+        disabledReason={null}
+        pending={pendings[key] ?? null}
+        onPending={(p) =>
+          setPendings((all) => {
+            const next = { ...all };
+            if (p) next[key] = p;
+            else delete next[key];
+            return next;
+          })
+        }
+        onArmed={(cardId) => {
+          setArmedHere(key);
+          onArmed(cardId, key);
+        }}
+      />
+    </div>
+  );
 }
-
-type CardDraftOf = Parameters<typeof customArmRequest>[0];

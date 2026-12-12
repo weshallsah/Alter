@@ -18,7 +18,7 @@ export function vaultDeployArgs(input: VaultDeployInput): VaultDeployArgs {
   const router = input.router ?? V2_ROUTER_ADDRESS;
   const weth = input.weth ?? WETH_ADDRESS;
   if (!input.agent || !ADDRESS.test(input.agent)) throw new Error("Alter's agent account isn't available yet, so no vault was made. Try again in a moment.");
-  if (!router || !ADDRESS.test(router)) throw new Error("The trade router isn't configured on this server (NEXT_PUBLIC_V2_ROUTER), so no vault was made.");
+  if (!router || !ADDRESS.test(router)) throw new Error("The swap router isn't configured on this server (NEXT_PUBLIC_V2_ROUTER), so no vault was made.");
   if (!ADDRESS.test(weth)) throw new Error("The WETH address is not valid, so no vault was made.");
   const perTradeLimit = ethToWei(input.perTradeEth);
   const dailyCap = ethToWei(input.dailyEth);

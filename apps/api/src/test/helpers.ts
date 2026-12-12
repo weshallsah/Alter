@@ -14,7 +14,7 @@ export const RELAXED = Object.fromEntries(Object.keys(DEFAULT_LIMITS).map((n) =>
 export const SECRET = "test-session-secret-0123456789abcdef";
 
 /** A lowercase token address from a small number, for tests that need several. */
-export const tokenAddr = (n: number): string => `0x${n.toString(16).padStart(40, "0")}`;
+export const tokenAddr = (n: number): `0x${string}` => `0x${n.toString(16).padStart(40, "0")}`;
 /** A fake transaction hash from a small number. */
 export const txHash = (n: number): string => `0x${n.toString(16).padStart(64, "0")}`;
 export const TOKEN = tokenAddr(0xa11ce);
@@ -118,10 +118,6 @@ export function fakeChain() {
   const ops: Partial<ChainOps> = {
     async verifyVault(expect) {
       return verifyVaultDeployment(expect, client);
-    },
-    // Nothing is found on chain unless a test replaces this.
-    async findOwnerVault() {
-      return null;
     },
     async readWallet(address): Promise<WalletState> {
       const v = vault(address);

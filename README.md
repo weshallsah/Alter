@@ -31,18 +31,18 @@ Alter's first version (the habits-as-cards idea, the vault and the allow / ask /
 - **Ported to Base.** The chain layer was rewritten with viem. `AlterVault` now trades through Uniswap V2 on Base Sepolia, the owner deploys and signs everything from their own wallet (browser wallets or WalletConnect), and sign-in is EIP-191.
 - **Stock tokens.** Three labelled test stock tokens and their pools. Symbols and decimals come from the Coinbase Tokenized Stocks API, and reference prices come from Chainlink feeds on Base mainnet (read-only).
 - **Buy and sell.** The vault gained `sell()` and `ownerSell()`, and a sale is held to the same limits as a buy.
-- **Exit plans.** For each stock you hold, Alter suggests a take-profit and a stop-loss priced against what you actually paid (first in, first out from your own trades), so selling becomes a habit too.
-- **Watch.** Alter watches prices and free news for your stocks. When a price pattern and the news agree, it tells you what's likely and the move it would make, then does only what you answer.
 - **Coach.** Alter reads why your trades were refused (slippage, daily cap, limits) and tells you the one change that fixes it, as a one-click card edit.
-- **Chat.** Ask "why did you buy?" or "when should I sell tAAPL?" in chat, or ask it to make a card, deposit or change a limit. Every change still opens in your wallet for you to sign.
+- **Chat.** Ask "why did you buy?" in chat, or ask it to make a card, deposit or change a limit. Every change still opens in your wallet for you to sign.
 - **Base Builder Codes** (ERC-8021) on the agent's and the owner's transactions, when a code is set.
+
+**In progress** (on the `exits-watch-wip` branch): exit plans (take-profit and stop-loss priced against what you paid) and Watch (price patterns plus scored news, acting only on your answer).
 
 ## Using the app
 
 1. **Connect your wallet**, either a browser wallet (MetaMask, Rabby, Coinbase Wallet and others) or WalletConnect. The app switches you to Base Sepolia and refuses any other chain.
-2. **Habits** shows what Alter found in your trades, with an exit plan beside each stock you hold.
+2. **Habits** shows what Alter found in your trades.
 3. **Arm a card.** Create your vault from your wallet, allow the stock and deposit ETH. You can also build your own card and set every number yourself. At most 10 cards can be armed per owner.
-4. **Dashboard** shows the agent's trades as they happen, plus suggestions, watch alerts and coach fixes.
+4. **Dashboard** shows the agent's trades as they happen, plus suggestions and coach fixes.
 5. **Approvals** is where a trade over your limit waits for your OK. A request expires after 30 minutes.
 6. **Charter** holds your limits. Change them any time, from your wallet.
 7. **Chat** does what the app does, without leaving the conversation.
@@ -54,7 +54,7 @@ Turn on **advanced** in the account menu to see the agent console, a step-by-ste
 Three services run:
 
 - **web**: the app you click (Next.js).
-- **api**: sign-in, habits, cards, charter, approvals, exits, watch and chat.
+- **api**: sign-in, habits, cards, charter, approvals, coach and chat.
 - **worker**: the agent. It wakes up every 5 seconds.
 
 On each pass the worker reads the pool prices, checks every armed card and asks one function, `evaluate()` in `packages/core/src/evaluate.ts`, what to do. There are three answers:
@@ -67,11 +67,10 @@ Every decision, refusals included, is stored in an append-only `decisions` table
 
 ### Where the LLM is (and isn't)
 
-Habits, replays, exit plans, price patterns and every trade decision are plain, tested code. Claude only does the following, and none of it is required:
+Habits, replays, coach findings and every trade decision are plain, tested code. Claude only does the following, and none of it is required:
 
 - It words habits and coach findings.
 - It turns a rule you type into card fields, quoting your exact words, which you confirm before anything is armed.
-- It scores news headlines for Watch.
 - It powers chat.
 
 The worker never acts on free text, only on cards and orders you confirmed. Without `LLM_API_KEY` the app still works.
@@ -137,14 +136,13 @@ pnpm --filter @alter/web e2e                 # Playwright against a mock api
 |---|---|
 | `apps/web` | the app (Next.js 16) |
 | `apps/api` | REST api, scoped to the signed-in owner |
-| `apps/worker` | the agent loop, orders, approvals, watch |
-| `packages/core` | pure logic: habits, replay, `matchCard()`, `evaluate()`, exits, watch scoring |
+| `apps/worker` | the agent loop, orders, approvals, coach |
+| `packages/core` | pure logic: habits, replay, `matchCard()`, `evaluate()` |
 | `packages/chain` | viem helpers: prices, vault calls, log scanning, history |
 | `packages/db` | Drizzle schema; the decisions table is append-only |
-| `packages/llm` | the Claude provider |
 | `contracts` | `AlterVault.sol`, `TestStock.sol` and their tests |
 | `scripts` | Base deploy, verify, smoke and market-mover scripts |
-| `docs` | design notes for Base, exits, watch and coach; `docs/hedera` is the archive of the first version |
+| `docs` | design notes for Base and coach; `docs/hedera` is the archive of the first version |
 
 ## Disclosures
 

@@ -36,7 +36,7 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString
 
 function initialStages(): Stage[] {
   return [
-    { key: "history", label: "Finding the trades", state: "active", detail: null },
+    { key: "history", label: "Finding the swaps", state: "active", detail: null },
     { key: "prices", label: "Lining them up with stock prices", state: "waiting", detail: null },
     { key: "replay", label: "Looking for a pattern", state: "waiting", detail: null },
   ];
