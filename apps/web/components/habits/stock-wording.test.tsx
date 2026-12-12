@@ -28,9 +28,9 @@ describe("user-facing wording says stock, not token", () => {
     ];
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ tokens }), { status: 200, headers: { "content-type": "application/json" } })));
     const { container } = render(<TokenPicker value="" onChange={() => {}} selected={[A]} onSelectedChange={() => {}} pool={{ state: "idle" } as never} buyEth={null} />);
-    fireEvent.click(await screen.findByText("Another stock"));
+    fireEvent.click(await screen.findByText("Search stocks"));
     const seen = [container.textContent ?? "", ...[...container.querySelectorAll("[aria-label],[placeholder]")].map((e) => `${e.getAttribute("aria-label")} ${e.getAttribute("placeholder")}`)].join(" | ");
-    expect(seen).toContain("Stock address");
+    expect(seen).toContain("Search a stock by name");
     expect(standalone(seen)).toEqual([]);
   });
 

@@ -37,11 +37,17 @@ describe("TokenPicker", () => {
     await waitFor(() => expect(screen.getByPlaceholderText("0x…")).toBeTruthy());
   });
 
-  it("keeps 'Another stock' for any other address", async () => {
-    mockTokens([{ symbol: "tAAPL", name: "Test AAPL", address: A }]);
-    render(<TokenPicker value="" onChange={() => {}} pool={pool} buyEth={null} />);
-    fireEvent.click(await screen.findByText("Another stock"));
-    expect(screen.getByPlaceholderText("0x…")).toBeTruthy();
+  it("searches stocks by name and picks one that has a test version", async () => {
+    const hits = { stocks: [{ ticker: "AAPL", name: "Apple Inc.", testnetAddress: A, testnetSymbol: "tAAPL" }, { ticker: "RKT", name: "Rocket Companies, Inc." }] };
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => new Response(JSON.stringify(String(url).includes("/stocks") ? hits : { tokens: [{ symbol: "tAAPL", name: "Test AAPL", address: A }] }), { status: 200, headers: { "content-type": "application/json" } })));
+    const onChange = vi.fn();
+    render(<TokenPicker value="" onChange={onChange} pool={pool} buyEth={null} />);
+    fireEvent.click(await screen.findByText("Search stocks"));
+    fireEvent.change(screen.getByLabelText("Search stocks by name"), { target: { value: "app" } });
+    const row = await screen.findByText("Apple Inc.");
+    fireEvent.click(row);
+    expect(onChange).toHaveBeenCalledWith(A);
+    expect((screen.getByText("Rocket Companies, Inc.").closest("button") as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("with several selected: tokens are checkboxes, toggling reports the list and the first one", async () => {

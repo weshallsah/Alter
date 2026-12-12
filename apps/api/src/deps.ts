@@ -40,6 +40,7 @@ export interface AppDeps {
   /** Display-only real stock reference prices (Base mainnet Chainlink, read-only). Defaults to the live cached reader. */
   referencePrices?: () => Promise<ReferencePrice[]>;
   /** The deployed test tokens the app offers (defaults to docs/base/deployed.json). */
+  stockCatalog?: () => Promise<Array<{ ticker: string; name: string; iconUrl?: string }>>;
   demoTokens?: () => Array<{ symbol: string; name: string; address: string }>;
   logger?: boolean;
   /** GET /agent/stream: how often it polls agent_events, its heartbeat, and when it ends so the browser reconnects. */

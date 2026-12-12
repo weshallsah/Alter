@@ -83,7 +83,14 @@ export function TokenPicker({
     };
   }, []);
   const chosen = tokens.find((t) => t.address === value.trim().toLowerCase());
-  const showAddress = tokens.length === 0 || other;
+  const showAddress = tokens.length === 0;
+  const pick = (address: string) => {
+    if (multi) {
+      const next = selected!.includes(address) ? selected!.filter((a) => a !== address) : [...selected!, address];
+      onSelectedChange!(next);
+      onChange(next[0] ?? "");
+    } else onChange(address);
+  };
 
   return (
     <div className={className}>
@@ -96,14 +103,7 @@ export function TokenPicker({
               role={multi ? "checkbox" : "radio"}
               aria-checked={multi ? selected!.includes(t.address) : chosen?.address === t.address}
               data-testid={`token-${t.symbol}`}
-              onClick={() => {
-                setOther(false);
-                if (multi) {
-                  const next = selected!.includes(t.address) ? selected!.filter((a) => a !== t.address) : [...selected!, t.address];
-                  onSelectedChange!(next);
-                  onChange(next[0] ?? "");
-                } else onChange(t.address);
-              }}
+              onClick={() => pick(t.address)}
               className={cx(
                 "h-[44px] rounded-full px-4 text-[15px] font-medium outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink",
                 (multi ? selected!.includes(t.address) : chosen?.address === t.address) ? "bg-ink text-white" : "bg-field text-ink",
@@ -113,10 +113,11 @@ export function TokenPicker({
             </button>
           ))}
           <button type="button" onClick={() => setOther((o) => !o)} className="h-[44px] rounded-full px-3 text-[13px] text-sub underline">
-            {other ? "Hide address" : "Another stock"}
+            {other ? "Hide search" : "Search stocks"}
           </button>
         </div>
       ) : null}
+      {other ? <StockSearch isPicked={(a) => (multi ? selected!.includes(a) : chosen?.address === a)} onPick={pick} /> : null}
       {chosen ? <p className="px-1 pt-2 text-[13px] leading-[18px] text-sub">{chosen.name}</p> : null}
       {showAddress ? <label className="flex h-[64px] items-center gap-3 rounded-[16px] bg-field px-4 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink">
         <span className="w-[112px] flex-none text-[13px] leading-[1.3] text-sub">Stock address</span>
@@ -136,6 +137,56 @@ export function TokenPicker({
       </p>
       {pool.state === "ready" ? <ReferencePrice symbol={pool.symbol} className="px-1" /> : null}
       <Disclaimers only={[1, 2, 3]} className="px-1 pt-1 text-[12px] leading-[16px] text-sub" />
+    </div>
+  );
+}
+
+interface StockHit {
+  ticker: string;
+  name: string;
+  testnetAddress?: string;
+  testnetSymbol?: string;
+}
+
+/** Search stocks by name (Coinbase's tokenized-stock list, through the API). Only stocks with a Base Sepolia test version can be picked. */
+function StockSearch({ onPick, isPicked }: { onPick: (address: string) => void; isPicked: (address: string) => boolean }) {
+  const [q, setQ] = useState("");
+  const [hits, setHits] = useState<StockHit[]>([]);
+  useEffect(() => {
+    let live = true;
+    const t = setTimeout(() => {
+      api<{ stocks: StockHit[] }>(`/stocks?q=${encodeURIComponent(q)}`).then((b) => live && setHits(b.stocks), () => live && setHits([]));
+    }, 200);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [q]);
+  return (
+    <div className="pt-2">
+      <input
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        aria-label="Search stocks by name"
+        placeholder="Search a stock by name, like Apple"
+        autoComplete="off"
+        className="h-[48px] w-full rounded-[16px] bg-field px-4 text-[16px] text-ink outline-none placeholder:text-grey focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+      />
+      <ul className="flex max-h-[240px] flex-col gap-1 overflow-y-auto pt-2" data-testid="stock-results">
+        {hits.map((h) => (
+          <li key={h.ticker}>
+            <button
+              type="button"
+              disabled={!h.testnetAddress}
+              onClick={() => h.testnetAddress && onPick(h.testnetAddress)}
+              className={cx("flex w-full items-center justify-between rounded-[12px] px-3 py-2 text-left text-[15px]", h.testnetAddress ? "text-ink hover:bg-field" : "cursor-not-allowed text-grey")}
+            >
+              <span>{h.name} <span className="text-sub">{h.ticker}</span></span>
+              <span className="text-[12px] text-sub">{h.testnetAddress ? (isPicked(h.testnetAddress) ? "Picked" : "Practice stock") : "Not on the test list yet"}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
