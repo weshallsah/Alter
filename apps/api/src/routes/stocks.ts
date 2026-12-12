@@ -19,9 +19,18 @@ let cache: { at: number; rows: Array<{ ticker: string; name: string; iconUrl?: s
 /** Coinbase's tokenized-stock list (public, no key), cached 10 minutes. Symbols are the ticker plus "c": AAPLc. */
 export async function fetchCatalog(fetcher: typeof fetch = fetch): Promise<Array<{ ticker: string; name: string; iconUrl?: string }>> {
   if (cache && Date.now() - cache.at < TTL_MS) return cache.rows;
-  const res = await fetcher(CATALOG_URL, { signal: AbortSignal.timeout(8000) });
-  if (!res.ok) throw new Error(`catalog ${res.status}`);
-  const body = (await res.json()) as { tokens?: Array<{ symbol?: unknown; name?: unknown; icon_url?: unknown }> };
+  const tokens: Array<{ symbol?: unknown; name?: unknown; icon_url?: unknown }> = [];
+  let page = "";
+  // One page holds about 500 stocks; follow the page token in case the list grows.
+  for (let i = 0; i < 5; i++) {
+    const res = await fetcher(`${CATALOG_URL}?page_size=1000${page ? `&page_token=${encodeURIComponent(page)}` : ""}`, { signal: AbortSignal.timeout(8000) });
+    if (!res.ok) throw new Error(`catalog ${res.status}`);
+    const part = (await res.json()) as { tokens?: typeof tokens; next_page_token?: string };
+    tokens.push(...(part.tokens ?? []));
+    if (!part.next_page_token) break;
+    page = part.next_page_token;
+  }
+  const body = { tokens };
   const rows = (body.tokens ?? [])
     .filter((t) => typeof t.symbol === "string" && typeof t.name === "string")
     .map((t) => ({
