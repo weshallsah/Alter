@@ -30,6 +30,10 @@ export type CardRow = typeof cards.$inferSelect;
 const CardParamsSchema = z.object({ id: z.uuid() });
 /** Pause or re-arm a card. Cards are created from a habit (habits.ts) or from a confirmed compile (POST /cards). */
 const StatusBodySchema = z.object({ status: z.enum(["armed", "paused"]) });
+/** The numbers an owner may change on a card they have: the move that fires it, its size (ETH per buy, % per sale), the wait. */
+const EditBodySchema = z.object({ priceChangePct: z.number().finite(), sizeAmount: z.number().finite(), minMinutesSinceLastTrade: z.number().int() }).strict();
+/** How a card's sentence starts: kept when its numbers change. */
+const SOURCE_PREFIX = /^(Made by you|Suggested by Alter|Learned from your trades): /;
 const CompileBodySchema = z.object({ text: z.string().trim().min(3).max(1000) });
 /**
  * A card the owner has read and confirmed. `confirmed: true` is the owner's act of
@@ -162,6 +166,24 @@ export async function createConfirmedCard(
     return out;
   });
   return { row, calls };
+}
+
+/**
+ * Give a card new numbers in place: the same floors as a new card, and an armed card may not become a copy of another
+ * armed one. Its sentence is written again from the new numbers, and `updatedAt` moves, so the agent's back-off for
+ * refusals of the old numbers starts over. Used by POST /cards/:id/edit and by the coach's resize.
+ */
+export async function saveCardNumbers(tx: Tx, accountId: string, current: CardRow, next: Pick<CardRow, "conditions" | "action">, tokenSymbol: string): Promise<CardRow> {
+  const sourceText = `${SOURCE_PREFIX.exec(current.sourceText)?.[0] ?? ""}${renderCard(next, tokenSymbol)}`;
+  const checked = CardInputSchema.safeParse({ sourceText, conditions: next.conditions, action: next.action });
+  if (!checked.success) throw new HttpError(400, plainIssues(checked.error).join(" "));
+  if (current.status === "armed") await assertCanArm(tx, accountId, checked.data, current.id);
+  const [updated] = await tx
+    .update(cards)
+    .set({ conditions: checked.data.conditions, action: checked.data.action, sourceText, updatedAt: new Date() })
+    .where(eq(cards.id, current.id))
+    .returning();
+  return updated!;
 }
 
 export const cardRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
@@ -299,6 +321,26 @@ export const cardRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
       if (current.status === "rejected") return current;
       const [updated] = await tx.update(cards).set({ status: "rejected", updatedAt: new Date() }).where(eq(cards.id, id)).returning();
       return updated!;
+    });
+    return { card: await present(row) };
+  });
+
+  /** Change a card's numbers (the Your cards pencil). Armed or paused cards only; it keeps its status. */
+  app.post("/cards/:id/edit", async (req) => {
+    const accountId = requireAccount(deps, req);
+    const { id } = CardParamsSchema.parse(req.params);
+    const body = EditBodySchema.safeParse(req.body);
+    if (!body.success) throw new HttpError(400, plainIssues(body.error).join(" "));
+    const e = body.data;
+    const row = await requireDb(deps).transaction(async (tx) => {
+      const current = await ownCard(tx, accountId, id);
+      if (current.status !== "armed" && current.status !== "paused") throw new HttpError(409, "Only a card that is on or paused can be changed.");
+      const sell = current.action.side === "sell";
+      // A buy fires on a drop and a sale on a rise: the sign follows the card, not the request.
+      const move = Math.abs(e.priceChangePct) * (sell ? 1 : -1);
+      const action = sell ? { ...current.action, sellPct: e.sizeAmount } : { ...current.action, sizeAmount: e.sizeAmount };
+      const conditions = { ...current.conditions, priceChangePct: move, minMinutesSinceLastTrade: e.minMinutesSinceLastTrade };
+      return saveCardNumbers(tx, accountId, current, { conditions, action } as Pick<CardRow, "conditions" | "action">, await symbolOf(current.action.tokenOut));
     });
     return { card: await present(row) };
   });

@@ -1,4 +1,4 @@
-import { renderCard, safeTokenSymbol, type CoachFinding } from "@alter/core";
+import { safeTokenSymbol, type CoachFinding } from "@alter/core";
 import { schema } from "@alter/db";
 import { and, eq, inArray } from "drizzle-orm";
 import type { FastifyPluginAsync } from "fastify";
@@ -6,7 +6,7 @@ import { z } from "zod";
 import { chainOf } from "../chain.js";
 import { HttpError, requireAccount, requireDb, type AppDeps } from "../deps.js";
 import { latestCharter } from "../vaults.js";
-import { assertCanArm } from "./cards.js";
+import { saveCardNumbers } from "./cards.js";
 
 // What the coach found the owner doing wrong (the worker writes it, see apps/worker/src/coach.ts and
 // docs/coach/contract.md §5). The owner applies the fix with one tap, or dismisses it. Nothing here signs anything:
@@ -15,7 +15,6 @@ import { assertCanArm } from "./cards.js";
 const { cards, coachFindings } = schema;
 /** Keys are `<cardId>:<check>` or `owner:<check>`, URL-encoded in the path. */
 const ParamsSchema = z.object({ key: z.string().regex(/^(owner|[0-9a-f-]{36}):[a-z_]+$/) });
-const SOURCE_PREFIX = /^(Made by you|Suggested by Alter|Learned from your trades): /;
 
 export const coachRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
   const chain = chainOf(deps);
@@ -101,13 +100,7 @@ export const coachRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) => {
       // resize: only from the size the finding was made for, so a card changed since is not resized blind.
       const size = (current.action as { sizeAmount?: number }).sizeAmount;
       if (size !== fix.fromEth) throw new HttpError(409, "This card changed since Alter looked. It will look again in a few minutes.");
-      const action = { ...current.action, sizeAmount: fix.toEth };
-      if (current.status === "armed") await assertCanArm(tx, accountId, { conditions: current.conditions, action }, current.id);
-      const symbol = await symbolOf(current.action.tokenOut);
-      const prefix = SOURCE_PREFIX.exec(current.sourceText)?.[0] ?? "";
-      const sourceText = `${prefix}${renderCard({ conditions: current.conditions, action }, symbol)}`;
-      const [updated] = await tx.update(cards).set({ action, sourceText, updatedAt: new Date() }).where(eq(cards.id, current.id)).returning();
-      return updated!;
+      return saveCardNumbers(tx, accountId, current, { conditions: current.conditions, action: { ...current.action, sizeAmount: fix.toEth } as typeof current.action }, await symbolOf(current.action.tokenOut));
     });
     await mark(accountId, key, "applied");
     return { applied: fix.kind, card: { id: card.id, status: card.status, sourceText: card.sourceText, action: card.action } };

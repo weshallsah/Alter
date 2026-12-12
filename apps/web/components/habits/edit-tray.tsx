@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Tray, TrayTrigger, useTray, type TrayStep } from "@/components/tray";
 import { sizeOf } from "@/lib/card-size";
 import type { CardDraft } from "@/lib/types";
@@ -13,6 +13,8 @@ export function EditTray({
   windowMin,
   onSave,
   label = "Edit",
+  resetLabel = "Use the habit\u2019s numbers",
+  ariaLabel,
   surfaceClassName = "bg-tile-hi group-hover:bg-line",
   className = "pill flex-1 text-ink",
 }: {
@@ -22,7 +24,10 @@ export function EditTray({
   tokenSymbol: string;
   windowMin: number;
   onSave: (edit: HabitEditValues | null) => void;
-  label?: string;
+  label?: ReactNode;
+  /** The link that puts `original` back: a habit's own numbers, or the card's numbers before this edit. */
+  resetLabel?: string;
+  ariaLabel?: string;
   surfaceClassName?: string;
   className?: string;
 }) {
@@ -88,7 +93,7 @@ export function EditTray({
           <div className="flex h-[28px] items-center">
             {canReset ? (
               <button type="button" className="more rounded text-[14px]" onClick={() => setForm(formOf(original))}>
-                Use the habit&rsquo;s numbers
+                {resetLabel}
               </button>
             ) : null}
           </div>
@@ -100,7 +105,7 @@ export function EditTray({
 
   return (
     <>
-      <TrayTrigger tray={tray} surfaceClassName={surfaceClassName} className={className} radius={28}>
+      <TrayTrigger tray={tray} surfaceClassName={surfaceClassName} className={className} radius={28} aria-label={ariaLabel}>
         {label}
       </TrayTrigger>
       <Tray tray={tray} steps={steps} step={0} error={touched && !parsed.ok ? parsed.error : null} />
