@@ -3,7 +3,10 @@ import { signInMessage } from "@alter/core";
 import { recoverMessageAddress } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createInjectedBackend, findProvider, NO_WALLET, NOT_AUTHORIZED, withReauthorize, switchToBaseSepolia, WRONG_CHAIN, type Eip1193 } from "./injected-backend";
+import { buildChoices } from "./choices";
+import { discoverWallets, WALLETCONNECT_ID } from "./discovery";
+import { createInjectedBackend, findProvider, NO_WALLET, NOT_AUTHORIZED, WALLET_GONE, withReauthorize, switchToBaseSepolia, WRONG_CHAIN, type Eip1193 } from "./injected-backend";
+import { createWalletConnectProvider, WC_MISSING } from "./walletconnect-provider";
 import { requestSignIn, signInSequence } from "./sign-in";
 
 const owner = privateKeyToAccount(generatePrivateKey());
@@ -342,5 +345,171 @@ describe("error 4100 (wallet has not authorized this site/account)", () => {
       },
     } as unknown as Eip1193;
     await expect(withReauthorize(provider).request({ method: "personal_sign" } as never)).rejects.toMatchObject({ code: 4001 });
+  });
+});
+
+describe("wallet picker (EIP-6963 plus WalletConnect)", () => {
+  const announceInfo = (win: EventTarget, info: { rdns: string; name: string; icon: string }, provider: Eip1193) =>
+    win.addEventListener("eip6963:requestProvider", () => win.dispatchEvent(new CustomEvent("eip6963:announceProvider", { detail: { info, provider } })));
+
+  it("lists every announced wallet with name and icon, no brand preferred, then the window.ethereum fallback", async () => {
+    const win = new EventTarget() as unknown as Window & { ethereum?: Eip1193 };
+    const rainbow = { request: vi.fn() } as unknown as Eip1193;
+    const rabby = { request: vi.fn() } as unknown as Eip1193;
+    announceInfo(win, { rdns: "me.rainbow", name: "Rainbow", icon: "data:image/svg+xml;base64,AA" }, rainbow);
+    announceInfo(win, { rdns: "io.rabby", name: "Rabby", icon: "data:image/svg+xml;base64,BB" }, rabby);
+    const list = await discoverWallets(win, 0);
+    expect(list.map((w) => [w.id, w.name, w.icon])).toEqual([
+      ["me.rainbow", "Rainbow", "data:image/svg+xml;base64,AA"],
+      ["io.rabby", "Rabby", "data:image/svg+xml;base64,BB"],
+    ]);
+    const legacy = { request: vi.fn() } as unknown as Eip1193;
+    (win as { ethereum?: Eip1193 }).ethereum = legacy;
+    expect((await discoverWallets(win, 0)).map((w) => w.id)).toEqual(["me.rainbow", "io.rabby", "injected"]);
+  });
+
+  it("puts a WalletConnect entry after the browser wallets", () => {
+    const list = buildChoices([{ id: "me.rainbow", name: "Rainbow" }], "pid");
+    expect(list.map((c) => c.id)).toEqual(["me.rainbow", WALLETCONNECT_ID]);
+    expect(list[1]).toMatchObject({ name: "WalletConnect", note: expect.stringMatching(/QR code or mobile/) });
+    expect(list[1]!.disabled).toBeUndefined();
+  });
+
+  it("disables WalletConnect with the project id message when there is none, and never builds a provider", async () => {
+    const list = buildChoices([], "");
+    expect(list).toHaveLength(1);
+    expect(list[0]!.disabled).toBe("WalletConnect needs NEXT_PUBLIC_WC_PROJECT_ID (free at dashboard.reown.com)");
+    vi.stubEnv("NEXT_PUBLIC_WC_PROJECT_ID", "");
+    try {
+      await expect(createWalletConnectProvider()).rejects.toThrow(WC_MISSING);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("connects through the wallet the owner picked and remembers it", async () => {
+    const a = fakeWallet();
+    const b = fakeWallet();
+    const st = storage();
+    const be = await createInjectedBackend({ storage: st, discover: async () => [{ id: "a", name: "A", provider: a.provider }, { id: "b", name: "B", provider: b.provider }] });
+    expect(await be.connect("b")).toBe(ACCOUNT);
+    expect(b.calls.some((c) => c.method === "eth_requestAccounts")).toBe(true);
+    expect(a.calls).toEqual([]);
+    expect(st.getItem("alter.wallet.choice")).toBe("b");
+  });
+
+  it("restore uses the saved choice, not a brand preference", async () => {
+    const a = fakeWallet();
+    const b = fakeWallet();
+    const st = storage();
+    st.setItem("alter.wallet.connected", "1");
+    st.setItem("alter.wallet.choice", "b");
+    const be = await createInjectedBackend({ storage: st, discover: async () => [{ id: "a", name: "A", provider: a.provider }, { id: "b", name: "B", provider: b.provider }] });
+    expect(await be.restore()).toBe(ACCOUNT);
+    expect(b.calls.map((c) => c.method)).toEqual(["eth_accounts"]);
+    expect(a.calls).toEqual([]);
+  });
+
+  it("says so when the remembered wallet is gone", async () => {
+    const be = await createInjectedBackend({ storage: storage(), discover: async () => [] });
+    await expect(be.connect("gone")).rejects.toThrow(WALLET_GONE);
+  });
+});
+
+describe("WalletConnect provider through the same guards", () => {
+  function wcWallet(chainId = "0x14a34") {
+    const f = fakeWallet(chainId);
+    const disconnect = vi.fn(async () => {});
+    const handlers: Record<string, () => void> = {};
+    const base = f.provider.request.bind(f.provider) as (a: { method: string; params?: unknown }) => Promise<unknown>;
+    const provider = { request: base, disconnect, on: (e: string, h: () => void) => void (handlers[e] = h) };
+    return { f, disconnect, handlers, factory: async () => provider as never };
+  }
+
+  it("connects, refuses another chain before every signature, and tries to switch at connect", async () => {
+    const w = wcWallet("0x1");
+    const be = await createInjectedBackend({ storage: storage(), pollMs: 5, walletConnect: w.factory });
+    expect(await be.connect(WALLETCONNECT_ID)).toBe(ACCOUNT);
+    expect(w.f.calls.find((c) => c.method === "wallet_switchEthereumChain")?.params).toEqual([{ chainId: "0x14a34" }]);
+    expect(await be.execute(ACCOUNT, tx)).toBe(HASH);
+    w.f.state.chainId = "0x2105";
+    await expect(be.signMessage(ACCOUNT, "hi")).rejects.toThrow(WRONG_CHAIN);
+    await expect(be.execute(ACCOUNT, tx)).rejects.toThrow(WRONG_CHAIN);
+    expect(w.f.calls.filter((c) => c.method === "eth_sendTransaction")).toHaveLength(1);
+    expect(w.f.calls.filter((c) => c.method === "personal_sign")).toHaveLength(0);
+  });
+
+  it("refuses when the account differs", async () => {
+    const w = wcWallet();
+    const be = await createInjectedBackend({ storage: storage(), walletConnect: w.factory });
+    await be.connect(WALLETCONNECT_ID);
+    w.f.state.accounts = ["0x00000000000000000000000000000000000000aa"];
+    await expect(be.execute(ACCOUNT, tx)).rejects.toThrow(/no longer shares/);
+  });
+
+  it("retries once after error 4100 by asking for the accounts again", async () => {
+    const w = wcWallet();
+    const inner = w.f.provider.request.bind(w.f.provider) as (a: { method: string; params?: unknown }) => Promise<unknown>;
+    let failed = false;
+    const calls: string[] = [];
+    const provider = {
+      request: async (a: { method: string; params?: unknown }) => {
+        calls.push(a.method);
+        if (a.method === "personal_sign" && !failed) {
+          failed = true;
+          throw Object.assign(new Error("not authorized"), { code: 4100 });
+        }
+        return inner(a);
+      },
+      disconnect: w.disconnect,
+    };
+    const be = await createInjectedBackend({ storage: storage(), walletConnect: async () => provider as never });
+    await be.connect(WALLETCONNECT_ID);
+    calls.length = 0;
+    expect(await be.signMessage(ACCOUNT, "hi")).toMatch(/^0x/);
+    expect(calls.filter((m) => m === "personal_sign")).toHaveLength(2);
+    expect(calls).toContain("eth_requestAccounts");
+  });
+
+  it("restore reopens the saved WalletConnect session; disconnect ends it and forgets the choice", async () => {
+    const w = wcWallet();
+    const st = storage();
+    const be = await createInjectedBackend({ storage: st, walletConnect: w.factory });
+    await be.connect(WALLETCONNECT_ID);
+    expect(st.getItem("alter.wallet.choice")).toBe(WALLETCONNECT_ID);
+    const again = await createInjectedBackend({ storage: st, walletConnect: w.factory });
+    expect(await again.restore()).toBe(ACCOUNT);
+    await again.disconnect();
+    expect(w.disconnect).toHaveBeenCalledTimes(1);
+    expect(st.getItem("alter.wallet.choice")).toBeNull();
+    expect(st.getItem("alter.wallet.connected")).toBeNull();
+  });
+
+  it("a session ended by the wallet is no longer restorable", async () => {
+    const w = wcWallet();
+    const st = storage();
+    const be = await createInjectedBackend({ storage: st, walletConnect: w.factory });
+    await be.connect(WALLETCONNECT_ID);
+    w.handlers.disconnect!();
+    expect(st.getItem("alter.wallet.connected")).toBeNull();
+    expect(await be.restore()).toBeNull();
+  });
+
+  it("appends the Builder Code on execute, not on deploy", async () => {
+    vi.stubEnv("NEXT_PUBLIC_BUILDER_CODE", "bc_b7k3p9da");
+    try {
+      const w = wcWallet();
+      w.f.state.contractAddress = VAULT;
+      const be = await createInjectedBackend({ storage: storage(), pollMs: 5, walletConnect: w.factory });
+      await be.connect(WALLETCONNECT_ID);
+      await be.execute(ACCOUNT, tx);
+      const x = "0x4200000000000000000000000000000000000006" as const;
+      await be.deploy(ACCOUNT, { agent: x, router: x, weth: x, perTradeLimit: 1n, dailyCap: 2n });
+      const sends = w.f.calls.filter((c) => c.method === "eth_sendTransaction").map((c) => (c.params as [{ data: string }])[0].data);
+      expect(sends[0]!.endsWith("80218021802180218021802180218021")).toBe(true);
+      expect(sends[1]!.endsWith("80218021802180218021802180218021")).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

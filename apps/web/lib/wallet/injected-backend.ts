@@ -2,17 +2,20 @@ import { createPublicClient, createWalletClient, custom, type EIP1193Provider } 
 import { baseSepolia } from "viem/chains";
 import type { SendableTx, VaultDeployArgs, WalletBackend } from "./backend";
 import { BASE_CHAIN_HEX, BASE_CHAIN_ID, BASE_RPC_URL, basescanRoot } from "./config";
+import { CHOICE_KEY, discoverWallets, WALLETCONNECT_ID, type WalletOption } from "./discovery";
 import { failedTx, revertDataOf } from "./revert";
+import type { WcProvider } from "./walletconnect-provider";
 // Pure helper (no node-only imports), imported by path like vault-bytecode below.
 import { builderDataSuffix } from "../../../../packages/chain/src/builder-code";
 
-/** The one signer Alter has: a browser wallet that injects an EIP-1193 provider (MetaMask, Coinbase Wallet). No static key and no relay. */
+/** The one signer Alter has: the owner's own wallet through an EIP-1193 provider, found in the browser (EIP-6963, window.ethereum) or reached by WalletConnect. No static key held by the app. */
 export type Eip1193 = EIP1193Provider;
 
 const CONNECTED = "alter.wallet.connected";
 const PREFERRED_RDNS = ["io.metamask", "com.coinbase.wallet"];
 
-export const NO_WALLET = "No browser wallet found. Install MetaMask or Coinbase Wallet, then reload this page.";
+export const NO_WALLET = "No browser wallet found. Install one (MetaMask, Rainbow, Coinbase Wallet) and reload this page, or connect with WalletConnect.";
+export const WALLET_GONE = "That wallet is not available in this browser. Pick another, or use WalletConnect.";
 export const WRONG_CHAIN = `Your wallet is on a different network. Alter works on Base Sepolia only (chain ${BASE_CHAIN_ID}), so nothing was signed or sent. Switch to Base Sepolia in your wallet and try again.`;
 
 type Win = Pick<Window, "addEventListener" | "removeEventListener" | "dispatchEvent"> & { ethereum?: Eip1193 & { providers?: Eip1193[]; isMetaMask?: boolean; isCoinbaseWallet?: boolean } };
@@ -127,12 +130,45 @@ export interface InjectedOptions {
   storage?: Pick<Storage, "getItem" | "setItem" | "removeItem">;
   /** Receipt polling interval, ms. */
   pollMs?: number;
+  /** Lists the wallets in this browser (EIP-6963). Tests inject their own. */
+  discover?: () => Promise<WalletOption[]>;
+  /** Builds the WalletConnect provider (loaded on demand). Tests inject their own; no relay connection is made here. */
+  walletConnect?: () => Promise<WcProvider>;
 }
 
 export async function createInjectedBackend(opts: InjectedOptions = {}): Promise<WalletBackend> {
   const storage = opts.storage ?? (typeof localStorage === "undefined" ? undefined : localStorage);
-  let cached: Eip1193 | null = opts.provider ? withReauthorize(opts.provider) : null;
-  const getProvider = async () => (cached ??= withReauthorize(await findProvider()));
+  const fixed = opts.provider;
+  let cached: Eip1193 | null = fixed ? withReauthorize(fixed) : null;
+  let raw: Eip1193 | null = fixed ?? null;
+  let active = "any";
+  const discover = opts.discover ?? (() => discoverWallets());
+  const loadWc = opts.walletConnect ?? (() => import("./walletconnect-provider").then((m) => m.createWalletConnectProvider()));
+  const saved = () => storage?.getItem(CHOICE_KEY) || "any";
+
+  /** The raw provider for a choice: "walletconnect", a wallet id from the picker, or "any" (the saved choice, else the best browser wallet). */
+  async function resolve(choice: string): Promise<{ id: string; provider: Eip1193 }> {
+    if (choice === "any") {
+      const s = saved();
+      if (s !== "any") return resolve(s).catch(async () => ({ id: "any", provider: await findProvider() }));
+      return { id: "any", provider: await findProvider() };
+    }
+    if (choice === WALLETCONNECT_ID) return { id: choice, provider: (await loadWc()) as unknown as Eip1193 };
+    const hit = (await discover()).find((w) => w.id === choice);
+    if (!hit) throw new Error(WALLET_GONE);
+    return { id: choice, provider: hit.provider as unknown as Eip1193 };
+  }
+
+  const getProvider = async (choice = "any") => {
+    if (fixed) return cached!;
+    if (cached && (choice === "any" || choice === active)) return cached;
+    const next = await resolve(choice);
+    raw = next.provider;
+    active = next.id;
+    // A wallet that ends its own session (WalletConnect) must not look connected on the next load.
+    if (active === WALLETCONNECT_ID) (raw as unknown as WcProvider).on?.("disconnect", () => storage?.removeItem(CONNECTED));
+    return (cached = withReauthorize(raw));
+  };
 
   const clients = (provider: Eip1193, account: `0x${string}`) => ({
     wallet: createWalletClient({ account, chain: baseSepolia, transport: custom(provider) }),
@@ -158,16 +194,24 @@ export async function createInjectedBackend(opts: InjectedOptions = {}): Promise
         return null;
       }
     },
-    async connect() {
-      const provider = await getProvider();
+    async connect(preferred) {
+      const provider = await getProvider(preferred);
       const accounts = (await provider.request({ method: "eth_requestAccounts" })) as string[];
       if (!accounts?.[0]) throw new Error("Your wallet did not share an account.");
       await switchToBaseSepolia(provider);
       storage?.setItem(CONNECTED, "1");
+      if (!fixed && active !== "any") storage?.setItem(CHOICE_KEY, active);
       return lower(accounts[0]);
     },
     async disconnect() {
       storage?.removeItem(CONNECTED);
+      storage?.removeItem(CHOICE_KEY);
+      const wc = raw as unknown as WcProvider | null;
+      const was = active;
+      cached = fixed ? cached : null;
+      active = "any";
+      // A WalletConnect session stays open on the relay until the provider ends it.
+      if (wc && (was === WALLETCONNECT_ID || fixed) && typeof wc.disconnect === "function") await wc.disconnect().catch(() => {});
     },
     async signMessage(account, message) {
       const provider = await getProvider();

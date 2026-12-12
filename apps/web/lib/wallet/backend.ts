@@ -1,6 +1,7 @@
-export type Preferred = "any";
+/** "any" (the saved choice, else the best browser wallet), "walletconnect", or the id of a wallet found in the browser. */
+export type Preferred = string;
 
-/** What the provider needs from a signer. The injected-wallet backend is the only implementation. */
+/** What the provider needs from a signer. The wallet backend (injected or WalletConnect provider) is the only implementation. */
 export interface WalletBackend {
   /** The account (lowercase 0x address) the wallet already shares with this site (no prompt), or null. */
   restore(): Promise<string | null>;
